@@ -30,7 +30,8 @@ const PEOPLE = {
   priya: { name: "Priya Raman", email: "priya@example.com" },
   agent: { name: "workers-ai-agent", email: "agent@example.com" },
   ci: { name: "artifacts-ci", email: "artifacts-ci@example.com" },
-  deps: { name: "deps-bot", email: "deps-bot@example.com" },
+  // `[bot]` in the name: the block marks it as an agent with no props.
+  deps: { name: "deps[bot]", email: "deps-bot@example.com" },
 } satisfies Record<string, ArtifactsPerson>;
 
 const AUTHORS: Record<string, ArtifactsAuthor> = {
@@ -41,6 +42,40 @@ const AUTHORS: Record<string, ArtifactsAuthor> = {
 
 /** `getAuthor` for the demos: agents get a robot and a badge, people their initials. */
 export const demoGetAuthor = (person: ArtifactsPerson) => AUTHORS[person.email];
+
+/** A made-up photo as an inline SVG, so the demo never fetches an image. */
+function fakePhoto(from: string, to: string) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs><rect width="64" height="64" fill="url(#g)"/><circle cx="32" cy="25" r="12" fill="#fff" fill-opacity=".85"/><path d="M10 64c2-14 11-21 22-21s20 7 22 21z" fill="#fff" fill-opacity=".85"/></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+/** What a user database would know about the demo's people. Priya has no photo. */
+const DIRECTORY: Record<string, ArtifactsAuthor> = {
+  "maya@example.com": { avatarUrl: fakePhoto("#f97316", "#db2777"), href: "#people/maya" },
+  "devon@example.com": { avatarUrl: fakePhoto("#0ea5e9", "#6366f1"), href: "#people/devon" },
+  "priya@example.com": { href: "#people/priya" },
+};
+
+/** Static map recipe: agents and people from one record you already have. */
+export const demoGetAuthorWithPhotos = (person: ArtifactsPerson) => AUTHORS[person.email] ?? DIRECTORY[person.email];
+
+/**
+ * Async recipe: a slow lookup (1.5 s) of the people `getAuthor` left open.
+ * `onCall` reports each batch, so the demo can show how few calls it makes.
+ */
+export function createDemoLoadAuthors(onCall: (people: ArtifactsPerson[]) => void) {
+  return async ({ people }: { people: ArtifactsPerson[] }, { signal }: { signal: AbortSignal }) => {
+    onCall(people);
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(resolve, 1500);
+      signal.addEventListener("abort", () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      });
+    });
+    return Object.fromEntries(people.map((person) => [person.email, DIRECTORY[person.email]]));
+  };
+}
 
 // =============================================================================
 // Files

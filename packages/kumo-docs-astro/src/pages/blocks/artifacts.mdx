@@ -536,6 +536,98 @@ const [location, setLocation] = useState<ArtifactsLocation | null>({ repo: "docs
   <ArtifactsRenderersDemo client:visible />
 </ComponentExample>
 
+### Authors and avatars
+
+  <p>
+    Git commits only carry a name and an email. With no props, each author
+    gets initials in a colour picked from their email, and names with
+    <code> [bot]</code> get a robot and an <strong>agent</strong> badge. The
+    block never requests an image on its own: no Gravatar, no third-party
+    hosts. Give it more in two layers; fields the first leaves out come from
+    the second, then the defaults.
+  </p>
+
+| Prop | When | Notes |
+| --- | --- | --- |
+| `getAuthor(person)` | You already have the data (a user list, a map of your agents) | Synchronous, runs on the server too. Return `{ name, avatarUrl, href, agent }`, any of them |
+| `loadAuthors({ people }, { signal })` | You look people up over the network | Called once per batch for the authors `getAuthor` gave no photo and no agent flag. Answers are kept while the root is mounted. Return a record keyed by email |
+
+  <p>
+    Initials show first and the photo replaces them once it has loaded, in
+    the same space, so nothing moves and a broken URL keeps the initials.
+    <code> href</code> turns the name into a link through
+    <code> LinkProvider</code>. The avatar is hidden from screen readers when
+    the name is next to it; <code>Artifacts.Avatar</code> on its own is named.
+    Try the <strong>Avatars</strong> switch in the demo at the top.
+  </p>
+
+```tsx
+// From your user database: one lookup, no extra requests.
+<Artifacts
+  getAuthor={(person) => {
+    const user = usersByEmail.get(person.email.toLowerCase());
+    return user && { name: user.name, avatarUrl: user.photoUrl, href: `/users/${user.id}` };
+  }}
+/>
+
+// Or ask your API in the background, in batches.
+<Artifacts
+  loadAuthors={async ({ people }, { signal }) => {
+    const res = await fetch("/api/users/by-email", {
+      method: "POST",
+      body: JSON.stringify(people.map((person) => person.email)),
+      signal,
+    });
+    return res.json(); // { "maya@example.com": { name, avatarUrl, href } }
+  }}
+/>
+```
+
+  <p>
+    Two opt-in recipes send each viewer's browser to another company, which
+    then sees who looks at which authors. Allow the host in your CSP's
+    <code> img-src</code>, and use them only where that is acceptable.
+  </p>
+
+```tsx
+// GitHub: commits from github.com use ID+login@users.noreply.github.com.
+const NOREPLY = /^(?:(\d+)\+)?([^@]+)@users\.noreply\.github\.com$/i;
+
+function githubAuthor(person: ArtifactsPerson): ArtifactsAuthor | undefined {
+  const match = NOREPLY.exec(person.email);
+  if (!match) return undefined;
+  const [, id, login = ""] = match;
+  const bot = login.endsWith("[bot]");
+  return {
+    avatarUrl: id
+      ? `https://avatars.githubusercontent.com/u/${id}?s=40`
+      : `https://github.com/${login}.png?size=40`,
+    href: bot
+      ? `https://github.com/apps/${login.slice(0, -5)}`
+      : `https://github.com/${login}`,
+  };
+}
+
+// Gravatar: a SHA-256 of the email; d=404 keeps the initials when there is no photo.
+async function gravatar(email: string) {
+  const bytes = new TextEncoder().encode(email.trim().toLowerCase());
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  const hex = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+  return `https://gravatar.com/avatar/${hex}?s=40&d=404`;
+}
+
+<Artifacts
+  getAuthor={githubAuthor}
+  loadAuthors={async ({ people }) =>
+    Object.fromEntries(
+      await Promise.all(
+        people.map(async (person) => [person.email, { avatarUrl: await gravatar(person.email) }]),
+      ),
+    )
+  }
+/>
+```
+
 ### Copy
 
   <p>
@@ -623,7 +715,7 @@ const [location, setLocation] = useState<ArtifactsLocation | null>({ repo: "docs
 | `Tokens` | Tokens with scope and state, Revoke | `status`, `showInactive` |
 | `Link` | A link to a `location`; your router's Link with `getHref` | `current` |
 | `Markdown`, `PlainCode` | The default renderers, to reuse in yours | |
-| `Avatar`, `AuthorLabel` | A person or agent, from `getAuthor` | |
+| `Avatar`, `AuthorLabel` | A person or agent, from `getAuthor` and `loadAuthors` | |
 | `Loading`, `Error`, `Empty` | The shared states, for your own parts | |
 
   <p>

@@ -23,7 +23,9 @@ import {
 import {
   DEMO_NAMESPACES,
   createDemoApi,
+  createDemoLoadAuthors,
   demoGetAuthor,
+  demoGetAuthorWithPhotos,
   type DemoApi,
   type DemoMode,
 } from "./artifacts-mock";
@@ -62,9 +64,19 @@ const MODES: Record<DemoMode, string> = {
   "older-fail": "Older commits fail",
 };
 
+type AvatarMode = "default" | "static" | "async";
+
+const AVATAR_MODES: Record<AvatarMode, string> = {
+  default: "Default (no props)",
+  static: "Static map (getAuthor)",
+  async: "Async lookup (loadAuthors, 1.5 s)",
+};
+
 /**
  * The whole block on made-up data, across two namespaces listed together.
- * Make the API slow or failing to see the loading and error states.
+ * Make the API slow or failing to see the loading and error states. Avatars
+ * switches between the block's defaults, a static map and a slow async
+ * lookup.
  */
 export function ArtifactsHeroDemo() {
   const [mode, setMode] = useState<DemoMode>("normal");
@@ -76,6 +88,21 @@ export function ArtifactsHeroDemo() {
     () => createDemoApi({ namespace: DEMO_NAMESPACES[0], mode }),
     [mode],
   );
+  const [avatars, setAvatars] = useState<AvatarMode>("static");
+  const [lookups, setLookups] = useState<number[]>([]);
+  const loadAuthors = useMemo(
+    () =>
+      createDemoLoadAuthors((people) =>
+        setLookups((was) => [...was, people.length]),
+      ),
+    [],
+  );
+  const authorProps: Partial<ArtifactsProps> =
+    avatars === "default"
+      ? { getAuthor: undefined }
+      : avatars === "static"
+        ? { getAuthor: demoGetAuthorWithPhotos }
+        : { getAuthor: demoGetAuthor, loadAuthors };
 
   return (
     <div className="flex w-full flex-col gap-3">
@@ -88,11 +115,29 @@ export function ArtifactsHeroDemo() {
           onValueChange={(value) => setMode((value as DemoMode) ?? "normal")}
           items={MODES}
         />
+        <Select
+          label="Avatars"
+          size="sm"
+          className="w-64"
+          value={avatars}
+          onValueChange={(value) => {
+            setAvatars((value as AvatarMode) ?? "static");
+            setLookups([]);
+          }}
+          items={AVATAR_MODES}
+        />
+        {avatars === "async" && (
+          <Text variant="secondary" size="sm">
+            {lookups.length === 1 ? "1 call" : `${lookups.length} calls`}
+            {lookups.length > 0 && ` (${lookups.join(", ")} people)`}
+          </Text>
+        )}
       </div>
       {/* A new API means new loaders: key the root so it loads again. */}
       <Artifacts
-        key={mode}
+        key={`${mode}:${avatars}`}
         {...demoProps(api)}
+        {...authorProps}
         namespace={DEMO_NAMESPACES}
         location={location}
         onLocationChange={setLocation}
