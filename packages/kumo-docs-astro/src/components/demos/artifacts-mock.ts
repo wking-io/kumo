@@ -345,6 +345,22 @@ function simpleRepo(
   };
 }
 
+/** The API's limits, as `maxLength` in `POST /repos`. */
+const NAME_MAX = 256;
+const DESCRIPTION_MAX = 1024;
+const pad = (start: string, filler: string, length: number) =>
+  (start + filler.repeat(Math.ceil(length / filler.length))).slice(0, length);
+const LONGEST_NAME = pad(
+  "agent-run-0207-checkout-flow-rewrite-with-stripe-webhooks-and-tax",
+  "-retry-after-review",
+  NAME_MAX,
+);
+const LONGEST_DESCRIPTION = pad(
+  "Scratch work from agent run 207: a rewrite of the checkout flow with Stripe webhooks, tax by region and a retry queue. ",
+  "The agent kept a running log of what it tried, what failed and what it changed next, so this description goes on for a while. ",
+  DESCRIPTION_MAX,
+);
+
 function seedRepos(): Record<string, Record<string, DemoRepo>> {
   const agents: Record<string, DemoRepo> = {
     "agent-checkout-app": {
@@ -378,6 +394,12 @@ function seedRepos(): Record<string, Record<string, DemoRepo>> {
       ...simpleRepo("acme-agents", "empty-repo", "Created, not pushed to yet", {}, {}, 0),
       info: { name: "empty-repo", namespace: "acme-agents", description: "Created, not pushed to yet", default_branch: "main", last_push_at: null, remote: remote("acme-agents", "empty-repo") },
     },
+    // The API's limits (maxLength in POST /repos): a 256-character name and a
+    // 1,024-character description, and the shortest name with no description.
+    [LONGEST_NAME]: simpleRepo("acme-agents", LONGEST_NAME, LONGEST_DESCRIPTION, {
+      "README.md": "# The longest name\n\n256 characters of name and 1,024 of description, the API's limits.\n",
+    }),
+    x: simpleRepo("acme-agents", "x", "", { "README.md": "# x\n\nThe shortest name, and no description.\n" }),
     "locked-repo": {
       ...simpleRepo("acme-agents", "locked-repo", "You can see it in the list, but not open it", { "README.md": "secret" }),
       fails: "403 Forbidden: your token can't read locked-repo.",
