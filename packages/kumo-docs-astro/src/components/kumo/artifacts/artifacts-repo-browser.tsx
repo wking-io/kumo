@@ -6,12 +6,14 @@ import {
   type HTMLAttributes,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   ArrowLeftIcon,
   BookBookmarkIcon,
   CheckIcon,
   CopyIcon,
+  DotsThreeVerticalIcon,
   FolderIcon,
   GitBranchIcon,
   GitCommitIcon,
@@ -21,7 +23,7 @@ import {
   TerminalWindowIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
-import { Banner, Breadcrumbs, Button, buttonVariants, ClipboardText, Input, LayerCard, Loader, Popover, Combobox, Tabs, cn, useLinkComponent, type ButtonProps } from "@cloudflare/kumo";
+import { Banner, Breadcrumbs, Button, buttonVariants, ClipboardText, Dialog, DropdownMenu, Input, LayerCard, Loader, Popover, Combobox, Tabs, cn, useLinkComponent, type ButtonProps } from "@cloudflare/kumo";
 import {
   ArtifactsErrorBanner,
   ArtifactsLink,
@@ -219,9 +221,8 @@ export function ArtifactsRepoHeader({
           <div className="flex shrink-0 items-center gap-2">
             {actions ?? (
               <>
-                {props.onForkRepo && <ArtifactsForkButton />}
-                {props.onDeleteRepo && <ArtifactsDeleteButton />}
                 <ArtifactsCloneButton />
+                <ArtifactsRepoMenu />
               </>
             )}
           </div>
@@ -241,127 +242,236 @@ export type ArtifactsActionButtonProps = Pick<
   label?: string;
 };
 
-/** Fork, in a popover that asks for the new name. Calls `onForkRepo`, then opens the fork. */
-export function ArtifactsForkButton(props: ArtifactsActionButtonProps) {
-  const { location } = useArtifacts();
-  // A fresh form per repository, so its name starts as `<repo>-fork`.
-  return <ForkButton key={location?.repo ?? ""} {...props} />;
-}
-ArtifactsForkButton.displayName = "Artifacts.ForkButton";
-
-function ForkButton({
+/** Fork, as a button that opens a dialog asking for the new name. Calls `onForkRepo`, then opens the fork. */
+export function ArtifactsForkButton({
   variant,
   size = "sm",
   className,
   label,
 }: ArtifactsActionButtonProps) {
-  const { location, props, labels, navigate } = useArtifacts();
-  const source = location?.repo ?? "";
+  const { location, props, labels } = useArtifacts();
   const [open, setOpen] = useState(false);
-  const [name, setName] = useState(`${source}-fork`);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string>();
   if (!props.onForkRepo || !location) return null;
-  const onForkRepo = props.onForkRepo;
-
-  const nameError =
-    name.trim() && !NAME_PATTERN.test(name.trim())
-      ? labels.nameRule
-      : undefined;
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!NAME_PATTERN.test(name.trim()) || pending) return;
-    setPending(true);
-    setError(undefined);
-    try {
-      const fork = await onForkRepo(name.trim());
-      setOpen(false);
-      props.repos?.refetch?.();
-      navigate({ repo: fork.name });
-    } catch (cause) {
-      setError(errorText(cause, labels.somethingWentWrong));
-    } finally {
-      setPending(false);
-    }
-  };
-
   return (
-    <Popover.Root
-      open={open}
-      onOpenChange={(next) => !pending && setOpen(next)}
-    >
-      <Popover.Trigger
-        render={
-          <Button
-            size={size}
-            variant={variant}
-            className={className}
-            icon={<GitForkIcon />}
-          />
-        }
+    <>
+      <Button
+        size={size}
+        variant={variant}
+        className={className}
+        icon={<GitForkIcon />}
+        onClick={() => setOpen(true)}
       >
         {label ?? labels.fork}
-      </Popover.Trigger>
-      <Popover.Content side="bottom" align="end" className="w-80 p-4">
-        <form className="grid gap-3" onSubmit={submit}>
-          <Popover.Title className="text-sm font-semibold">
-            {labels.forkTitle(source)}
-          </Popover.Title>
-          <Input
-            label={labels.forkName}
-            size="sm"
-            required
-            spellCheck={false}
-            value={name}
-            error={nameError}
-            onChange={(event) => setName(event.target.value)}
-          />
-          {error && (
-            <Banner
-              variant="error"
-              title={labels.forkFailed}
-              description={error}
-            />
-          )}
-          <div className="flex justify-end">
-            <Button
-              type="submit"
-              variant="primary"
-              size="sm"
-              loading={pending}
-              disabled={!NAME_PATTERN.test(name.trim())}
-            >
-              {labels.forkRepository}
-            </Button>
-          </div>
-        </form>
-      </Popover.Content>
-    </Popover.Root>
+      </Button>
+      <ForkDialog open={open} onOpenChange={setOpen} />
+    </>
   );
 }
+ArtifactsForkButton.displayName = "Artifacts.ForkButton";
 
-/** Delete, in a popover that asks to confirm. Calls `onDeleteRepo`, then goes back to the list. */
+/** Delete, as a button that opens a dialog asking to confirm. Calls `onDeleteRepo`, then goes back to the list. */
 export function ArtifactsDeleteButton({
   variant = "secondary-destructive",
   size = "sm",
   className,
   label,
 }: ArtifactsActionButtonProps) {
-  const { location, props, labels, navigate } = useArtifacts();
+  const { location, props, labels } = useArtifacts();
   const [open, setOpen] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string>();
   if (!props.onDeleteRepo || !location) return null;
-  const { onDeleteRepo } = props;
-  const name = location.repo;
+  return (
+    <>
+      <Button
+        size={size}
+        variant={variant}
+        className={className}
+        icon={<TrashIcon />}
+        {...(label
+          ? { children: label }
+          : {
+              shape: "square" as const,
+              "aria-label": labels.deleteLabel(location.repo),
+            })}
+        onClick={() => setOpen(true)}
+      />
+      <DeleteDialog open={open} onOpenChange={setOpen} />
+    </>
+  );
+}
+ArtifactsDeleteButton.displayName = "Artifacts.DeleteButton";
 
-  const remove = async () => {
+/** The header's ⋮ menu: Fork and Delete, each opening its dialog. Shows when the root has `onForkRepo` or `onDeleteRepo`. */
+export function ArtifactsRepoMenu({ className }: { className?: string }) {
+  const { location, props, labels } = useArtifacts();
+  const [dialog, setDialog] = useState<"fork" | "delete" | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  if (!location || (!props.onForkRepo && !props.onDeleteRepo)) return null;
+  const onOpenChange = (open: boolean) => !open && setDialog(null);
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenu.Trigger
+          render={
+            <Button
+              ref={trigger}
+              size="sm"
+              shape="square"
+              variant="ghost"
+              className={className}
+              icon={<DotsThreeVerticalIcon weight="bold" />}
+              aria-label={labels.repositoryActions}
+              title={labels.repositoryActions}
+            />
+          }
+        />
+        <DropdownMenu.Content>
+          {props.onForkRepo && (
+            <DropdownMenu.Item
+              icon={GitForkIcon}
+              onClick={() => setDialog("fork")}
+            >
+              {labels.fork}
+            </DropdownMenu.Item>
+          )}
+          {props.onDeleteRepo && (
+            <DropdownMenu.Item
+              icon={TrashIcon}
+              variant="danger"
+              onClick={() => setDialog("delete")}
+            >
+              {labels.delete}
+            </DropdownMenu.Item>
+          )}
+        </DropdownMenu.Content>
+      </DropdownMenu>
+      {props.onForkRepo && (
+        <ForkDialog
+          open={dialog === "fork"}
+          onOpenChange={onOpenChange}
+          finalFocus={trigger}
+        />
+      )}
+      {props.onDeleteRepo && (
+        <DeleteDialog
+          open={dialog === "delete"}
+          onOpenChange={onOpenChange}
+          finalFocus={trigger}
+        />
+      )}
+    </>
+  );
+}
+ArtifactsRepoMenu.displayName = "Artifacts.RepoMenu";
+
+interface ActionDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Where focus goes on close. The menu passes its trigger, since the item that opened the dialog is gone. */
+  finalFocus?: RefObject<HTMLElement | null>;
+}
+
+const DIALOG_TITLE_CLASSES = "m-0 text-base font-semibold text-kumo-default";
+
+/** Asks for the fork's name. Its form mounts on open, so the name starts as `<repo>-fork` each time. */
+function ForkDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
+  const [pending, setPending] = useState(false);
+  return (
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => !pending && onOpenChange(next)}
+    >
+      <Dialog className="p-6" finalFocus={finalFocus}>
+        <ForkForm
+          pending={pending}
+          setPending={setPending}
+          close={() => onOpenChange(false)}
+        />
+      </Dialog>
+    </Dialog.Root>
+  );
+}
+
+function ForkForm({
+  pending,
+  setPending,
+  close,
+}: {
+  pending: boolean;
+  setPending: (pending: boolean) => void;
+  close: () => void;
+}) {
+  const { location, props, labels, navigate } = useArtifacts();
+  const source = location?.repo ?? "";
+  const [name, setName] = useState(`${source}-fork`);
+  const [error, setError] = useState<string>();
+  const valid = NAME_PATTERN.test(name.trim());
+  const nameError = name.trim() && !valid ? labels.nameRule : undefined;
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!valid || pending || !props.onForkRepo) return;
     setPending(true);
     setError(undefined);
     try {
-      await onDeleteRepo(name);
-      setOpen(false);
+      const fork = await props.onForkRepo(name.trim());
+      setPending(false);
+      close();
+      props.repos?.refetch?.();
+      navigate({ repo: fork.name });
+    } catch (cause) {
+      setError(errorText(cause, labels.somethingWentWrong));
+      setPending(false);
+    }
+  };
+
+  return (
+    <form className="grid gap-4" onSubmit={submit}>
+      <Dialog.Title className={DIALOG_TITLE_CLASSES}>
+        {labels.forkTitle(source)}
+      </Dialog.Title>
+      <Input
+        label={labels.forkName}
+        required
+        spellCheck={false}
+        value={name}
+        error={nameError}
+        onChange={(event) => setName(event.target.value)}
+      />
+      {error && (
+        <Banner variant="error" title={labels.forkFailed} description={error} />
+      )}
+      <div className="flex justify-end gap-2">
+        <Dialog.Close render={<Button disabled={pending} />}>
+          {labels.cancel}
+        </Dialog.Close>
+        <Button
+          type="submit"
+          variant="primary"
+          loading={pending}
+          disabled={!valid}
+        >
+          {labels.forkRepository}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** Asks to confirm, as Kumo's alert dialog: an outside click does not close it. */
+function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
+  const { location, props, labels, navigate } = useArtifacts();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string>();
+  const name = location?.repo ?? "";
+
+  const remove = async () => {
+    if (!props.onDeleteRepo) return;
+    setPending(true);
+    setError(undefined);
+    try {
+      await props.onDeleteRepo(name);
+      setPending(false);
+      onOpenChange(false);
       props.repos?.refetch?.();
       navigate(null);
     } catch (cause) {
@@ -371,45 +481,23 @@ export function ArtifactsDeleteButton({
   };
 
   return (
-    <Popover.Root
+    <Dialog.Root
+      role="alertdialog"
       open={open}
-      onOpenChange={(next) => !pending && setOpen(next)}
+      onOpenChange={(next) => {
+        if (pending) return;
+        if (!next) setError(undefined);
+        onOpenChange(next);
+      }}
     >
-      <Popover.Trigger
-        render={
-          label ? (
-            <Button
-              size={size}
-              variant={variant}
-              className={className}
-              icon={<TrashIcon />}
-            />
-          ) : (
-            <Button
-              size={size}
-              shape="square"
-              variant={variant}
-              className={className}
-              icon={<TrashIcon />}
-              aria-label={labels.deleteLabel(name)}
-            />
-          )
-        }
-      >
-        {label}
-      </Popover.Trigger>
-      <Popover.Content
-        side="bottom"
-        align="end"
-        className="grid w-80 gap-3 p-4"
-      >
-        <div>
-          <Popover.Title className="text-sm font-semibold">
+      <Dialog className="grid gap-4 p-6" finalFocus={finalFocus}>
+        <div className="grid gap-1">
+          <Dialog.Title className={DIALOG_TITLE_CLASSES}>
             {labels.deleteTitle(name)}
-          </Popover.Title>
-          <Popover.Description className="text-xs text-kumo-subtle">
+          </Dialog.Title>
+          <Dialog.Description className="m-0 text-sm text-kumo-subtle">
             {labels.deleteDescription}
-          </Popover.Description>
+          </Dialog.Description>
         </div>
         {error && (
           <Banner
@@ -419,23 +507,17 @@ export function ArtifactsDeleteButton({
           />
         )}
         <div className="flex justify-end gap-2">
-          <Popover.Close render={<Button size="sm" disabled={pending} />}>
+          <Dialog.Close render={<Button disabled={pending} />}>
             {labels.keepRepository}
-          </Popover.Close>
-          <Button
-            size="sm"
-            variant="destructive"
-            loading={pending}
-            onClick={remove}
-          >
+          </Dialog.Close>
+          <Button variant="destructive" loading={pending} onClick={remove}>
             {labels.deleteRepository}
           </Button>
         </div>
-      </Popover.Content>
-    </Popover.Root>
+      </Dialog>
+    </Dialog.Root>
   );
 }
-ArtifactsDeleteButton.displayName = "Artifacts.DeleteButton";
 
 // =============================================================================
 // CloneButton: Git, CLI, Set up with agent
@@ -716,6 +798,8 @@ export function ArtifactsRepoTabs({
   return renderPart("div", {
     render,
     className,
+    // Kumo's underline tabs pad only below; this matches it above.
+    baseClassName: "pt-2",
     state: { tab: location.tab },
     props: {
       "data-artifacts-part": "repo-tabs",

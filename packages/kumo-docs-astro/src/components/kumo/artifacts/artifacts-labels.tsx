@@ -54,6 +54,8 @@ export interface ArtifactsLabels {
   forkName: string;
   forkRepository: string;
   forkFailed: string;
+  delete: string;
+  repositoryActions: string;
   deleteLabel: (repo: string) => string;
   deleteTitle: (repo: string) => string;
   deleteDescription: string;
@@ -238,6 +240,8 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   forkName: "Name for the fork",
   forkRepository: "Fork repository",
   forkFailed: "Couldn't fork",
+  delete: "Delete",
+  repositoryActions: "Repository actions",
   deleteLabel: (repo: string) => `Delete ${repo}`,
   deleteTitle: (repo: string) => `Delete ${repo}?`,
   deleteDescription:

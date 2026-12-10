@@ -31,6 +31,7 @@ import {
   ArtifactsRepoBrowser,
   ArtifactsRepoContent,
   ArtifactsRepoHeader,
+  ArtifactsRepoMenu,
   ArtifactsRepoTabs,
 } from "./artifacts-repo-browser";
 import { ArtifactsCreateRepo, ArtifactsRepoList } from "./artifacts-repo-list";
@@ -115,6 +116,7 @@ export const Artifacts = Object.assign(ArtifactsRoot, {
   RepoHeader: ArtifactsRepoHeader,
   ForkButton: ArtifactsForkButton,
   DeleteButton: ArtifactsDeleteButton,
+  RepoMenu: ArtifactsRepoMenu,
   CloneButton: ArtifactsCloneButton,
   RepoTabs: ArtifactsRepoTabs,
   PathBar: ArtifactsPathBar,

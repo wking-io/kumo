@@ -1,5 +1,11 @@
 import { forwardRef, useState } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   LinkProvider,
@@ -304,6 +310,30 @@ describe("Artifacts", () => {
       />,
     );
     expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
+  });
+
+  it("keeps Fork and Delete in the header menu, and deletes after confirming", async () => {
+    const onDeleteRepo = vi.fn().mockResolvedValue(undefined);
+    const onLocationChange = vi.fn();
+    renderBlock({
+      defaultLocation: { repo: "site" },
+      onForkRepo: vi.fn(),
+      onDeleteRepo,
+      onLocationChange,
+    });
+    expect(screen.queryByRole("button", { name: /Fork|Delete/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Repository actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    const confirm = await screen.findByRole("alertdialog");
+    fireEvent.click(
+      within(confirm).getByRole("button", { name: "Delete repository" }),
+    );
+
+    await waitFor(() =>
+      expect(onLocationChange).toHaveBeenCalledWith(null, { replace: false }),
+    );
+    expect(onDeleteRepo).toHaveBeenCalledWith("site");
   });
 
   it("caps long files in the default viewer", () => {
