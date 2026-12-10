@@ -14,10 +14,14 @@ Working note for reviewers; drop it before the branch becomes an MR.
     switch), the three wirings (useState, URL fragment, a router's Link), Shiki
     and react-markdown in the renderer slots, and a custom layout with French
     labels.
-- Scratch app installed with `kumo add Artifacts`:
-  `/Users/wking/Developer/work/artifacts-orchestration/kumo-block-sandbox/`.
-  It has a React Router wiring and a live Artifacts SDK wiring on the SDK's
-  mock transport (`/sdk`).
+- Scratch app, fresh after the review, installed with `kumo init` and
+  `kumo add Artifacts`: http://127.0.0.1:4317/
+  (`/Users/wking/Developer/work/artifacts-orchestration/kumo-block-sandbox-r2/`).
+  Routes: `/` (useState), `/quick` (the docs' five-loader quick start),
+  `/hash`, `/router` (the docs' React Router snippet), `/one` (one-repo
+  embed) and `/sdk` (the docs' SDK recipe on the SDK's mock transport).
+  `extract-snippets.mjs` copies the Next.js, React Router and SDK snippets
+  out of the docs page, so `tsc` checks them as written.
 
 ## Restart
 
@@ -41,13 +45,19 @@ rm -rf src/components/kumo/artifacts && node ../kumo/dist/command-line/cli.js ad
 Scratch app:
 
 ```sh
-cd /Users/wking/Developer/work/artifacts-orchestration/kumo-block-sandbox
-npm run build && npx vite preview --port 4317   # http://localhost:4317/sdk
-node sdk-check.mjs                              # clicks through the SDK route
+cd /Users/wking/Developer/work/artifacts-orchestration/kumo-block-sandbox-r2
+node extract-snippets.mjs && npm run build
+nohup npx vite preview --port 4317 --host 127.0.0.1 > /tmp/r2-preview.log 2>&1 &
+node review-check.mjs        # walks the review's must-fixes; log in review-check.log
 ```
+
+If the docs page logs "Outdated Optimize Dep" after the block gains a Kumo
+component, restart the docs server.
 
 ## Screenshots
 
-`/Users/wking/Developer/work/artifacts-orchestration/screens/kumo-block/`, light and dark,
-14 views each. To retake them with the docs server running:
-`node /Users/wking/Developer/work/artifacts-orchestration/screens/kumo-block-shots.mjs`.
+After the review: `/Users/wking/Developer/work/artifacts-orchestration/screens/kumo-block-r2/`,
+light and dark, 17 views each (new: 15 binary file with no Download, 16 ref
+picker search, 17 narrow path bar). Retake them with the docs server running:
+`node /Users/wking/Developer/work/artifacts-orchestration/screens/kumo-block-shots-r2.mjs`.
+The first pass is in `screens/kumo-block/`.
