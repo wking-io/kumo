@@ -336,7 +336,6 @@ function simpleRepo(
       default_branch: "main",
       last_push_at: log[0]?.committedAt as string,
       remote: remote(ns, name),
-      read_only: false,
       source: null,
       ...extra,
     },
@@ -369,7 +368,7 @@ function seedRepos(): Record<string, Record<string, DemoRepo>> {
         "content/guides/install.md": "# Install\n\nRun `npm install`.\n",
         "astro.config.mjs": "export default {};\n",
       },
-      { read_only: true, source: "https://github.com/example/docs-starter" },
+      { source: "https://github.com/example/docs-starter" },
     ),
     "agent-run-0193": simpleRepo("acme-agents", "agent-run-0193", "Scratch work from agent run 193", {
       "notes.md": "# Run 193\n\nThe agent tried three fixes; the second one passed.\n",
@@ -551,7 +550,6 @@ export function createDemoApi({ namespace, mode = "normal" }: DemoApiOptions) {
           : {};
       ns()[input.name] = {
         ...simpleRepo(namespace, input.name, input.description ?? "", files, {
-          read_only: input.readOnly,
           source: input.url ?? null,
         }, input.mode === "import" ? 1 : 0),
       };

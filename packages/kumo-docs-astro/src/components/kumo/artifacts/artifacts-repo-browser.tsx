@@ -21,7 +21,7 @@ import {
   TerminalWindowIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
-import { Badge, Banner, Breadcrumbs, Button, buttonVariants, ClipboardText, Input, LayerCard, Loader, Popover, Combobox, Tabs, cn, useLinkComponent, type ButtonProps } from "@cloudflare/kumo";
+import { Banner, Breadcrumbs, Button, buttonVariants, ClipboardText, Input, LayerCard, Loader, Popover, Combobox, Tabs, cn, useLinkComponent, type ButtonProps } from "@cloudflare/kumo";
 import {
   ArtifactsErrorBanner,
   ArtifactsLink,
@@ -147,7 +147,8 @@ ArtifactsRepoBrowser.displayName = "Artifacts.RepoBrowser";
 // =============================================================================
 
 export interface ArtifactsRepoHeaderState {
-  readOnly: boolean;
+  /** The open repository's name. */
+  repo: string;
 }
 
 export interface ArtifactsRepoHeaderProps extends PartProps<ArtifactsRepoHeaderState> {
@@ -176,7 +177,7 @@ export function ArtifactsRepoHeader({
     render,
     className,
     baseClassName: HEADER_CLASSES,
-    state: { readOnly: Boolean(info?.read_only) },
+    state: { repo: name },
     props: {
       "data-artifacts-part": "repo-header",
       children: (
@@ -199,12 +200,6 @@ export function ArtifactsRepoHeader({
             <h2 className={TITLE_CLASSES}>
               <BookBookmarkIcon className="size-4 shrink-0" />
               <span className="truncate">{name}</span>
-              {info?.read_only && (
-                <Badge variant="outline">
-                  <LockSimpleIcon className="mr-1 inline size-3" />
-                  {labels.readOnly}
-                </Badge>
-              )}
             </h2>
             {!info && !props.repo?.error && props.has.repo && (
               <ArtifactsSkeletonText

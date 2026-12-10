@@ -68,7 +68,6 @@ export interface ArtifactsRepo {
   last_push_at?: string | null;
   /** Fork or import source, such as `https://github.com/owner/repo`. */
   source?: string | null;
-  read_only?: boolean;
   /** HTTPS git remote. Needed for the clone commands. */
   remote?: string;
   /** The namespace, for lists across several. Used in CLI commands. */
@@ -230,7 +229,6 @@ export interface ArtifactsCreateRepoInput {
   mode: "empty" | "import";
   name: string;
   description?: string;
-  readOnly: boolean;
   /** Import only. */
   url?: string;
   /** Import only. The remote's default branch when left out. */

@@ -3,7 +3,6 @@ import {
   BookBookmarkIcon,
   CaretRightIcon,
   GitForkIcon,
-  LockSimpleIcon,
   MagnifyingGlassIcon,
   PlusIcon,
 } from "@phosphor-icons/react";
@@ -15,7 +14,6 @@ import {
   type ButtonProps,
   type LinkButtonProps,
 } from "../../components/button";
-import { Checkbox } from "../../components/checkbox";
 import { Input } from "../../components/input";
 import { InputGroup } from "../../components/input-group";
 import { LayerCard } from "../../components/layer-card";
@@ -267,12 +265,6 @@ function RepoRow({ repo }: { repo: ArtifactsRepo }) {
         {/* One line tall, so a row with badges is as tall as one without. */}
         <span className="flex h-lh min-w-0 items-center gap-2">
           <span className="truncate font-medium">{repo.name}</span>
-          {repo.read_only && (
-            <Badge variant="outline">
-              <LockSimpleIcon className="mr-1 inline size-3" />
-              {labels.readOnly}
-            </Badge>
-          )}
           {repo.source && (
             <Badge variant="outline">
               <span title={labels.fromSource(repo.source)} className="truncate">
@@ -335,7 +327,6 @@ export function ArtifactsCreateRepo({
   const [description, setDescription] = useState("");
   const [url, setUrl] = useState("");
   const [branch, setBranch] = useState("");
-  const [readOnly, setReadOnly] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -364,7 +355,6 @@ export function ArtifactsCreateRepo({
         mode,
         name: trimmedName,
         description: description.trim() || undefined,
-        readOnly,
         ...(mode === "import"
           ? { url: url.trim(), branch: branch.trim() || undefined }
           : {}),
@@ -459,11 +449,6 @@ export function ArtifactsCreateRepo({
               required={false}
               value={description}
               onChange={(event) => setDescription(event.target.value)}
-            />
-            <Checkbox
-              label={labels.readOnly}
-              checked={readOnly}
-              onCheckedChange={(checked) => setReadOnly(checked)}
             />
             {error && (
               <Banner

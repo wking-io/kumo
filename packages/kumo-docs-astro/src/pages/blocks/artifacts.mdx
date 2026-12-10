@@ -392,8 +392,8 @@ export function useArtifactsBlockProps(namespace: string, open?: string): Partia
       },
       onCreateRepo: (input) =>
         input.mode === "import"
-          ? repo(input.name).import({ url: input.url ?? "", branch: input.branch, readOnly: input.readOnly })
-          : client.createRepo(namespace, { name: input.name, description: input.description, readOnly: input.readOnly }),
+          ? repo(input.name).import({ url: input.url ?? "", branch: input.branch })
+          : client.createRepo(namespace, { name: input.name, description: input.description }),
       allowImport: true,
       onDeleteRepo: async (name) => void (await repo(name).delete()),
       ...(open && { onForkRepo: (name: string) => repo(open).fork({ name }) }),
@@ -566,7 +566,7 @@ const [location, setLocation] = useState<ArtifactsLocation | null>({ repo: "docs
 | `CreateRepo` | Empty or import form | `mode`, `pending` |
 | `RepoBrowser` | Header (`back={false}` hides Back), tabs, path bar, then `RepoContent` | `repo`, `tab` |
 | `RepoContent` | The current view: files, a file, Find a file, history, a commit, tokens | |
-| `RepoHeader` | Back, name, badges, description; `actions` replaces the buttons | `readOnly` |
+| `RepoHeader` | Back, name, description; `actions` replaces the buttons | `repo` |
 | `ForkButton`, `DeleteButton`, `CloneButton` | Popover actions; take `variant`, `size`, `className`, `label` | |
 | `RepoTabs` | Files, Commits (with `commits`), Tokens (with `tokens`) | `tab` |
 | `PathBar` | `Breadcrumbs`, Find a file (with `paths`), `RefPicker` | `tab` |

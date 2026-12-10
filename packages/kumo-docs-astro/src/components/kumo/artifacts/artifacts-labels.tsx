@@ -15,7 +15,6 @@ export interface ArtifactsLabels {
   notAvailableHint: string;
   tryAgain: string;
   loadMore: string;
-  readOnly: string;
   timeAgo: (ms: number) => string;
   // Repository list
   repositories: string;
@@ -194,7 +193,6 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   notAvailableHint: "This view has no data source in this app.",
   tryAgain: "Try again",
   loadMore: "Load more",
-  readOnly: "Read-only",
   /** How long ago a time (Unix milliseconds) was. */
   timeAgo: (ms: number): string => timeAgo(ms / 1000),
 
