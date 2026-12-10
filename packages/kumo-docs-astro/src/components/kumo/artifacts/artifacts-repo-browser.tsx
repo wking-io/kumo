@@ -333,7 +333,7 @@ export interface ArtifactsRepoHeaderProps extends PartProps<ArtifactsRepoHeaderS
 
 /**
  * `Repositories / repo` crumbs with the ⋮ menu and Clone on their row, then
- * the namespace (with several), the name and the description. Below `sm`:
+ * the name and the description (no namespace: the list and switcher show it). Below `sm`:
  * a back arrow, the name and ⋮ on one row, the description on one line,
  * and only on folders.
  */
@@ -343,7 +343,7 @@ export function ArtifactsRepoHeader({
   className,
   render,
 }: ArtifactsRepoHeaderProps) {
-  const { location, props, labels, namespace, namespaces } = useArtifacts();
+  const { location, props, labels } = useArtifacts();
   if (!location) return null;
   const info = props.repo?.data;
   const name = location.repo;
@@ -416,13 +416,6 @@ export function ArtifactsRepoHeader({
                 : "max-sm:pl-3 sm:col-start-1",
             )}
           >
-            {namespaces.length > 1 && namespace && (
-              // The namespace as an eyebrow over the name, as plain text.
-              <p className="m-0 truncate text-xs text-kumo-subtle">
-                <span className="sr-only">{labels.namespace} </span>
-                {namespace}
-              </p>
-            )}
             {/* One line; the full name on hover, as GitHub's repo title does. */}
             <h2 className={cn(TITLE_CLASSES, "max-sm:text-lg")} title={name}>
               <span className="truncate">{name}</span>

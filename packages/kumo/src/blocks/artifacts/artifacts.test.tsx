@@ -457,6 +457,11 @@ describe("Artifacts", () => {
       { namespace: "beta", repo: "beta-site" },
       { replace: false },
     );
+    // The repository page leaves the namespace out; the URL keeps it.
+    const header = document.querySelector<HTMLElement>(
+      '[data-artifacts-part="repo-header"]',
+    )!;
+    expect(within(header).queryByText("beta")).toBeNull();
     // The switcher lists every namespace's repos and opens one in another.
     fireEvent.click(screen.getByRole("button", { name: "beta-site" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: /acme-site/ }));

@@ -594,7 +594,7 @@ export interface ArtifactsProps {
   /**
    * The namespace, or the namespaces the user may see. One shows that
    * namespace's repositories. Several are listed together: each row shows its
-   * namespace as a badge (a repository page, above the name), the filter matches
+   * namespace as a badge (a repository page doesn't), the filter matches
    * namespaces too, repository locations carry `namespace`, and the create
    * form asks where. Loaders get the namespace in their arguments; it is
    * also in the CLI and agent clone commands.
