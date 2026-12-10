@@ -45,6 +45,7 @@ import {
   useNeed,
   type ArtifactsStatus,
   type PartProps,
+  STATIC_BADGE_CLASSES,
 } from "./artifacts-context";
 import { ArtifactsAuthorLabel } from "./artifacts-commits";
 import { ArtifactsFileTreeButton } from "./artifacts-file-tree";
@@ -348,10 +349,14 @@ function EntryRow({
       )}
       <span className="min-w-0 flex-1 truncate">{entry.name}</span>
       {entry.type === "gitlink" && (
-        <Badge variant="outline">{labels.submodule}</Badge>
+        <Badge variant="outline" className={STATIC_BADGE_CLASSES}>
+          {labels.submodule}
+        </Badge>
       )}
       {entry.type === "symlink" && (
-        <Badge variant="outline">{labels.symlink}</Badge>
+        <Badge variant="outline" className={STATIC_BADGE_CLASSES}>
+          {labels.symlink}
+        </Badge>
       )}
     </>
   );

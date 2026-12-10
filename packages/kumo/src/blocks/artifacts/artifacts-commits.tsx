@@ -22,6 +22,7 @@ import {
   useNeed,
   type ArtifactsStatus,
   type PartProps,
+  STATIC_BADGE_CLASSES,
 } from "./artifacts-context";
 import { FOOTER_CLASSES } from "./artifacts-repo-list";
 import type {
@@ -126,7 +127,11 @@ export function ArtifactsAuthorLabel({
       >
         {author?.name ?? person.name}
       </span>
-      {author?.agent && <Badge variant="outline">{labels.agent}</Badge>}
+      {author?.agent && (
+        <Badge variant="outline" className={STATIC_BADGE_CLASSES}>
+          {labels.agent}
+        </Badge>
+      )}
     </span>
   );
 }
@@ -548,7 +553,10 @@ function ChangedFileRow({
   const name = file.oldPath ? `${file.oldPath} → ${file.path}` : file.path;
   return (
     <div className={ROW_CLASSES}>
-      <Badge variant={STATUS_BADGE[file.status]}>
+      <Badge
+        variant={STATUS_BADGE[file.status]}
+        className={STATIC_BADGE_CLASSES}
+      >
         {labels.fileStatus[file.status]}
       </Badge>
       {at ? (

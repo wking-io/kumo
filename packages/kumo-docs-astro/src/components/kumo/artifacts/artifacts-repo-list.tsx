@@ -29,6 +29,7 @@ import {
   useNeed,
   type ArtifactsStatus,
   type PartProps,
+  STATIC_BADGE_CLASSES,
 } from "./artifacts-context";
 import type { ArtifactsRepo } from "./artifacts-types";
 import { toMillis } from "./artifacts-utils";
@@ -249,7 +250,7 @@ function RepoRow({ repo }: { repo: ArtifactsRepo }) {
         <span className="flex h-lh min-w-0 items-center gap-2">
           <span className="truncate font-medium">{repo.name}</span>
           {repo.source && (
-            <Badge variant="outline">
+            <Badge variant="outline" className={STATIC_BADGE_CLASSES}>
               <span title={labels.fromSource(repo.source)} className="truncate">
                 <GitForkIcon className="mr-1 inline size-3" />
                 {repo.source}

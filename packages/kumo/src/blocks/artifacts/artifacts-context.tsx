@@ -1587,3 +1587,9 @@ export function ArtifactsSearchMorph({
     </div>
   );
 }
+
+/**
+ * Kumo's Badge rings itself when a link around it is hovered. Rows here are
+ * links, and their badges are labels, not controls: they stay still.
+ */
+export const STATIC_BADGE_CLASSES = "[a:hover_&]:ring-0";
