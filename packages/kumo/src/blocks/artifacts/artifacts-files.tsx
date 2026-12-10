@@ -160,7 +160,8 @@ export function ArtifactsFiles({ className, render }: ArtifactsFilesProps) {
             >
               {subject(head.message, labels.noMessage)}
             </ArtifactsLink>
-            <span className="shrink-0 font-mono text-kumo-subtle">
+            {/* Narrow screens keep the message over the hash. */}
+            <span className="hidden shrink-0 font-mono text-kumo-subtle sm:inline">
               {shortHash(head.hash)}
             </span>
             <TimeAgo
