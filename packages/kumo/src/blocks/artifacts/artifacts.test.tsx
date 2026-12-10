@@ -358,7 +358,7 @@ describe("Artifacts", () => {
       <Artifacts repos={repos} onLocationChange={onLocationChange}>
         <Artifacts.Link
           to={{ repo: "site" }}
-          render={<button onClick={track} />}
+          render={<button type="button" aria-label="Open" onClick={track} />}
         >
           Open
         </Artifacts.Link>
