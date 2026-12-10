@@ -16,7 +16,7 @@ import {
   MagnifyingGlassIcon,
   TerminalIcon,
 } from "@phosphor-icons/react";
-import { Badge, Button, LayerCard, Link, Table, Tabs, cn } from "@cloudflare/kumo";
+import { Badge, Button, Link, Table, Tabs, cn } from "@cloudflare/kumo";
 import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
@@ -104,20 +104,13 @@ export interface ArtifactsFilesState {
   path: string;
 }
 
-export interface ArtifactsFilesProps extends PartProps<ArtifactsFilesState> {
-  /** Show the folder's README under its entries. Default `true`; pass `false` to place `Artifacts.Readme` yourself. */
-  readme?: boolean;
-}
+export type ArtifactsFilesProps = PartProps<ArtifactsFilesState>;
 
 /**
  * The open folder: its head commit, its entries, then its README. Reads
  * `tree`, `commits` (for the head commit) and `readme`.
  */
-export function ArtifactsFiles({
-  readme: showReadme = true,
-  className,
-  render,
-}: ArtifactsFilesProps) {
+export function ArtifactsFiles({ className, render }: ArtifactsFilesProps) {
   const { location, props, labels } = useArtifacts();
   const { tree, commits } = props;
   const [showAll, setShowAll] = useState<string | null>(null);
@@ -127,7 +120,6 @@ export function ArtifactsFiles({
   );
   if (!location) return null;
   const path = location.path;
-  const head = commits?.data?.items[0];
   const isEmptyRepo =
     !location.ref && !path && commits?.data?.items.length === 0;
   const status = isEmptyRepo
@@ -157,32 +149,7 @@ export function ArtifactsFiles({
     }) ?? (
       <>
         {staleError(tree, title)}
-        {head && (
-          // The message link stretches over the row, so the whole row opens
-          // the commit while only the message reacts on hover.
-          <div className={cn(ROW_CLASSES, "relative text-xs")}>
-            <ArtifactsAuthorLabel person={head.author} />
-            <ArtifactsLink
-              to={{
-                repo: location.repo,
-                ref: location.ref,
-                tab: "commits",
-                commit: head.hash,
-              }}
-              className="min-w-0 flex-1 cursor-pointer truncate text-kumo-subtle after:absolute after:inset-0 hover:text-kumo-default hover:underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-kumo-brand focus-visible:after:ring-inset"
-            >
-              {subject(head.message, labels.noMessage)}
-            </ArtifactsLink>
-            {/* Narrow screens keep the message over the hash. */}
-            <span className="hidden shrink-0 font-mono text-kumo-subtle sm:inline">
-              {shortHash(head.hash)}
-            </span>
-            <TimeAgo
-              time={head.committedAt}
-              className="shrink-0 whitespace-nowrap text-kumo-subtle"
-            />
-          </div>
-        )}
+        <ArtifactsHeadCommit />
         {entries.length === 0 ? (
           <ArtifactsEmpty
             icon={<FolderIcon size={32} />}
@@ -204,7 +171,7 @@ export function ArtifactsFiles({
             </Button>
           </div>
         )}
-        {showReadme && <ReadmeSection />}
+        <ReadmeSection />
       </>
     );
   }
@@ -225,12 +192,12 @@ export function ArtifactsFiles({
 ArtifactsFiles.displayName = "Artifacts.Files";
 
 /** The open folder's README: its title bar and rendered contents, or its loading and error states. */
-function ReadmeSection({ border = true }: { border?: boolean }) {
+function ReadmeSection() {
   const { location, props, labels } = useArtifacts();
   const { tree, readme } = props;
   const readmeEntry = findReadme(tree?.data);
   if (!location || !readmeEntry) return null;
-  const titleClasses = cn(SECTION_TITLE_CLASSES, border && "border-t");
+  const titleClasses = cn(SECTION_TITLE_CLASSES, "border-t");
   if (readme?.error && !readme.data) {
     return (
       <ArtifactsErrorBanner
@@ -275,29 +242,41 @@ function ReadmeSection({ border = true }: { border?: boolean }) {
   );
 }
 
-export type ArtifactsReadmeProps = PartProps<{ status: ArtifactsStatus }>;
-
 /**
- * The open folder's README in a card of its own, for layouts that set it
- * apart from the files (`<Artifacts.Files readme={false} />`). Renders
- * nothing when the folder has none, or away from a folder.
+ * @internal The current ref's latest commit as one row: author, message, hash and
+ * time. The whole row opens the commit. Reads `commits`.
  */
-export function ArtifactsReadme({ className, render }: ArtifactsReadmeProps) {
-  const { location, props } = useArtifacts();
-  useNeed("tree");
-  if (!location || location.file || location.tab !== "files") return null;
-  if (!findReadme(props.tree?.data)) return null;
-  return renderPart(LayerCard, {
-    render,
-    className,
-    state: { status: statusOf(props.readme) },
-    props: {
-      "data-artifacts-part": "readme",
-      children: <ReadmeSection border={false} />,
-    },
-  });
+export function ArtifactsHeadCommit() {
+  const { location, props, labels } = useArtifacts();
+  const head = props.commits?.data?.items[0];
+  if (!location || !head) return null;
+  return (
+    // The message link stretches over the row, so the whole row opens
+    // the commit while only the message reacts on hover.
+    <div className={cn(ROW_CLASSES, "relative text-xs")}>
+      <ArtifactsAuthorLabel person={head.author} />
+      <ArtifactsLink
+        to={{
+          repo: location.repo,
+          ref: location.ref,
+          tab: "commits",
+          commit: head.hash,
+        }}
+        className="min-w-0 flex-1 cursor-pointer truncate text-kumo-subtle after:absolute after:inset-0 hover:text-kumo-default hover:underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-kumo-brand focus-visible:after:ring-inset"
+      >
+        {subject(head.message, labels.noMessage)}
+      </ArtifactsLink>
+      {/* Narrow screens keep the message over the hash. */}
+      <span className="hidden shrink-0 font-mono text-kumo-subtle sm:inline">
+        {shortHash(head.hash)}
+      </span>
+      <TimeAgo
+        time={head.committedAt}
+        className="shrink-0 whitespace-nowrap text-kumo-subtle"
+      />
+    </div>
+  );
 }
-ArtifactsReadme.displayName = "Artifacts.Readme";
 
 /** The folder's loading look: the head-commit row (with `commits`), then entries. */
 function FilesSkeleton({ head }: { head: boolean }) {
@@ -629,7 +608,8 @@ function FileViewInner({
               {name}
             </span>
           )}
-          <span className="font-normal">
+          {/* Below `sm` the bar keeps to one line: the size goes first. */}
+          <span className="font-normal max-sm:hidden">
             {kind === "text" || kind === "markdown"
               ? `${labels.lines(data.lineCount ?? lines.length)} · `
               : ""}

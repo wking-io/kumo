@@ -39,6 +39,7 @@ import {
   ArtifactsFiles,
   ArtifactsFileView,
   ArtifactsFinder,
+  ArtifactsHeadCommit,
 } from "./artifacts-files";
 import {
   ArtifactsNamespaceSwitcher,
@@ -54,7 +55,13 @@ import type {
   ArtifactsTab,
   ArtifactsTokenScope,
 } from "./artifacts-types";
-import { defaultCloneCommands, httpsRemote, refLabel } from "./artifacts-utils";
+import {
+  defaultCloneCommands,
+  findReadme,
+  httpsRemote,
+  joinPath,
+  refLabel,
+} from "./artifacts-utils";
 
 /**
  * One row, always 44px: Kumo's smallest breadcrumbs are 40px, so with padding
@@ -82,8 +89,6 @@ export interface ArtifactsRepoBrowserProps extends PartProps<ArtifactsRepoBrowse
    * `false` to embed one repository on its own.
    */
   back?: boolean;
-  /** Replaces `Artifacts.RepoContent` under the header, tabs and path bar. */
-  children?: ReactNode;
 }
 
 /**
@@ -99,17 +104,40 @@ export function ArtifactsRepoContent() {
     return location.commit ? <ArtifactsCommitView /> : <ArtifactsCommits />;
   }
   if (finderOpen) return <ArtifactsFinder />;
-  if (!location.file) return <ArtifactsFiles />;
-  if (!props.has.paths) return <ArtifactsFileView />;
-  // From `lg`, the tree sits beside the file; below, the file bar opens it.
+  // An empty repository has no tree to show: just its empty state.
+  const isEmptyRepo =
+    !location.ref && !location.path && props.commits?.data?.items.length === 0;
+  if (!props.has.paths || (isEmptyRepo && !location.file)) {
+    return location.file ? <ArtifactsFileView /> : <ArtifactsFiles />;
+  }
+  // A folder with a README shows it as an open file, under the latest
+  // commit; the tree beside it lists the entries. Without one, the folder
+  // lists them itself.
+  const { tree } = props;
+  const readme = location.file ? undefined : findReadme(tree?.data);
+  const listing = props.has.tree && !tree?.data && !tree?.error;
+  const asReadme = !location.file && (readme !== undefined || listing);
+  // From `lg`, the tree sits beside the view; below, the file bar opens it.
   return (
     <div className="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
       {/* The column runs the full height, so its border does; the tree sticks inside it. */}
       <div className="border-r border-kumo-hairline max-lg:hidden">
-        <ArtifactsFileTree className="sticky top-0 max-h-svh" />
+        <ArtifactsFileTree
+          current={readme && joinPath(location.path, readme.name)}
+          className="sticky top-0 max-h-svh"
+        />
       </div>
       <div className="min-w-0">
-        <ArtifactsFileView />
+        {location.file ? (
+          <ArtifactsFileView />
+        ) : asReadme ? (
+          <>
+            <ArtifactsHeadCommit />
+            <ArtifactsFileView readme />
+          </>
+        ) : (
+          <ArtifactsFiles />
+        )}
       </div>
     </div>
   );
@@ -122,7 +150,6 @@ ArtifactsRepoContent.displayName = "Artifacts.RepoContent";
  */
 export function ArtifactsRepoBrowser({
   back = true,
-  children,
   className,
   render,
 }: ArtifactsRepoBrowserProps) {
@@ -161,7 +188,7 @@ export function ArtifactsRepoBrowser({
             <ArtifactsRepoHeader back={back} />
             <ArtifactsRepoTabs />
             <ArtifactsPathBar />
-            {children ?? <ArtifactsRepoContent />}
+            <ArtifactsRepoContent />
           </>
         ),
     },

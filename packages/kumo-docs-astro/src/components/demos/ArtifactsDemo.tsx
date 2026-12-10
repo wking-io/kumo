@@ -12,8 +12,6 @@ import { Badge, Button, LinkProvider, Select, Text } from "@cloudflare/kumo";
 import { CodeHighlighted, ShikiProvider } from "@cloudflare/kumo/code";
 import {
   Artifacts,
-  findReadme,
-  useArtifacts,
   formatLocation,
   parseLocation,
   type ArtifactsLabels,
@@ -57,85 +55,6 @@ function demoProps(api: DemoApi): Partial<ArtifactsProps> {
   };
 }
 
-/** Layout mock-ups for the repository view, to compare with the default. */
-type DemoLayout = "card" | "readme-card" | "tree";
-
-const LAYOUTS: Record<DemoLayout, string> = {
-  card: "One card (today)",
-  "readme-card": "A: README in its own card",
-  tree: "B: Tree beside the README",
-};
-
-const isDemoLayout = (value: string | null): value is DemoLayout =>
-  value !== null && value in LAYOUTS;
-
-/** The list or the create form, as the default layout shows them. */
-function ListOrCreate() {
-  const { creating, namespace } = useArtifacts();
-  return creating ? (
-    <Artifacts.CreateRepo />
-  ) : (
-    <Artifacts.RepoList key={namespace ?? ""} />
-  );
-}
-
-/** Option A: the files in the repository card, the README in a card below it. */
-function ReadmeCardLayout() {
-  const { location, finderOpen } = useArtifacts();
-  if (!location) return <ListOrCreate />;
-  const folder = location.tab === "files" && !location.file && !finderOpen;
-  return (
-    <div
-      key={`${location.namespace}/${location.repo}`}
-      className="flex flex-col gap-4"
-    >
-      <Artifacts.RepoBrowser>
-        {folder ? <Artifacts.Files readme={false} /> : undefined}
-      </Artifacts.RepoBrowser>
-      {folder && <Artifacts.Readme />}
-    </div>
-  );
-}
-
-/**
- * Option B: a folder opens beside the tree, its README shown as an open file
- * in Preview. A folder without a README lists its entries there instead.
- */
-function TreeLayout() {
-  const { location, finderOpen, props } = useArtifacts();
-  if (!location) return <ListOrCreate />;
-  const folder = location.tab === "files" && !location.file && !finderOpen;
-  const readme = findReadme(props.tree?.data);
-  const noReadme = Boolean(props.tree?.data && !readme);
-  return (
-    <Artifacts.RepoBrowser key={`${location.namespace}/${location.repo}`}>
-      {folder && props.has.paths ? (
-        <div className="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
-          <div className="border-r border-kumo-hairline max-lg:hidden">
-            <Artifacts.FileTree
-              current={
-                readme
-                  ? [location.path, readme.name].filter(Boolean).join("/")
-                  : undefined
-              }
-              className="sticky top-0 max-h-svh"
-            />
-          </div>
-          <div className="min-w-0">
-            {noReadme ? <Artifacts.Files /> : <Artifacts.FileView readme />}
-          </div>
-        </div>
-      ) : undefined}
-    </Artifacts.RepoBrowser>
-  );
-}
-
-function layoutFor(layout: DemoLayout) {
-  if (layout === "readme-card") return <ReadmeCardLayout />;
-  if (layout === "tree") return <TreeLayout />;
-  return undefined;
-}
-
 const MODES: Record<DemoMode, string> = {
   normal: "Works",
   slow: "Slow (2.5 s)",
@@ -149,7 +68,6 @@ const MODES: Record<DemoMode, string> = {
  */
 export function ArtifactsHeroDemo() {
   const [mode, setMode] = useState<DemoMode>("normal");
-  const [layout, setLayout] = useState<DemoLayout>("card");
   const [location, setLocation] = useState<ArtifactsLocation | null>({
     namespace: DEMO_NAMESPACES[0],
     repo: "agent-checkout-app",
@@ -170,16 +88,6 @@ export function ArtifactsHeroDemo() {
           onValueChange={(value) => setMode((value as DemoMode) ?? "normal")}
           items={MODES}
         />
-        <Select
-          label="Layout"
-          size="sm"
-          className="w-64"
-          value={layout}
-          onValueChange={(value) =>
-            setLayout(isDemoLayout(value) ? value : "card")
-          }
-          items={LAYOUTS}
-        />
       </div>
       {/* A new API means new loaders: key the root so it loads again. */}
       <Artifacts
@@ -189,9 +97,7 @@ export function ArtifactsHeroDemo() {
         location={location}
         onLocationChange={setLocation}
         className="min-h-[560px]"
-      >
-        {layoutFor(layout)}
-      </Artifacts>
+      />
     </div>
   );
 }
@@ -553,7 +459,6 @@ export function ArtifactsViewportFrame() {
   const params = new URLSearchParams(window.location.search);
   const mode = params.get("mode");
   const only = params.get("ns");
-  const layout = params.get("layout");
   const api = useMemo(
     () =>
       createDemoApi({
@@ -584,9 +489,7 @@ export function ArtifactsViewportFrame() {
           else window.history.pushState(null, "", url);
           setLocation(next);
         }}
-      >
-        {layoutFor(isDemoLayout(layout) ? layout : "card")}
-      </Artifacts>
+      />
     </main>
   );
 }
@@ -681,17 +584,11 @@ function ViewportFrame({
 export function ArtifactsViewportsReview() {
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [mode, setMode] = useState<DemoMode>("normal");
-  const [layout, setLayout] = useState<DemoLayout>("card");
   const [place, setPlace] = useState("Repository files");
   const [fit, setFit] = useState(true);
   const [reload, setReload] = useState(0);
 
-  const query = new URLSearchParams({
-    theme,
-    mode,
-    layout,
-    r: String(reload),
-  });
+  const query = new URLSearchParams({ theme, mode, r: String(reload) });
   const src = `/tests/artifacts-frame?${query}#${formatLocation(START_PLACES[place] ?? null)}`;
 
   return (
@@ -716,16 +613,6 @@ export function ArtifactsViewportsReview() {
             setMode(isDemoMode(value) ? value : "normal")
           }
           items={MODES}
-        />
-        <Select
-          label="Layout"
-          size="sm"
-          className="w-64"
-          value={layout}
-          onValueChange={(value) =>
-            setLayout(isDemoLayout(value) ? value : "card")
-          }
-          items={LAYOUTS}
         />
         <Select
           label="Start at"

@@ -394,6 +394,30 @@ describe("Artifacts", () => {
     });
   });
 
+  it("opens a folder beside the tree, its README as the open file under the latest commit", () => {
+    const onLocationChange = vi.fn();
+    renderBlock({
+      defaultLocation: { repo: "site" },
+      paths: { data: ["src/index.ts", "README.md"] },
+      readme: file,
+      onLocationChange,
+    });
+    // The README shows in the file view, with Preview and Code.
+    expect(screen.getByRole("heading", { name: "Site" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Preview" })).toBeTruthy();
+    // The tree lists the entries and marks the README as showing.
+    const fileTree = screen.getByRole("navigation", { name: "Files" });
+    expect(
+      within(fileTree).getByText("README.md").closest("[data-shown]"),
+    ).toBeTruthy();
+    // The latest commit stays one click from the commit.
+    fireEvent.click(screen.getByText("Add the site"));
+    expect(onLocationChange).toHaveBeenLastCalledWith(
+      { repo: "site", ref: "", tab: "commits", commit: "a".repeat(40) },
+      { replace: false },
+    );
+  });
+
   it("switches files from the tree, keeping focus there", async () => {
     render(
       <Artifacts
