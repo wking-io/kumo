@@ -350,4 +350,25 @@ describe("Artifacts", () => {
       "http.https://x.artifacts.cloudflare.net/.extraHeader",
     );
   });
+
+  it("runs a render element's own handler, then the block's", () => {
+    const track = vi.fn();
+    const onLocationChange = vi.fn();
+    render(
+      <Artifacts repos={repos} onLocationChange={onLocationChange}>
+        <Artifacts.Link
+          to={{ repo: "site" }}
+          render={<button onClick={track} />}
+        >
+          Open
+        </Artifacts.Link>
+      </Artifacts>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(track).toHaveBeenCalled();
+    expect(onLocationChange).toHaveBeenCalledWith(
+      { repo: "site" },
+      { replace: false },
+    );
+  });
 });
