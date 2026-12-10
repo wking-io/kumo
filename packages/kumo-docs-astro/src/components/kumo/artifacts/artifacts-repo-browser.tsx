@@ -270,7 +270,7 @@ export interface ArtifactsRepoHeaderProps extends PartProps<ArtifactsRepoHeaderS
   actions?: ReactNode;
 }
 
-/** `namespace / repo` crumbs, then the name and description with the ⋮ menu and Clone beside them. */
+/** `namespace / repo` crumbs with the ⋮ menu and Clone on their row, then the name and description. */
 export function ArtifactsRepoHeader({
   back = true,
   actions,
@@ -282,6 +282,17 @@ export function ArtifactsRepoHeader({
   if (!location) return null;
   const info = props.repo?.data;
   const name = location.repo;
+  const actionButtons = (
+    <div className="flex shrink-0 items-center gap-2">
+      {actions ?? (
+        <>
+          <ArtifactsRepoMenu />
+          {/* Below `sm`, Clone is in the ⋮ menu. */}
+          <ArtifactsCloneButton className="max-sm:hidden" />
+        </>
+      )}
+    </div>
+  );
 
   return renderPart("div", {
     render,
@@ -293,49 +304,54 @@ export function ArtifactsRepoHeader({
       children: (
         <>
           {back && (
-            // `namespace / repo`, after the explorer: the namespace leads back
-            // to the list, the name switches repository.
-            <nav
-              aria-label={labels.repositoryCrumbs}
-              // Pulled left so the ghost text lines up with the title below.
-              className="-ml-2 flex min-w-0 items-center gap-0.5"
-            >
-              {/* The repository name gives way first. */}
-              <span className="flex max-w-[40%] min-w-0 shrink-0 items-center">
-                <ArtifactsLink
-                  to={listLocation}
-                  title={labels.backToRepositories}
-                  className={cn(
-                    buttonVariants({ variant: "ghost", size: "sm" }),
-                    "min-w-0",
-                  )}
-                >
-                  <span className="truncate">
-                    {namespace ?? labels.repositories}
-                  </span>
-                </ArtifactsLink>
-                {namespaces.length > 1 && (
-                  // Split, as in Vercel's crumbs: the name goes back, the caret switches.
-                  <ArtifactsNamespaceSwitcher
-                    render={
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        shape="square"
-                        aria-label={labels.switchNamespace}
-                        className="-ml-1 w-5 shrink-0"
-                      />
-                    }
+            // The actions share the crumbs' row, so the title below gets the
+            // full width; the crumbs truncate before the actions shrink.
+            <div className="flex min-w-0 items-center gap-3">
+              {/* `namespace / repo`, after the explorer: the namespace leads back
+                to the list, the name switches repository. */}
+              <nav
+                aria-label={labels.repositoryCrumbs}
+                // Pulled left so the ghost text lines up with the title below.
+                className="-ml-2 flex min-w-0 flex-1 items-center gap-0.5"
+              >
+                {/* The repository name gives way first. */}
+                <span className="flex max-w-[40%] min-w-0 shrink-0 items-center">
+                  <ArtifactsLink
+                    to={listLocation}
+                    title={labels.backToRepositories}
+                    className={cn(
+                      buttonVariants({ variant: "ghost", size: "sm" }),
+                      "min-w-0",
+                    )}
                   >
-                    <CaretUpDownIcon className="size-3.5 text-kumo-subtle" />
-                  </ArtifactsNamespaceSwitcher>
-                )}
-              </span>
-              <span aria-hidden className="text-kumo-subtle select-none">
-                /
-              </span>
-              <RepoSwitcher />
-            </nav>
+                    <span className="truncate">
+                      {namespace ?? labels.repositories}
+                    </span>
+                  </ArtifactsLink>
+                  {namespaces.length > 1 && (
+                    // Split, as in Vercel's crumbs: the name goes back, the caret switches.
+                    <ArtifactsNamespaceSwitcher
+                      render={
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          shape="square"
+                          aria-label={labels.switchNamespace}
+                          className="-ml-1 w-5 shrink-0"
+                        />
+                      }
+                    >
+                      <CaretUpDownIcon className="size-3.5 text-kumo-subtle" />
+                    </ArtifactsNamespaceSwitcher>
+                  )}
+                </span>
+                <span aria-hidden className="text-kumo-subtle select-none">
+                  /
+                </span>
+                <RepoSwitcher />
+              </nav>
+              {actionButtons}
+            </div>
           )}
           <div className="flex items-start gap-3">
             <div className="grid min-w-0 flex-1 gap-0.5">
@@ -361,15 +377,8 @@ export function ArtifactsRepoHeader({
                 </p>
               )}
             </div>
-            <div className="flex shrink-0 items-center gap-2">
-              {actions ?? (
-                <>
-                  <ArtifactsRepoMenu />
-                  {/* Below `sm`, Clone is in the ⋮ menu. */}
-                  <ArtifactsCloneButton className="max-sm:hidden" />
-                </>
-              )}
-            </div>
+            {/* Without crumbs, the actions stay beside the title. */}
+            {!back && actionButtons}
           </div>
         </>
       ),

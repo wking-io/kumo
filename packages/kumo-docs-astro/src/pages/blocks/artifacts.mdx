@@ -605,7 +605,7 @@ const [location, setLocation] = useState<ArtifactsLocation | null>({ repo: "docs
 | `CreateRepo` | Empty or import form; with several namespaces, a Namespace field | `mode`, `pending` |
 | `RepoBrowser` | Header (`back={false}` hides the crumbs), tabs, path bar, then `RepoContent` | `repo`, `tab` |
 | `RepoContent` | The current view: files, a file, Find a file, history, a commit, tokens | |
-| `RepoHeader` | `namespace / repo` crumbs (the namespace goes back to its list, with a caret that switches namespace when there are several; the name switches repository with `repos`), then the name and description, the ⋮ menu and Clone (in the menu below `sm`); `actions` replaces those two | `repo` |
+| `RepoHeader` | `namespace / repo` crumbs (the namespace goes back to its list, with a caret that switches namespace when there are several; the name switches repository with `repos`) with the ⋮ menu and Clone at the right of their row (Clone moves into the menu below `sm`), then the full-width name and description; `actions` replaces the menu and Clone | `repo` |
 | `RepoMenu` | ⋮ menu with Fork (with `onForkRepo`) and Delete (with `onDeleteRepo`), each opening a dialog | |
 | `ForkButton`, `DeleteButton` | Fork and Delete as buttons that open the same dialogs; take `variant`, `size`, `className`, `label` | |
 | `CloneButton` | Clone popover: Git, CLI, Set up with agent; takes `variant`, `size`, `className`, `label` | |
