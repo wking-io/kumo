@@ -8,7 +8,7 @@ import {
 } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Badge, LinkProvider, Select, Text } from "@cloudflare/kumo";
+import { Badge, Button, LinkProvider, Select, Text } from "@cloudflare/kumo";
 import { CodeHighlighted, ShikiProvider } from "@cloudflare/kumo/code";
 import {
   Artifacts,
@@ -73,7 +73,10 @@ export function ArtifactsHeroDemo() {
   const [location, setLocation] = useState<ArtifactsLocation | null>({
     repo: "agent-checkout-app",
   });
-  const api = useMemo(() => createDemoApi({ namespace, mode }), [namespace, mode]);
+  const api = useMemo(
+    () => createDemoApi({ namespace, mode }),
+    [namespace, mode],
+  );
 
   return (
     <div className="flex w-full flex-col gap-3">
@@ -175,7 +178,8 @@ function useMiniRouter() {
             {...rest}
             onClick={(event: MouseEvent<HTMLAnchorElement>) => {
               onClick?.(event);
-              if (event.defaultPrevented || event.metaKey || event.ctrlKey) return;
+              if (event.defaultPrevented || event.metaKey || event.ctrlKey)
+                return;
               event.preventDefault();
               setUrl(to);
             }}
@@ -232,18 +236,31 @@ export function ArtifactsRouterLinkDemo() {
  * `isLoading`, `error` and `data`. Switch the state to see each one.
  */
 export function ArtifactsResourceDemo() {
-  const [state, setState] = useState<"ready" | "loading" | "error" | "empty">("ready");
+  const [state, setState] = useState<"ready" | "loading" | "error" | "empty">(
+    "ready",
+  );
   const repos = {
     ready: {
       data: {
         items: [
-          { name: "marketing-site", description: "The public marketing site", last_push_at: new Date(Date.now() - 7_200_000).toISOString() },
-          { name: "blog", description: "Posts, one Markdown file each", last_push_at: new Date(Date.now() - 86_400_000).toISOString() },
+          {
+            name: "marketing-site",
+            description: "The public marketing site",
+            last_push_at: new Date(Date.now() - 7_200_000).toISOString(),
+          },
+          {
+            name: "blog",
+            description: "Posts, one Markdown file each",
+            last_push_at: new Date(Date.now() - 86_400_000).toISOString(),
+          },
         ],
       },
     },
     loading: { isLoading: true },
-    error: { error: { message: "503 Service Unavailable" }, refetch: () => setState("ready") },
+    error: {
+      error: { message: "503 Service Unavailable" },
+      refetch: () => setState("ready"),
+    },
     empty: { data: { items: [] } },
   }[state];
 
@@ -255,14 +272,22 @@ export function ArtifactsResourceDemo() {
         className="w-48"
         value={state}
         onValueChange={(value) => setState((value as typeof state) ?? "ready")}
-        items={{ ready: "Loaded", loading: "Loading", error: "Failed", empty: "Empty" }}
+        items={{
+          ready: "Loaded",
+          loading: "Loading",
+          error: "Failed",
+          empty: "Empty",
+        }}
       />
       <Artifacts repos={repos} onCreateRepo={async (input) => input} />
     </div>
   );
 }
 
-const LANGS: Record<string, "tsx" | "typescript" | "javascript" | "json" | "bash" | "css" | "html"> = {
+const LANGS: Record<
+  string,
+  "tsx" | "typescript" | "javascript" | "json" | "bash" | "css" | "html"
+> = {
   ts: "typescript",
   tsx: "tsx",
   js: "javascript",
@@ -277,7 +302,14 @@ const LANGS: Record<string, "tsx" | "typescript" | "javascript" | "json" | "bash
 function HighlightedCode({ path, contents }: ArtifactsRenderCodeInput) {
   const lang = LANGS[path.split(".").pop() ?? ""];
   if (!lang) return <Artifacts.PlainCode lines={contents.split("\n")} />;
-  return <CodeHighlighted code={contents} lang={lang} showLineNumbers className="rounded-none border-0" />;
+  return (
+    <CodeHighlighted
+      code={contents}
+      lang={lang}
+      showLineNumbers
+      className="rounded-none border-0"
+    />
+  );
 }
 
 function GfmMarkdown({ source, linkTo }: ArtifactsRenderMarkdownInput) {
@@ -320,7 +352,18 @@ export function ArtifactsRenderersDemo() {
   });
 
   return (
-    <ShikiProvider engine="javascript" languages={["tsx", "typescript", "javascript", "json", "bash", "css", "html"]}>
+    <ShikiProvider
+      engine="javascript"
+      languages={[
+        "tsx",
+        "typescript",
+        "javascript",
+        "json",
+        "bash",
+        "css",
+        "html",
+      ]}
+    >
       <Artifacts
         {...demoProps(api, location)}
         location={location}
@@ -348,12 +391,19 @@ const FRENCH: Partial<ArtifactsLabels> = {
   noCommits: "Aucun commit",
   filesChanged: (count, more) =>
     `${count}${more ? "+" : ""} fichier${count > 1 ? "s" : ""} modifié${count > 1 ? "s" : ""}`,
-  fileStatus: { added: "Ajouté", modified: "Modifié", deleted: "Supprimé", renamed: "Renommé" },
+  fileStatus: {
+    added: "Ajouté",
+    modified: "Modifié",
+    deleted: "Supprimé",
+    renamed: "Renommé",
+  },
   timeAgo: (ms) => {
     const minutes = Math.round((Date.now() - ms) / 60_000);
     if (minutes < 60) return `il y a ${minutes} min`;
     const hours = Math.round(minutes / 60);
-    return hours < 48 ? `il y a ${hours} h` : `il y a ${Math.round(hours / 24)} j`;
+    return hours < 48
+      ? `il y a ${hours} h`
+      : `il y a ${Math.round(hours / 24)} j`;
   },
   committed: (ago) => `commit ${ago}`,
 };
@@ -393,12 +443,211 @@ export function ArtifactsComposedDemo() {
           </Text>
           <div className="flex flex-wrap gap-2">
             <Badge variant="secondary">
-              {location && "tab" in location ? (location.tab ?? "files") : "files"}
+              {location && "tab" in location
+                ? (location.tab ?? "files")
+                : "files"}
             </Badge>
           </div>
           <Artifacts.ForkButton variant="outline" label="Dupliquer ce dépôt" />
         </aside>
       </div>
     </Artifacts.Root>
+  );
+}
+
+// =============================================================================
+// Viewport review: /tests/artifacts-viewports frames /tests/artifacts-frame
+// =============================================================================
+
+const isDemoMode = (value: string | null): value is DemoMode =>
+  value !== null && value in MODES;
+
+/**
+ * The whole block on its own page, for one iframe of the viewport review.
+ * `?mode=` and `?ns=` pick the demo API; the place lives in the URL fragment,
+ * so each frame keeps its own and Back works inside it.
+ */
+export function ArtifactsViewportFrame() {
+  const params = new URLSearchParams(window.location.search);
+  const mode = params.get("mode");
+  const namespace = params.get("ns") ?? DEMO_NAMESPACES[0];
+  const api = useMemo(
+    () =>
+      createDemoApi({ namespace, mode: isDemoMode(mode) ? mode : "normal" }),
+    [namespace, mode],
+  );
+  const [location, setLocation] = useState(() =>
+    parseLocation(window.location.hash),
+  );
+  useEffect(() => {
+    const read = () => setLocation(parseLocation(window.location.hash));
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+
+  return (
+    <main className="min-h-screen p-3 sm:p-6">
+      <Artifacts
+        {...demoProps(api, location)}
+        namespace={namespace}
+        location={location}
+        getHref={(next) => `#${formatLocation(next)}`}
+        onLocationChange={(next, { replace }) => {
+          const url = `${window.location.search}#${formatLocation(next)}`;
+          if (replace) window.history.replaceState(null, "", url);
+          else window.history.pushState(null, "", url);
+          setLocation(next);
+        }}
+      />
+    </main>
+  );
+}
+
+const VIEWPORTS = [
+  { name: "Wide", width: 1920, height: 1080 },
+  { name: "Regular", width: 1280, height: 800 },
+  { name: "Small", width: 768, height: 1024 },
+  { name: "Mobile", width: 390, height: 844 },
+] as const;
+
+const START_PLACES: Record<string, ArtifactsLocation | null> = {
+  "Repository list": null,
+  "Repository files": { repo: "agent-checkout-app" },
+  Folder: { repo: "agent-checkout-app", path: "src/lib" },
+  "Code file": { repo: "agent-checkout-app", file: "src/lib/pricing.ts" },
+  "Markdown file": { repo: "agent-checkout-app", file: "README.md" },
+  "Binary file": { repo: "agent-checkout-app", file: "assets/receipt.png" },
+  Commits: { repo: "agent-checkout-app", tab: "commits" },
+  Tokens: { repo: "agent-checkout-app", tab: "tokens" },
+  "Create form": { view: "create" },
+  "Empty repository": { repo: "empty-repo" },
+  "Repository that fails": { repo: "locked-repo" },
+};
+
+/** One viewport: an iframe at its real size, scaled down to fit when asked. */
+function ViewportFrame({
+  name,
+  width,
+  height,
+  src,
+  fit,
+}: {
+  name: string;
+  width: number;
+  height: number;
+  src: string;
+  fit: boolean;
+}) {
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const [room, setRoom] = useState(width);
+  useEffect(() => {
+    if (!box) return undefined;
+    const observer = new ResizeObserver(([entry]) =>
+      setRoom(entry.contentRect.width),
+    );
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [box]);
+  const scale = fit ? Math.min(1, room / width) : 1;
+
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <Text bold>{name}</Text>
+        <Text variant="secondary" size="sm">
+          {width} × {height}
+          {scale < 1 ? ` · shown at ${Math.round(scale * 100)}%` : ""}
+        </Text>
+        <a
+          href={src}
+          target="_blank"
+          rel="noreferrer"
+          className="text-sm text-kumo-link hover:underline"
+        >
+          Open alone
+        </a>
+      </div>
+      <div ref={setBox} className={fit ? "w-full" : "w-full overflow-x-auto"}>
+        <div
+          className="overflow-hidden rounded-lg border border-kumo-line bg-kumo-canvas"
+          style={{ width: width * scale + 2, height: height * scale + 2 }}
+        >
+          <iframe
+            title={`${name}, ${width} pixels wide`}
+            src={src}
+            width={width}
+            height={height}
+            className="block origin-top-left border-0"
+            style={{ transform: `scale(${scale})` }}
+          />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The block at four screen sizes, each in its own iframe so Tailwind's
+ * breakpoints see that frame's width. A review page, not product docs.
+ */
+export function ArtifactsViewportsReview() {
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [mode, setMode] = useState<DemoMode>("normal");
+  const [place, setPlace] = useState("Repository files");
+  const [fit, setFit] = useState(true);
+  const [reload, setReload] = useState(0);
+
+  const query = new URLSearchParams({ theme, mode, r: String(reload) });
+  const src = `/tests/artifacts-frame?${query}#${formatLocation(START_PLACES[place] ?? null)}`;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="sticky top-0 z-10 -mx-4 flex flex-wrap items-end gap-3 border-b border-kumo-hairline bg-kumo-canvas px-4 py-3">
+        <Select
+          label="Theme"
+          size="sm"
+          className="w-32"
+          value={theme}
+          onValueChange={(value) =>
+            setTheme(value === "dark" ? "dark" : "light")
+          }
+          items={{ light: "Light", dark: "Dark" }}
+        />
+        <Select
+          label="Demo API"
+          size="sm"
+          className="w-44"
+          value={mode}
+          onValueChange={(value) =>
+            setMode(isDemoMode(value) ? value : "normal")
+          }
+          items={MODES}
+        />
+        <Select
+          label="Start at"
+          size="sm"
+          className="w-52"
+          value={place}
+          onValueChange={(value) => setPlace(value ?? "Repository files")}
+          items={Object.fromEntries(
+            Object.keys(START_PLACES).map((p) => [p, p]),
+          )}
+        />
+        <Select
+          label="Size"
+          size="sm"
+          className="w-40"
+          value={fit ? "fit" : "actual"}
+          onValueChange={(value) => setFit(value !== "actual")}
+          items={{ fit: "Fit to page", actual: "Actual size" }}
+        />
+        <Button size="sm" onClick={() => setReload((n) => n + 1)}>
+          Reload all
+        </Button>
+      </div>
+      {VIEWPORTS.map((viewport) => (
+        <ViewportFrame key={viewport.name} {...viewport} src={src} fit={fit} />
+      ))}
+    </div>
   );
 }

@@ -14,6 +14,10 @@ Working note for reviewers; drop it before the branch becomes an MR.
     switch), the three wirings (useState, URL fragment, a router's Link), Shiki
     and react-markdown in the renderer slots, and a custom layout with French
     labels.
+- Screen sizes: http://127.0.0.1:4380/tests/artifacts-viewports shows the
+  block at 1920, 1280, 768 and 390 px wide, each in its own iframe so the
+  breakpoints see that width. Pick the theme, demo API and starting view at
+  the top. Each frame (`/tests/artifacts-frame`) can be opened alone.
 - Scratch app, fresh after the review, installed with `kumo init` and
   `kumo add Artifacts`: http://127.0.0.1:4317/
   (`/Users/wking/Developer/work/artifacts-orchestration/kumo-block-sandbox-r2/`).
