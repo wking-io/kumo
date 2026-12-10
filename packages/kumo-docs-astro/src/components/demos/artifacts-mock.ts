@@ -51,20 +51,32 @@ function fakePhoto(from: string, to: string) {
 
 /** What a user database would know about the demo's people. Priya has no photo. */
 const DIRECTORY: Record<string, ArtifactsAuthor> = {
-  "maya@example.com": { avatarUrl: fakePhoto("#f97316", "#db2777"), href: "#people/maya" },
-  "devon@example.com": { avatarUrl: fakePhoto("#0ea5e9", "#6366f1"), href: "#people/devon" },
+  "maya@example.com": {
+    avatarUrl: fakePhoto("#f97316", "#db2777"),
+    href: "#people/maya",
+  },
+  "devon@example.com": {
+    avatarUrl: fakePhoto("#0ea5e9", "#6366f1"),
+    href: "#people/devon",
+  },
   "priya@example.com": { href: "#people/priya" },
 };
 
 /** Static map recipe: agents and people from one record you already have. */
-export const demoGetAuthorWithPhotos = (person: ArtifactsPerson) => AUTHORS[person.email] ?? DIRECTORY[person.email];
+export const demoGetAuthorWithPhotos = (person: ArtifactsPerson) =>
+  AUTHORS[person.email] ?? DIRECTORY[person.email];
 
 /**
  * Async recipe: a slow lookup (1.5 s) of the people `getAuthor` left open.
  * `onCall` reports each batch, so the demo can show how few calls it makes.
  */
-export function createDemoLoadAuthors(onCall: (people: ArtifactsPerson[]) => void) {
-  return async ({ people }: { people: ArtifactsPerson[] }, { signal }: { signal: AbortSignal }) => {
+export function createDemoLoadAuthors(
+  onCall: (people: ArtifactsPerson[]) => void,
+) {
+  return async (
+    { people }: { people: ArtifactsPerson[] },
+    { signal }: { signal: AbortSignal },
+  ) => {
     onCall(people);
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(resolve, 1500);
@@ -73,7 +85,9 @@ export function createDemoLoadAuthors(onCall: (people: ArtifactsPerson[]) => voi
         reject(signal.reason);
       });
     });
-    return Object.fromEntries(people.map((person) => [person.email, DIRECTORY[person.email]]));
+    return Object.fromEntries(
+      people.map((person) => [person.email, DIRECTORY[person.email]]),
+    );
   };
 }
 
@@ -265,7 +279,8 @@ const ORDERS_CSV = `order,customer,items,total_cents,status
 1004,"The ""Big"" Shop",12,6480,pending
 `;
 
-const REGIONS_TSV = "region\tcurrency\ttax_rate\nUS\tUSD\t0.08\nEU\tEUR\t0.20\nJP\tJPY\t0.10\n";
+const REGIONS_TSV =
+  "region\tcurrency\ttax_rate\nUS\tUSD\t0.08\nEU\tEUR\t0.20\nJP\tJPY\t0.10\n";
 
 const PRICES_JSON = `{
   "currency": "USD",
@@ -287,6 +302,103 @@ const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="96
 /** A 48 px orange dot, as a data URL standing in for a raw-file URL. */
 const DOT_PNG =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAAl0lEQVR42u3ayw2AMAwE0XRCrxTNFSpACeRj72YscZ93A5tSGKO5zuNueSSj02F6w8Mgo8OXQmbHT0OsCp8CiYofgoiO70ZIA7LE/0Jki/+MkAZkjW9GSAOyx1cRACIBKvGvCAAAAAAAAEAawLsQgE2+Cfw/KdlKsBsy3M7tu9yVX69bHDgsTkw2Rz6LM6vNodvmVwOmcx5oqXAyP2ogxgAAAABJRU5ErkJggg==";
+
+/** A 1.5 s test pattern (VP9, 160×90), standing in for a video's raw URL. */
+const CLIP_WEBM =
+  "data:video/webm;base64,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";
+
+/** Builds a short chime as an 8 kHz WAV data URL, standing in for an audio file's raw URL. */
+function chimeWav(): { url: string; size: number } {
+  const rate = 8000;
+  const samples = rate * 0.6;
+  const bytes = new Uint8Array(44 + samples);
+  const view = new DataView(bytes.buffer);
+  const text = (at: number, value: string) =>
+    [...value].forEach((char, i) => view.setUint8(at + i, char.charCodeAt(0)));
+  text(0, "RIFF");
+  view.setUint32(4, 36 + samples, true);
+  text(8, "WAVEfmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate, true);
+  view.setUint16(32, 1, true);
+  view.setUint16(34, 8, true);
+  text(36, "data");
+  view.setUint32(40, samples, true);
+  for (let i = 0; i < samples; i++) {
+    const fade = 1 - i / samples;
+    const tone =
+      Math.sin((2 * Math.PI * 880 * i) / rate) * 0.6 +
+      Math.sin((2 * Math.PI * 1320 * i) / rate) * 0.3;
+    bytes[44 + i] = 128 + Math.round(tone * fade * 100);
+  }
+  let binary = "";
+  bytes.forEach((byte) => (binary += String.fromCharCode(byte)));
+  return { url: `data:audio/wav;base64,${btoa(binary)}`, size: bytes.length };
+}
+const CHIME = chimeWav();
+
+/** Builds a one-page PDF (with a correct xref table) as a data URL, standing in for a PDF's raw URL. */
+function runbookPdf(): { url: string; size: number } {
+  const lines = [
+    "Checkout runbook",
+    "1. Roll back the last deploy.",
+    "2. Check Stripe webhooks.",
+    "3. Page the on-call.",
+  ];
+  const stream = [
+    "BT /F1 20 Tf 56 760 Td (" + lines[0] + ") Tj ET",
+    ...lines
+      .slice(1)
+      .map((line, i) => `BT /F1 12 Tf 56 ${720 - i * 22} Td (${line}) Tj ET`),
+  ].join("\n");
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = objects.map((body, i) => {
+    const at = pdf.length;
+    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    return at;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  pdf += offsets
+    .map((at) => `${String(at).padStart(10, "0")} 00000 n \n`)
+    .join("");
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return { url: `data:application/pdf;base64,${btoa(pdf)}`, size: pdf.length };
+}
+const RUNBOOK_PDF = runbookPdf();
+
+/** A small page for the opt-in HTML preview: it renders in a sandbox, so the script never runs. */
+const RECEIPT_HTML = `<!doctype html>
+<html>
+  <head>
+    <style>
+      body { font: 14px/1.5 system-ui, sans-serif; margin: 32px; color: #1f2328; }
+      h1 { font-size: 20px; margin: 0 0 12px; }
+      table { border-collapse: collapse; }
+      td { padding: 4px 16px 4px 0; border-bottom: 1px solid #ddd; }
+    </style>
+  </head>
+  <body>
+    <h1>Receipt #4821</h1>
+    <table>
+      <tr><td>Sticker pack</td><td>$4.00</td></tr>
+      <tr><td>Tote bag</td><td>$18.00</td></tr>
+      <tr><td><strong>Total</strong></td><td><strong>$22.00</strong></td></tr>
+    </table>
+    <script>document.body.textContent = "If you can read this, scripts ran.";</script>
+  </body>
+</html>
+`;
 
 /** A file's text, or a binary file's size and, when it can be shown, its raw URL. */
 type FileMap = Record<string, string | { binary: number; url?: string }>;
@@ -310,6 +422,10 @@ const CHECKOUT_MAIN: FileMap = {
   "data/orders.csv": ORDERS_CSV,
   "data/regions.tsv": REGIONS_TSV,
   "data/prices.json": PRICES_JSON,
+  "docs/runbook.pdf": { binary: RUNBOOK_PDF.size, url: RUNBOOK_PDF.url },
+  "assets/chime.wav": { binary: CHIME.size, url: CHIME.url },
+  "assets/clip.webm": { binary: 4389, url: CLIP_WEBM },
+  "public/receipt.html": RECEIPT_HTML,
 };
 
 const CHECKOUT_FEATURE: FileMap = {

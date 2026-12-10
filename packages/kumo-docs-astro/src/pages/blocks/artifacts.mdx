@@ -531,76 +531,90 @@ const [location, setLocation] = useState<ArtifactsLocation | null>({ repo: "docs
     code, as on GitHub. READMEs use the same previews.
   </p>
 
-| Built-in (`id`) | Files | Shows | Needs |
+| Built-in (`id`) | Files | Needs | Shows |
 | --- | --- | --- | --- |
-| `markdown` | `.md`, `.markdown`, `.mdx` | The block's safe Markdown: no raw HTML, no images from other hosts, relative links open in the block | text |
-| `svg` | `.svg` | The image, drawn from the file's text in an `<img>`, so scripts inside never run | text |
-| `image` | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.ico`, `.bmp` | The image, preview only | `url` |
+| `markdown` | `.md`, `.markdown`, `.mdx` | text | The block's safe Markdown: no raw HTML, no images from other hosts, relative links open in the block |
+| `svg` | `.svg` | text | The image, drawn from the file's text in an `<img>`, so scripts inside never run |
+| `image` | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.ico`, `.bmp`, `.apng` | `url` | The image |
+| `csv` | `.csv`, `.tsv` | text | A Kumo Table, first 1,000 rows (up to 2 MB) |
+| `json` | `.json`, `.jsonc`, `.geojson`, `.webmanifest` | text | A tree that folds; `.jsonc` comments and trailing commas are fine |
+| `pdf` | `.pdf` | `url` | The browser's PDF viewer, from bytes fetched and re-typed as PDF (up to 50 MB) |
+| `audio` | `.mp3`, `.wav`, `.ogg`, `.oga`, `.m4a`, `.flac`, `.aac`, `.opus` | `url` | The browser's audio player |
+| `video` | `.mp4`, `.webm`, `.mov`, `.m4v`, `.ogv` | `url` | The browser's video player |
+| `html` | `.html`, `.htm` | text | **Off until `html: true`.** The page in a `sandbox=""` iframe: no scripts, forms or requests to other hosts |
+
+  <p>
+    Text previews skip binary files and ask before rendering more than
+    <code> maxBytes</code> (default 1 MB). URL previews show only when the
+    loader gives <code>file.url</code>; without it, the file says it can't be
+    shown. Nothing runs a file's scripts.
+  </p>
+
+  <p>
+    <strong>Change only what you need.</strong> <code>previews</code> is
+    merged over the built-ins by id, as <code>labels</code> is over
+    <code> ARTIFACTS_DEFAULT_LABELS</code>. A render function keeps the
+    built-in's file types:
+  </p>
+
+```tsx
+<Artifacts {...data} previews={{ csv: (input) => <MyTable {...input} /> }} />  // replace one
+<Artifacts {...data} previews={{ svg: false, html: true }} />                  // turn one off, one on
+<Artifacts {...data} previews={{ json: { maxBytes: 5_000_000 } }} />           // tune one
+<Artifacts {...data} defaultPreviews={false} previews={{ markdown: true }} />  // start from nothing
+```
+
+  <p>
+    <strong>Add one.</strong> A new key with <code>match</code> and
+    <code> render</code>. A heavy library loads only when such a file opens:
+    the block shows a loading state meanwhile, and "can't be previewed" with
+    Show code if it throws.
+  </p>
+
+```tsx
+import { lazy } from "react";
+
+// mermaid-preview.tsx: render({ text }) with the mermaid package, into an <svg>.
+const Mermaid = lazy(() => import("./mermaid-preview"));
+
+<Artifacts
+  {...data}
+  previews={{
+    mermaid: {
+      match: { extensions: ["mmd", "mermaid"] },
+      label: "Diagram", // the switch reads "Diagram / Code"
+      render: (input) => <Mermaid {...input} />,
+    },
+  }}
+/>
+```
 
   <p>
     <strong>Which preview wins.</strong> A whole-name match
     (<code>names: ["Dockerfile"]</code>) beats an extension, a longer
-    extension (<code>geo.json</code>) beats a shorter one (<code>json</code>),
-    and <code>test</code> alone comes last. On a tie the later one in the
-    list wins, so add yours after <code>ARTIFACTS_DEFAULT_PREVIEWS</code>. A
-    preview that needs text skips binary files; one that needs a
-    <code> url</code> skips files without one. Text over
-    <code> maxBytes</code> (default 1 MB) asks before it renders.
-  </p>
-
-  <p><strong>Write your own previewer.</strong> A CSV table:</p>
-
-```tsx
-import { lazy } from "react";
-import { ARTIFACTS_DEFAULT_PREVIEWS, type ArtifactsPreview } from "./components/kumo/artifacts/artifacts";
-
-const csv: ArtifactsPreview = {
-  id: "csv",
-  label: "Table",                    // the switch reads "Table / Code"
-  match: { extensions: ["csv", "tsv"] },
-  maxBytes: 512 * 1024,              // bigger files ask first
-  render: ({ text, path }) => <CsvTable text={text} tab={path.endsWith(".tsv")} />,
-};
-
-// A heavy library loads only when such a file opens. The block shows a
-// loading state while it loads, and "can't be previewed" with Show code if it throws.
-const Mermaid = lazy(() => import("./mermaid-preview"));
-const mermaid: ArtifactsPreview = {
-  id: "mermaid",
-  match: { extensions: ["mmd", "mermaid"] },
-  render: (input) => <Mermaid {...input} />,
-};
-
-<Artifacts {...data} previews={[...ARTIFACTS_DEFAULT_PREVIEWS, csv, mermaid]} />;
-```
-
-  <p>
-    <code>render</code> gets <code>text</code>, <code>url</code> (fetch it
-    for bytes), <code>size</code>, <code>path</code>, the whole
-    <code> file</code>, and <code>linkTo(href)</code>, which turns a relative
-    link into a location for <code>Artifacts.Link</code>. To replace a
-    built-in, map over the list by <code>id</code>; to drop one, filter it out.
-    An HTML preview should use a sandboxed iframe (<code>sandbox=""</code>
-    with <code>srcDoc</code>), never <code>dangerouslySetInnerHTML</code>.
+    extension (<code>geo.json</code>) beats a shorter one, and
+    <code> test</code> alone comes last. On a tie, one you add wins over a
+    built-in. <code>render</code> gets <code>text</code>, <code>url</code>,
+    <code> size</code>, <code>path</code>, the whole <code>file</code>, and
+    <code> linkTo(href)</code>, which turns a relative link into a location
+    for <code>Artifacts.Link</code>. To wrap a built-in, call it:
+    <code> {"csv: (input) => <Frame>{ARTIFACTS_DEFAULT_PREVIEWS.csv.render(input)}</Frame>"}</code>.
   </p>
 
   <p>
     Here <code>renderCode</code> is Kumo's <code>CodeHighlighted</code>
-    (Shiki), Markdown is <code>react-markdown</code>, and two previews are
-    added: CSV/TSV as a table and JSON as a tree you can fold (open
-    <code> data/</code>). Neither adds a dependency.
+    (Shiki), Markdown is overridden with <code>react-markdown</code>, and
+    HTML is turned on. Every other file type uses the built-ins: open
+    <code> data/</code>, <code>docs/runbook.pdf</code>, <code>assets/</code>
+    or <code>public/receipt.html</code>.
   </p>
 
 ```tsx
-const previews = [
-  ...ARTIFACTS_DEFAULT_PREVIEWS.map((p) =>
-    p.id === "markdown" ? { ...p, render: (input) => <GfmMarkdown {...input} /> } : p,
-  ),
-  csvPreview,
-  jsonPreview,
-];
-
-<Artifacts {...data} renderCode={(input) => <HighlightedCode {...input} />} previews={previews} />
+<Artifacts
+  {...data}
+  renderCode={(input) => <HighlightedCode {...input} />}
+  previews={{ markdown: (input) => <GfmMarkdown {...input} />, html: true }}
+/>
 ```
 
 <ComponentExample demo="ArtifactsRenderersDemo">

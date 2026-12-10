@@ -8,24 +8,16 @@ import {
 } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import {
-  Badge,
-  Button,
-  LinkProvider,
-  Select,
-  Table,
-  Text,
-} from "@cloudflare/kumo";
+import { Badge, Button, LinkProvider, Select, Text } from "@cloudflare/kumo";
 import { CodeHighlighted, ShikiProvider } from "@cloudflare/kumo/code";
 import {
-  ARTIFACTS_DEFAULT_PREVIEWS,
   Artifacts,
   formatLocation,
   parseLocation,
   type ArtifactsLabels,
   type ArtifactsLocation,
-  type ArtifactsPreview,
   type ArtifactsPreviewInput,
+  type ArtifactsPreviews,
   type ArtifactsProps,
   type ArtifactsRenderCodeInput,
 } from "../kumo/artifacts/artifacts";
@@ -381,167 +373,18 @@ function GfmMarkdown({ text, linkTo }: ArtifactsPreviewInput) {
   );
 }
 
-/** Splits CSV or TSV into rows, with quoted cells (`"a, b"`, `""` for a quote). */
-function parseDelimited(text: string, delimiter: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-    if (quoted) {
-      if (char !== '"') cell += char;
-      else if (text[i + 1] === '"') cell += text[++i];
-      else quoted = false;
-    } else if (char === '"') quoted = true;
-    else if (char === delimiter) {
-      row.push(cell);
-      cell = "";
-    } else if (char === "\n") {
-      rows.push([...row, cell]);
-      row = [];
-      cell = "";
-    } else if (char !== "\r") cell += char;
-  }
-  if (cell || row.length > 0) rows.push([...row, cell]);
-  return rows;
-}
-
-function DelimitedTable({ text, path }: ArtifactsPreviewInput) {
-  const [head = [], ...rows] = useMemo(
-    () => parseDelimited(text, path.endsWith(".tsv") ? "\t" : ","),
-    [text, path],
-  );
-  return (
-    <div className="overflow-x-auto">
-      <Table>
-        <Table.Header>
-          <Table.Row>
-            {head.map((cell, n) => (
-              <Table.Head key={n}>{cell}</Table.Head>
-            ))}
-          </Table.Row>
-        </Table.Header>
-        <Table.Body>
-          {rows.map((row, r) => (
-            <Table.Row key={r}>
-              {head.map((_, n) => (
-                <Table.Cell key={n}>{row[n]}</Table.Cell>
-              ))}
-            </Table.Row>
-          ))}
-        </Table.Body>
-      </Table>
-    </div>
-  );
-}
-
-/** CSV and TSV as a table. */
-const csvPreview: ArtifactsPreview = {
-  id: "csv",
-  label: "Table",
-  match: { extensions: ["csv", "tsv"] },
-  maxBytes: 512 * 1024,
-  render: (input) => <DelimitedTable {...input} />,
+/**
+ * Overrides one built-in: Markdown through react-markdown. The rest stay,
+ * and HTML (opt-in) is turned on.
+ */
+const DEMO_PREVIEWS: ArtifactsPreviews = {
+  markdown: (input) => <GfmMarkdown {...input} />,
+  html: true,
 };
-
-type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
-
-/** One JSON value; objects and arrays fold with a native `<details>`. */
-function JsonNode({
-  name,
-  value,
-  depth,
-}: {
-  name?: string;
-  value: Json;
-  depth: number;
-}) {
-  const label = name !== undefined && (
-    <span className="text-kumo-link">{JSON.stringify(name)}: </span>
-  );
-  if (value === null || typeof value !== "object") {
-    return (
-      <div>
-        {label}
-        <span
-          className={
-            typeof value === "string"
-              ? "text-kumo-success"
-              : "text-kumo-warning"
-          }
-        >
-          {JSON.stringify(value)}
-        </span>
-      </div>
-    );
-  }
-  const list = Array.isArray(value);
-  const entries: [string, Json][] = list
-    ? value.map((item, index) => [String(index), item])
-    : Object.entries(value);
-  return (
-    <details open={depth < 2}>
-      <summary className="cursor-pointer">
-        {label}
-        {list ? "[" : "{"}
-        <span className="text-kumo-subtle">
-          {" "}
-          {entries.length} {list ? "items" : "keys"}{" "}
-        </span>
-      </summary>
-      <div className="ml-1.5 border-l border-kumo-hairline pl-4">
-        {entries.map(([key, item]) => (
-          <JsonNode
-            key={key}
-            name={list ? undefined : key}
-            value={item}
-            depth={depth + 1}
-          />
-        ))}
-      </div>
-      {list ? "]" : "}"}
-    </details>
-  );
-}
-
-function JsonTree({ text }: ArtifactsPreviewInput) {
-  // Invalid JSON throws here; the block shows "can't be previewed" with Show code.
-  const value = useMemo(() => JSON.parse(text) as Json, [text]);
-  return (
-    <div className="px-4 py-3 font-mono text-xs leading-5">
-      <JsonNode value={value} depth={0} />
-    </div>
-  );
-}
-
-/** JSON as a tree you can fold. `.jsonc` has comments, so it stays code. */
-const jsonPreview: ArtifactsPreview = {
-  id: "json",
-  label: "Tree",
-  match: { extensions: ["json"] },
-  maxBytes: 256 * 1024,
-  render: (input) => <JsonTree {...input} />,
-};
-
-/** The built-ins with react-markdown for Markdown, then the two above. */
-const DEMO_PREVIEWS: ArtifactsPreview[] = [
-  ...ARTIFACTS_DEFAULT_PREVIEWS.map((preview) =>
-    preview.id === "markdown"
-      ? {
-          ...preview,
-          render: (input: ArtifactsPreviewInput) => <GfmMarkdown {...input} />,
-        }
-      : preview,
-  ),
-  csvPreview,
-  jsonPreview,
-];
 
 /**
  * `renderCode` swaps in Kumo's Shiki highlighter. `previews` swaps
- * react-markdown into the built-in Markdown preview and adds a CSV/TSV
- * table and a foldable JSON tree.
+ * react-markdown into the built-in Markdown preview and turns on HTML.
  */
 export function ArtifactsRenderersDemo() {
   const api = useMemo(() => createDemoApi({ namespace: "acme-agents" }), []);
