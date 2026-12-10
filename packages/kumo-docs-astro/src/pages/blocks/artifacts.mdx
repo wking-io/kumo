@@ -51,7 +51,15 @@ npx @cloudflare/kumo add Artifacts
 
   <p>
     That writes ten files to <code>src/components/kumo/artifacts/</code> (or your
-    <code>blocksDir</code>). Import from <code>artifacts.tsx</code>.
+    <code>blocksDir</code>). Import from <code>artifacts.tsx</code>, relative to
+    your file or through your path alias.
+  </p>
+  <p>
+    The block's classes are Tailwind utilities in your own source, so Tailwind
+    v4 has to scan the folder you installed it in (it does by default for
+    <code>src/</code>). Kumo's standalone CSS covers Kumo's components only,
+    not blocks. See <a href="/installation">Installation</a> for the
+    <code>@source</code> line Kumo itself needs.
   </p>
 </ComponentSection>
 
@@ -63,7 +71,7 @@ npx @cloudflare/kumo add Artifacts
 
   <p>
     Give it a loader for each kind of data. The block calls a loader only for
-    the place on screen, passes what it needs (repo, ref, path), and aborts it
+    what is on screen, passes what it needs (repo, ref, path), and aborts it
     when the user moves on.
   </p>
 
@@ -80,12 +88,23 @@ import { Artifacts } from "./components/kumo/artifacts/artifacts";
 ```
 
   <p>
-    That is the whole browser: repository list, files with the README, file
-    view, commits and the clone menu. Add <code>refs</code> for the branch
-    picker, <code>paths</code> for "Find a file", <code>commit</code> for one
-    commit, <code>tokens</code> for the Tokens tab, and the <code>on…</code>
-    actions for New repository, Fork, Delete and minting clone tokens. Each
-    control shows only when you pass what it needs.
+    That gives the repository list, folders with their README (read through
+    <code> file</code>), the file view, the history with each commit's message
+    and author, and the clone menu. Each extra adds one thing:
+  </p>
+
+| Add | For |
+| --- | --- |
+| `refs` | The branch and tag picker lists them (you can always type a ref or hash) |
+| `paths` | Find a file. Without it, the button isn't shown |
+| `commit` | A commit's touched files. Without it, a commit shows its message, author and parent |
+| `tokens` | The Tokens tab. Without it, there is no tab |
+| `onCreateRepo`, `onForkRepo`, `onDeleteRepo` | New repository, Fork, Delete |
+| `onCreateToken` | "Get a token" in the clone menu |
+
+  <p>
+    A control shows only when the block has what it needs. A deep link to a
+    view with no data source says so, rather than loading forever.
   </p>
 </ComponentSection>
 
@@ -118,17 +137,47 @@ import { Artifacts } from "./components/kumo/artifacts/artifacts";
 | Prop | Loader gets | Returns |
 | --- | --- | --- |
 | `repos` | `offset`, `cursor` | `{ items, hasMore?, totalCount?, cursor? }` |
-| `repo`, `refs`, `tokens` | `repo` | the repo, `{ defaultBranch, branches, tags }`, tokens |
-| `tree`, `readme`, `file` | `repo`, `ref`, `path` | folder entries, or a file `{ path, file: { contents } }` |
+| `repo`, `refs` | `repo` | the repo, `{ defaultBranch, branches, tags }` |
+| `tokens` | `repo` | tokens, as an array or a page `{ items }` |
+| `tree`, `readme`, `file` | `repo`, `ref`, `path` | folder entries, or a file `{ path, file: { contents }, url? }` |
 | `paths` | `repo`, `ref` | every file path, for "Find a file" |
 | `commits` | `repo`, `ref`, `offset`, `cursor` | `{ items, hasMore? }`, newest first |
-| `commit` | `repo`, `hash` | `{ commit, parent?, files?, truncated? }` |
+| `commit` | `repo`, `hash` | `{ commit, parent?, files?, truncated?, omittedFiles?, parentMissing? }` |
+
+  <ul>
+    <li>
+      <code>ref</code> is <code>""</code> for the default branch. After the
+      first page of commits, later pages ask for the first page's head hash
+      as <code>ref</code>, so a push in between doesn't repeat rows.
+    </li>
+    <li>
+      Every part shows loading, empty and error states, with Try again
+      calling the loader (or your <code>refetch</code>) again. When a reload
+      fails, the old data stays on screen with the error above it.
+    </li>
+    <li>
+      <code>file.url</code>, a raw URL, is what Download and image previews
+      use. Without it, text files download as their text, and binary files
+      say they can't be shown or downloaded here.
+    </li>
+    <li>
+      The default viewer shows the first 5,000 lines, then "Show all";
+      files over 1 MB ask first. Folders show 1,000 entries, then "Show all".
+    </li>
+    <li>
+      Loaders are keyed by <code>namespace</code> too, so a new namespace
+      reloads everything.
+    </li>
+  </ul>
+
+### Refreshing
 
   <p>
-    <code>ref</code> is <code>""</code> for the default branch. Every part
-    shows loading, empty and error states, with Try again calling the loader
-    (or your <code>refetch</code>) again. A failed "Load more" keeps what is
-    shown and says so under the list.
+    Pass <code>refreshInterval</code> (milliseconds) to reload what is on
+    screen while the page is visible, as the reference's <code>live</code>
+    mode did. Call <code>useArtifacts().refresh()</code> from your own part
+    after a change you made (a push, say). Loaders run again; resources get
+    their <code>refetch</code> called.
   </p>
 
   <ComponentExample demo="ArtifactsResourceDemo">
@@ -144,8 +193,8 @@ import { Artifacts } from "./components/kumo/artifacts/artifacts";
 
   <p>
     Where the block is lives in one value, <code>location</code>:
-    <code> null</code> for the list, or
-    <code> {"{ repo, tab?, ref?, path?, file?, commit? }"}</code>. Leave it out
+    <code> null</code> for the list, <code>{"{ view: \"create\", mode? }"}</code> for the
+    create form, or <code> {"{ repo, tab?, ref?, path?, file?, commit? }"}</code>. Leave it out
     and the block keeps it. Pass <code>location</code> and
     <code> onLocationChange</code> to keep it in <code>useState</code>, a store,
     or the URL. <code>formatLocation</code> and <code>parseLocation</code> turn
@@ -181,19 +230,35 @@ import { Artifacts } from "./components/kumo/artifacts/artifacts";
 
 ```tsx
 "use client";
-import Link from "next/link";
+import { forwardRef } from "react";
+import NextLink from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { LinkProvider } from "@cloudflare/kumo";
-import { Artifacts, formatLocation, parseLocation } from "@/components/kumo/artifacts/artifacts";
+import { LinkProvider, type LinkComponentProps } from "@cloudflare/kumo";
+import {
+  Artifacts,
+  formatLocation,
+  parseLocation,
+  type ArtifactsLocation,
+  type ArtifactsProps,
+} from "@/components/kumo/artifacts/artifacts";
 
-export function RepoBrowser() {
+// Kumo's links may have no href; Next's Link needs one.
+const AppLink = forwardRef<HTMLAnchorElement, LinkComponentProps>(
+  ({ href, ...rest }, ref) => <NextLink ref={ref} href={href ?? ""} {...rest} />,
+);
+AppLink.displayName = "AppLink";
+
+export function RepoBrowser(data: Partial<ArtifactsProps>) {
   const router = useRouter();
   const pathname = usePathname();
   const location = parseLocation(useSearchParams().toString());
-  const href = (next) => `${pathname}?${formatLocation(next)}`;
+  const href = (next: ArtifactsLocation | null) => {
+    const query = formatLocation(next);
+    return query ? `${pathname}?${query}` : pathname;
+  };
 
   return (
-    <LinkProvider component={Link}>
+    <LinkProvider component={AppLink}>
       <Artifacts
         {...data}
         location={location}
@@ -207,19 +272,31 @@ export function RepoBrowser() {
 }
 ```
 
+  <p>
+    <code>useSearchParams</code> needs a <code>{"<Suspense>"}</code> around
+    the component in a page that is otherwise static.
+  </p>
+
 ### React Router
 
 ```tsx
 import { forwardRef } from "react";
 import { Link, useSearchParams } from "react-router";
 import { LinkProvider, type LinkComponentProps } from "@cloudflare/kumo";
+import {
+  Artifacts,
+  formatLocation,
+  parseLocation,
+  type ArtifactsProps,
+} from "./components/kumo/artifacts/artifacts";
 
 // Kumo passes `href`; React Router's Link takes `to`.
-const AppLink = forwardRef<HTMLAnchorElement, LinkComponentProps>(({ href, ...rest }, ref) => (
-  <Link ref={ref} to={href ?? ""} {...rest} />
-));
+const AppLink = forwardRef<HTMLAnchorElement, LinkComponentProps>(
+  ({ href, ...rest }, ref) => <Link ref={ref} to={href ?? ""} {...rest} />,
+);
+AppLink.displayName = "AppLink";
 
-export function RepoBrowser() {
+export function RepoBrowser(data: Partial<ArtifactsProps>) {
   const [params, setParams] = useSearchParams();
   return (
     <LinkProvider component={AppLink}>
@@ -253,15 +330,21 @@ export function RepoBrowser() {
 
   <p>
     The block does not import <code>@cloudflare/artifacts-sdk</code>, but its
-    types match the SDK's, so SDK results pass through as they are. This hook
-    turns the SDK client into loaders. It is checked against the SDK's types
-    and its mock transport.
+    types match the SDK's results. This hook turns the SDK client into
+    loaders. It compiles against the SDK's types and runs on its mock
+    transport.
   </p>
 
 ```tsx
 import { useMemo } from "react";
 import { useArtifactsClient } from "@cloudflare/artifacts-sdk/react";
+import type { ArtifactTreeNode } from "@cloudflare/artifacts-sdk";
 import type { ArtifactsProps } from "./components/kumo/artifacts/artifacts";
+
+const filePaths = (nodes: ArtifactTreeNode[]): string[] =>
+  nodes.flatMap((node) =>
+    node.type === "tree" ? filePaths(node.children ?? []) : node.type === "blob" ? [node.path] : [],
+  );
 
 export function useArtifactsBlockProps(namespace: string, open?: string): Partial<ArtifactsProps> {
   const client = useArtifactsClient();
@@ -290,10 +373,16 @@ export function useArtifactsBlockProps(namespace: string, open?: string): Partia
         }
         return repo(name).tree(hash, { signal });
       },
-      file: async ({ repo: name, ref, path }, { signal }) =>
-        repo(name).file({ ref: await refName(name, ref, signal), path }, { signal }),
-      readme: async ({ repo: name, ref, path }, { signal }) =>
-        repo(name).file({ ref: await refName(name, ref, signal), path }, { signal }),
+      // Also reads READMEs. `url` lets Download and image previews use the raw bytes.
+      file: async ({ repo: name, ref, path }, { signal }) => {
+        const at = await refName(name, ref, signal);
+        const result = await repo(name).file({ ref: at, path }, { signal });
+        return { ...result, url: repo(name).rawUrl({ ref: at, path }) ?? undefined };
+      },
+      paths: async ({ repo: name, ref }, { signal }) => {
+        const hash = await rootTree(name, ref, signal);
+        return hash ? filePaths(await repo(name).fileTree(hash, { signal })) : [];
+      },
       commits: ({ repo: name, ref, offset }, { signal }) =>
         repo(name).commits({ ref: ref || undefined, offset, limit: 30 }, { signal }),
       // The commit page lists touched files only: skip file contents.
@@ -301,36 +390,50 @@ export function useArtifactsBlockProps(namespace: string, open?: string): Partia
         const diff = await repo(name).commitDiff(hash, { maxFiles: 300, maxBlobBytes: 0, signal });
         return { ...diff, files: diff.files.map(({ path, oldPath, status }) => ({ path, oldPath, status })) };
       },
-      tokens: async ({ repo: name }, { signal }) =>
-        (await repo(name).tokens.list({ state: "all", perPage: 100 }, { signal })).items,
       onCreateRepo: (input) =>
         input.mode === "import"
           ? repo(input.name).import({ url: input.url ?? "", branch: input.branch, readOnly: input.readOnly })
           : client.createRepo(namespace, { name: input.name, description: input.description, readOnly: input.readOnly }),
       allowImport: true,
       onDeleteRepo: async (name) => void (await repo(name).delete()),
-      // Actions on the open repository.
-      ...(open && {
-        onForkRepo: (name: string) => repo(open).fork({ name }),
-        onCreateToken: (scope: "read" | "write") => repo(open).tokens.create({ scope, ttlSeconds: 3600 }),
-        onRevokeToken: async (id: string) => void (await repo(open).tokens.revoke(id)),
-      }),
+      ...(open && { onForkRepo: (name: string) => repo(open).fork({ name }) }),
     };
   }, [client, namespace, open]);
 }
+```
 
-// <ArtifactsProvider config={{ baseUrl: "/api/artifacts" }}>
-//   const [location, setLocation] = useState(null);
-//   <Artifacts {...useArtifactsBlockProps("my-namespace", location?.repo)}
-//     location={location} onLocationChange={setLocation} />
-// </ArtifactsProvider>
+```tsx
+import { useState } from "react";
+import { ArtifactsProvider } from "@cloudflare/artifacts-sdk/react";
+import { Artifacts, type ArtifactsLocation } from "./components/kumo/artifacts/artifacts";
+
+function Browser({ namespace }: { namespace: string }) {
+  const [location, setLocation] = useState<ArtifactsLocation | null>(null);
+  const data = useArtifactsBlockProps(namespace, location?.repo);
+  return <Artifacts {...data} location={location} onLocationChange={setLocation} />;
+}
+
+// A new namespace starts a new browser at its repository list.
+<ArtifactsProvider config={{ baseUrl: "/api/artifacts" }}>
+  <Browser key={namespace} namespace={namespace} />
+</ArtifactsProvider>
 ```
 
   <p>
-    Prefer hooks? Pass their results as resources instead:
-    <code> repos={"{useRepos(ns)}"}</code>, <code>refs={"{useRefs(ns, repo)}"}</code>,
-    and for commits <code>{"{ ...useCommits(ns, repo), loadMore: commits.loadOlder }"}</code>.
-    Then fetch for the <code>location</code> you keep.
+    The recipe leaves tokens out on purpose. <code>tokens</code>,
+    <code> onCreateToken</code> and <code>onRevokeToken</code> let anyone who
+    can see the block mint and revoke real Git credentials, so wire them only
+    when that is what you mean to offer. The demo on this page uses made-up
+    tokens.
+  </p>
+  <p>
+    <strong>Hooks instead?</strong> Some SDK hooks pass in as resources:
+    <code> repos={"{useRepos(ns)}"}</code>, <code>repo</code> and
+    <code> refs</code>, and <code>{"{ ...useCommits(ns, repo), loadMore: commits.loadOlder }"}</code>
+    for commits. Folders and files don't: the block asks by path, while
+    <code> useTree</code> reads by tree hash. Use the loaders above for
+    <code> tree</code>, <code>file</code> and <code>paths</code>; a root can
+    mix resources and loaders.
   </p>
 </ComponentSection>
 
@@ -353,6 +456,30 @@ export function useArtifactsBlockProps(namespace: string, open?: string): Partia
 <ComponentExample demo="ArtifactsComposedDemo">
   <ArtifactsComposedDemo client:visible />
 </ComponentExample>
+
+  <p>
+    <code>Artifacts.RepoContent</code> is the view switch the default layout
+    uses (files, a file, Find a file, history, a commit, tokens), so your
+    layout doesn't have to copy it. A part that loads its own data asks the
+    root for it when it mounts, so a sidebar <code>RepoList</code> next to an
+    open repository still loads. A part of your own can do the same with
+    <code> useNeed("repos")</code>.
+  </p>
+
+### One repository
+
+  <p>
+    To show one repository with no list, keep <code>location</code> on it
+    and hide the back arrow:
+  </p>
+
+```tsx
+const [location, setLocation] = useState<ArtifactsLocation | null>({ repo: "docs" });
+
+<Artifacts {...data} location={location} onLocationChange={(next) => next && setLocation(next)}>
+  <Artifacts.RepoBrowser back={false} />
+</Artifacts>
+```
 
 ### Code and Markdown
 
@@ -383,9 +510,13 @@ export function useArtifactsBlockProps(namespace: string, open?: string): Partia
 ### Styling
 
   <p>
-    Parts take Base UI-style <code>className</code> (a string, or a function of
-    the part's state) and <code>render</code> (an element or a function) to
-    swap the element. They set <code>data-*</code> attributes to style
+    The parts that own a region (the list in the Parts table with state)
+    take Base UI-style <code>className</code> (a string, or a function of the
+    part's state) and <code>render</code> (an element or a function) to swap
+    the element. As in Base UI, a <code>render</code> element's own handlers
+    run first, and calling <code>event.preventDefault()</code> skips the
+    block's; its <code>ref</code> is kept. Small parts (buttons, the ref
+    picker, breadcrumbs, avatars) take <code>className</code>. They set <code>data-*</code> attributes to style
     against: the root has <code>data-view</code> (list, create, repo) and
     <code> data-tab</code>; parts that load have
     <code> data-status</code> (loading, error, empty, ready); file rows have
@@ -415,8 +546,9 @@ export function useArtifactsBlockProps(namespace: string, open?: string): Partia
       (a new API client, say), change the root's <code>key</code>.
     </li>
     <li>
-      Opening another repository remounts the repository browser, so popovers
-      and filters from one repo never show in the next.
+      Opening another repository remounts the repository browser, and the
+      clone and fork popovers reset per repository wherever they are, so
+      nothing from one repo shows in the next.
     </li>
   </ul>
 </ComponentSection>
@@ -430,18 +562,20 @@ export function useArtifactsBlockProps(namespace: string, open?: string): Partia
 | Part | What it shows | State (`className` fn, `data-*`) |
 | --- | --- | --- |
 | `Artifacts` / `Artifacts.Root` | Context, and the default layout when it has no children | `view`, `tab` |
-| `RepoList` | Repositories, filter, New repository, Load more | `status`, `query` |
+| `RepoList` | Repositories, filter, New repository, Load more | `status`, `filtered` |
 | `CreateRepo` | Empty or import form | `mode`, `pending` |
-| `RepoBrowser` | Header, tabs, path bar, then the current view | `repo`, `tab` |
+| `RepoBrowser` | Header (`back={false}` hides Back), tabs, path bar, then `RepoContent` | `repo`, `tab` |
+| `RepoContent` | The current view: files, a file, Find a file, history, a commit, tokens | |
 | `RepoHeader` | Back, name, badges, description; `actions` replaces the buttons | `readOnly` |
 | `ForkButton`, `DeleteButton`, `CloneButton` | Popover actions; take `variant`, `size`, `className`, `label` | |
-| `RepoTabs` | Files, Commits, Tokens | |
-| `PathBar` | `Breadcrumbs`, Find a file, `RefPicker` | |
+| `RepoTabs` | Files, Commits (with `commits`), Tokens (with `tokens`) | `tab` |
+| `PathBar` | `Breadcrumbs`, Find a file (with `paths`), `RefPicker` | `tab` |
+| `RefPicker` | Search branches and tags, or type any ref or hash | |
 | `Files` | Last commit, folder entries, README | `status`, `path` |
 | `FileView` | One file, Preview and Code for Markdown, Copy path, Download | `status`, `kind`, `preview` |
 | `Finder` | Find a file by name | `status`, `query` |
-| `Commits` | History with avatars, Load older | `status` |
-| `CommitView` | Message, author, parent, touched files (no diff) | `status`, `hasFiles` |
+| `Commits` | History with avatars, Load more | `status` |
+| `CommitView` | Message, author, parent, touched files with `commit` (no diff) | `status`, `hasFiles` |
 | `Tokens` | Tokens with scope and state, Revoke | `status`, `showInactive` |
 | `Link` | A link to a `location`; your router's Link with `getHref` | `current` |
 | `Markdown`, `PlainCode` | The default renderers, to reuse in yours | |
@@ -450,8 +584,9 @@ export function useArtifactsBlockProps(namespace: string, open?: string): Partia
 
   <p>
     <code>useArtifacts()</code> gives your own parts the same context:
-    <code> location</code>, <code>navigate</code>, <code>hrefFor</code>, the
-    loaded data and <code>labels</code>.
+    <code> location</code>, <code>navigate</code>, <code>hrefFor</code>,
+    <code> refresh</code>, the loaded data, <code>props.has</code> (which data
+    the root was given) and <code>labels</code>.
   </p>
 </ComponentSection>
 
@@ -483,7 +618,7 @@ export function useArtifactsBlockProps(namespace: string, open?: string): Partia
       dependency, nothing touches <code>window</code> on import.
     </li>
     <li>
-      <strong>Easy for people and agents.</strong> A five-line quick start,
+      <strong>Easy for people and agents.</strong> A five-loader quick start,
       JSDoc on every prop, exported types, the SDK recipe above, and an entry
       in Kumo's component registry (<code>kumo blocks</code>,
       <code> kumo doc Artifacts</code>).

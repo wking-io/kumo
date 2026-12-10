@@ -383,17 +383,8 @@ export function ArtifactsComposedDemo() {
             actions={<Artifacts.CloneButton variant="primary" size="sm" />}
           />
           <Artifacts.RepoTabs />
-          {location?.tab === "tokens" ? (
-            <Artifacts.Tokens />
-          ) : location?.tab === "commits" && location.commit ? (
-            <Artifacts.CommitView />
-          ) : location?.tab === "commits" ? (
-            <Artifacts.Commits />
-          ) : location?.file ? (
-            <Artifacts.FileView />
-          ) : (
-            <Artifacts.Files />
-          )}
+          <Artifacts.PathBar />
+          <Artifacts.RepoContent />
         </div>
         <aside className="flex flex-col gap-2 rounded-lg border border-kumo-hairline bg-kumo-elevated p-4">
           <Text bold>À propos</Text>
@@ -401,7 +392,9 @@ export function ArtifactsComposedDemo() {
             Une barre latérale à vous, dans le même contexte.
           </Text>
           <div className="flex flex-wrap gap-2">
-            <Badge variant="secondary">{location?.tab ?? "files"}</Badge>
+            <Badge variant="secondary">
+              {location && "tab" in location ? (location.tab ?? "files") : "files"}
+            </Badge>
           </div>
           <Artifacts.ForkButton variant="outline" label="Dupliquer ce dépôt" />
         </aside>

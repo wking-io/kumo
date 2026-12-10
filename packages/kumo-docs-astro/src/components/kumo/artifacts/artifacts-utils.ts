@@ -2,8 +2,8 @@ import type {
   ArtifactsCloneCommands,
   ArtifactsCloneInput,
   ArtifactsLocation,
+  ArtifactsRepoLocation,
   ArtifactsTab,
-  ArtifactsToken,
   ArtifactsTreeEntry,
 } from "./artifacts-types";
 
@@ -19,7 +19,7 @@ export interface ArtifactsResolvedLocation {
 
 /** Fills in a location's defaults: the files tab, the default branch, the root folder. */
 export function resolveLocation(
-  location: ArtifactsLocation,
+  location: ArtifactsRepoLocation,
 ): ArtifactsResolvedLocation {
   const tab = location.tab ?? "files";
   const file = tab === "files" ? (location.file ?? null) : null;
@@ -39,12 +39,24 @@ export function resolveLocation(
 const encode = (value: string) =>
   encodeURIComponent(value).replaceAll("%2F", "/");
 
+/** True for the create form's location. */
+export const isCreateLocation = (
+  location: ArtifactsLocation | null | undefined,
+): location is Extract<ArtifactsLocation, { view: "create" }> =>
+  location?.view === "create";
+
 /**
  * A location as a query string, for a URL fragment or search params:
- * `repo=site&ref=main&file=src/index.ts`. `null` (the list) is `""`.
+ * `repo=site&ref=main&file=src/index.ts`, `view=create` for the create
+ * form. `null` (the list) is `""`.
  */
 export function formatLocation(location: ArtifactsLocation | null): string {
   if (!location) return "";
+  if (isCreateLocation(location)) {
+    return location.mode === "import"
+      ? "view=create&mode=import"
+      : "view=create";
+  }
   const resolved = resolveLocation(location);
   const parts = [`repo=${encode(resolved.repo)}`];
   if (resolved.ref) parts.push(`ref=${encode(resolved.ref)}`);
@@ -61,6 +73,11 @@ export function formatLocation(location: ArtifactsLocation | null): string {
 /** Reads what `formatLocation` wrote, with or without a leading `#` or `?`. Anything else is the list. */
 export function parseLocation(query: string): ArtifactsLocation | null {
   const params = new URLSearchParams(query.replace(/^[#?]/, ""));
+  if (params.get("view") === "create") {
+    return params.get("mode") === "import"
+      ? { view: "create", mode: "import" }
+      : { view: "create" };
+  }
   const repo = params.get("repo");
   if (!repo) return null;
   const requested = params.get("tab");
@@ -190,47 +207,49 @@ const FULL_HASH = /^[0-9a-f]{40}$/i;
 export const refLabel = (ref: string) =>
   FULL_HASH.test(ref) ? shortHash(ref) : ref;
 
-/** The first line of a commit message. */
-export const subject = (message: string) =>
-  message.split("\n", 1)[0] || "(no message)";
+/** The first line of a commit message; `fallback` when it is empty. */
+export const subject = (message: string, fallback = "(no message)") =>
+  message.split("\n", 1)[0] || fallback;
 
 /** A commit message without its first line. */
 export const messageBody = (message: string) =>
   message.split("\n").slice(1).join("\n").trim();
-
-/** When a token stops working, or stopped, in words. */
-export function tokenExpiry(token: ArtifactsToken): string {
-  if (token.state === "revoked") return "Revoked";
-  if (token.state === "expired") return `Expired ${timeAgo(token.expires_at)}`;
-  return `Expires ${new Date(token.expires_at).toLocaleString([], {
-    dateStyle: "medium",
-    timeStyle: "short",
-  })}`;
-}
 
 /** POSIX shell single quotes: nothing inside is expanded. */
 export function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
+/** `remote` when it is an HTTPS URL, else `null`: it goes into commands people paste into a shell. */
+export function httpsRemote(remote: string | undefined): string | null {
+  if (!remote) return null;
+  try {
+    const url = new URL(remote);
+    return url.protocol === "https:" && !url.username && !url.password
+      ? remote
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * The default clone commands. Without a minted token they read
- * `$ARTIFACTS_TOKEN`, sent as a header so it stays out of the remote URL,
- * shell history and `.git/config`.
+ * The default clone commands. They never contain a token: git reads
+ * `$ARTIFACTS_TOKEN` and sends it as a header scoped to the remote's host,
+ * so it stays out of the remote URL, shell history and `.git/config`, and
+ * no other host gets it. After the Explorer's `gitWithToken`.
  */
 export function defaultCloneCommands({
   repo,
   remote,
   namespace,
-  token,
 }: ArtifactsCloneInput): ArtifactsCloneCommands {
-  const secret = token ? token.plaintext : "$ARTIFACTS_TOKEN";
-  const git = `git -c http.extraHeader="Authorization: Bearer ${secret}" clone ${shellQuote(remote)}`;
+  const header = `http.${new URL(remote).origin}/.extraHeader=Authorization: Bearer $ARTIFACTS_TOKEN`;
+  const git = `git -c "${header}" clone ${shellQuote(remote)}`;
   const ns = namespace ?? repo.namespace ?? "<namespace>";
   const mint = `ARTIFACTS_TOKEN=$(cf artifacts namespaces tokens create ${shellQuote(ns)} --repo ${shellQuote(repo.name)} --scope read --ttl 3600 \\
   | node -pe 'JSON.parse(require("fs").readFileSync(0)).plaintext')`;
-  const tokenFree = `git -c http.extraHeader="Authorization: Bearer $ARTIFACTS_TOKEN" clone ${shellQuote(remote)}`;
-  const cli = `${mint} && \\\n${tokenFree}`;
+  const cli = `${mint} && \\\n${git}`;
   const agent = `Clone my Cloudflare Artifacts Git repository "${repo.name}"${(namespace ?? repo.namespace) ? ` (namespace "${ns}")` : ""}.
 
 Remote URL: ${remote}

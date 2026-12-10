@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import {
   CheckIcon,
   CopyIcon,
@@ -12,6 +19,7 @@ import {
 import { Badge, Button, InputGroup, Link, Table, Tabs, cn } from "@cloudflare/kumo";
 import {
   ArtifactsEmpty,
+  ArtifactsErrorBanner,
   ArtifactsLink,
   INTERACTIVE_ROW_CLASSES,
   LIST_CLASSES,
@@ -19,13 +27,17 @@ import {
   renderPart,
   resourceState,
   ROW_CLASSES,
+  staleError,
   statusOf,
+  useArrivalFocus,
   useArtifacts,
   useLabels,
+  useNeed,
   type ArtifactsStatus,
   type PartProps,
 } from "./artifacts-context";
 import { ArtifactsAuthorLabel } from "./artifacts-commits";
+import { FOOTER_CLASSES } from "./artifacts-repo-list";
 import type { ArtifactsFile, ArtifactsTreeEntry } from "./artifacts-types";
 import {
   baseName,
@@ -42,9 +54,39 @@ import {
   toMillis,
 } from "./artifacts-utils";
 
+/** Folders show this many entries, then "Show all". */
+const MAX_ENTRIES = 1000;
+/** The default viewer shows this many lines, then "Show all". */
+const MAX_LINES = 5000;
+/** Bigger files ask before rendering at all, as the reference did. */
+const MAX_PREVIEW_BYTES = 1024 * 1024;
+
+/** A relative time; the server and the browser may disagree by a tick. */
+function TimeAgo({
+  time,
+  className,
+}: {
+  time: string | number;
+  className?: string;
+}) {
+  const labels = useLabels();
+  const ms = toMillis(time);
+  return (
+    <time
+      dateTime={Number.isNaN(ms) ? undefined : new Date(ms).toISOString()}
+      className={className}
+      suppressHydrationWarning
+    >
+      {labels.timeAgo(ms)}
+    </time>
+  );
+}
+
 /** A section heading inside the card, after the reference's `.cfa-section-title`. */
 const SECTION_TITLE_CLASSES =
   "flex min-h-10 flex-wrap items-center gap-2 border-b border-kumo-hairline bg-kumo-elevated px-4 py-1.5 text-xs font-semibold text-kumo-default";
+
+export { TimeAgo as ArtifactsTimeAgo };
 
 // =============================================================================
 // Files: the open folder
@@ -64,6 +106,11 @@ export type ArtifactsFilesProps = PartProps<ArtifactsFilesState>;
 export function ArtifactsFiles({ className, render }: ArtifactsFilesProps) {
   const { location, props, labels } = useArtifacts();
   const { tree, commits, readme } = props;
+  const [showAll, setShowAll] = useState<string | null>(null);
+  useNeed("tree");
+  const focus = useArrivalFocus(
+    statusOf(tree) !== "loading" || !props.has.tree,
+  );
   if (!location) return null;
   const path = location.path;
   const head = commits?.data?.items[0];
@@ -84,40 +131,65 @@ export function ArtifactsFiles({ className, render }: ArtifactsFilesProps) {
       />
     );
   } else {
-    body = resourceState(tree, {
-      title: path ? labels.openFolderFailed(path) : labels.listFilesFailed,
-    }) ?? (
+    const title = path ? labels.openFolderFailed(path) : labels.listFilesFailed;
+    const entries = tree?.data ?? [];
+    const capped =
+      entries.length > MAX_ENTRIES && showAll !== path
+        ? entries.slice(0, MAX_ENTRIES)
+        : entries;
+    body = resourceState(tree, { title, configured: props.has.tree }) ?? (
       <>
+        {staleError(tree, title)}
         {head && (
-          <div className={cn(ROW_CLASSES, "bg-kumo-elevated text-xs")}>
+          <div className={cn(ROW_CLASSES, "text-xs")}>
             <ArtifactsAuthorLabel person={head.author} />
             <ArtifactsLink
-              to={{ repo: location.repo, tab: "commits", commit: head.hash }}
+              to={{
+                repo: location.repo,
+                ref: location.ref,
+                tab: "commits",
+                commit: head.hash,
+              }}
               className="min-w-0 flex-1 truncate text-kumo-subtle hover:text-kumo-default hover:underline"
             >
-              {subject(head.message)}
+              {subject(head.message, labels.noMessage)}
             </ArtifactsLink>
             <span className="shrink-0 font-mono text-kumo-subtle">
               {shortHash(head.hash)}
             </span>
-            <span className="shrink-0 whitespace-nowrap text-kumo-subtle">
-              {labels.timeAgo(toMillis(head.committedAt))}
-            </span>
+            <TimeAgo
+              time={head.committedAt}
+              className="shrink-0 whitespace-nowrap text-kumo-subtle"
+            />
           </div>
         )}
-        {tree?.data?.length === 0 ? (
+        {entries.length === 0 ? (
           <ArtifactsEmpty
             icon={<FolderIcon size={32} />}
             title={labels.emptyFolder}
           />
         ) : (
           <ul className={LIST_CLASSES} data-artifacts-rows="">
-            {tree?.data?.map((entry) => (
+            {capped.map((entry) => (
               <li key={entry.name}>
                 <EntryRow entry={entry} folder={path} />
               </li>
             ))}
           </ul>
+        )}
+        {capped.length < entries.length && (
+          <div className={FOOTER_CLASSES}>
+            <Button size="sm" onClick={() => setShowAll(path)}>
+              {labels.showAllEntries(entries.length)}
+            </Button>
+          </div>
+        )}
+        {readmeEntry && readme?.error && !readme.data && (
+          <ArtifactsErrorBanner
+            title={labels.readmeFailed(readmeEntry.name)}
+            error={readme.error}
+            onRetry={readme.refetch}
+          />
         )}
         {readmeEntry && readme?.data && (
           <section aria-label={readmeEntry.name}>
@@ -141,6 +213,8 @@ export function ArtifactsFiles({ className, render }: ArtifactsFilesProps) {
     className,
     state: { status, path },
     props: {
+      ...focus,
+      className: "outline-none",
       "data-artifacts-part": "files",
       "data-status": status,
       children: body,
@@ -156,7 +230,7 @@ function EntryRow({
   entry: ArtifactsTreeEntry;
   folder: string;
 }) {
-  const { location, labels } = useArtifacts();
+  const { location, labels, props } = useArtifacts();
   const isFolder = entry.type === "tree";
   const path = joinPath(folder, entry.name);
   const inner = (
@@ -175,7 +249,7 @@ function EntryRow({
       )}
     </>
   );
-  if (entry.type === "gitlink" || !location) {
+  if (entry.type === "gitlink" || !location || (!isFolder && !props.has.file)) {
     return (
       <div className={ROW_CLASSES} data-type={entry.type}>
         {inner}
@@ -214,16 +288,31 @@ export interface ArtifactsFileViewState {
 export type ArtifactsFileViewProps = PartProps<ArtifactsFileViewState>;
 
 /** Plain text with line numbers: the default `renderCode`. */
-export function ArtifactsPlainCode({ lines }: { lines: string[] }) {
+export function ArtifactsPlainCode({
+  lines,
+  className,
+}: {
+  lines: string[];
+  className?: string;
+}) {
   return (
-    <table className="min-w-full border-collapse font-mono text-xs leading-5">
+    <table
+      className={cn(
+        "min-w-full border-collapse font-mono text-xs leading-5",
+        className,
+      )}
+    >
       <tbody>
         {lines.map((line, index) => (
           <tr key={index}>
             <td className="w-px py-0 pr-4 pl-4 text-right align-top text-kumo-subtle select-none">
               {index + 1}
             </td>
-            <td className="py-0 pr-4 align-top whitespace-pre text-kumo-default">
+            <td
+              className="py-0 pr-4 align-top whitespace-pre text-kumo-default"
+              // Inline too: Kumo's standalone CSS has no `whitespace-pre`.
+              style={{ whiteSpace: "pre" }}
+            >
               {line}
             </td>
           </tr>
@@ -232,6 +321,10 @@ export function ArtifactsPlainCode({ lines }: { lines: string[] }) {
     </table>
   );
 }
+
+/** A file can be downloaded from its raw URL, or as its text. Binary text is empty, so not then. */
+const canDownload = (data: ArtifactsFile) =>
+  Boolean(data.url) || !data.isBinary;
 
 function download(data: ArtifactsFile) {
   const name = baseName(data.path);
@@ -287,14 +380,47 @@ export function ArtifactsFileView(props: ArtifactsFileViewProps) {
 ArtifactsFileView.displayName = "Artifacts.FileView";
 
 function FileViewInner({ className, render }: ArtifactsFileViewProps) {
-  const { location, props, labels } = useArtifacts();
+  const { location, props, labels, navigate } = useArtifacts();
   const [preview, setPreview] = useState(true);
-  const resource = props.file;
+  const [showAll, setShowAll] = useState(false);
+  useNeed("file");
+  // A resource that lags behind (`placeholderData`) still holds the last
+  // file: treat it as loading until it matches.
+  const lagging = Boolean(
+    props.file?.data &&
+    location?.file &&
+    props.file.data.path.replace(/^\//, "") !== location.file,
+  );
+  const resource =
+    lagging && props.file ? { ...props.file, data: undefined } : props.file;
   const data = resource?.data;
   const lines = useMemo(
     () => (data && !data.isBinary ? splitLines(data.file.contents) : []),
     [data],
   );
+  const size = useMemo(
+    () => data?.size ?? (data ? new Blob([data.file.contents]).size : 0),
+    [data],
+  );
+  const status = statusOf(resource);
+  const focus = useArrivalFocus(status !== "loading" || !props.has.file);
+
+  // A path that turns out to be a folder (a Markdown link without a
+  // trailing slash) opens the folder instead, replacing the history entry.
+  const file = location?.file;
+  const isFolder =
+    Boolean(file && resource?.error && !data) &&
+    (resource?.error?.code === "IS_DIRECTORY" ||
+      Boolean(props.paths?.data?.some((p) => p.startsWith(`${file}/`))));
+  useEffect(() => {
+    if (isFolder && location && file) {
+      navigate(
+        { repo: location.repo, ref: location.ref, path: file },
+        { replace: true },
+      );
+    }
+  }, [isFolder, location, file, navigate]);
+
   if (!location?.file) return null;
   const path = location.file;
   const name = baseName(path);
@@ -307,16 +433,21 @@ function FileViewInner({ className, render }: ArtifactsFileViewProps) {
         : isMarkdown(name)
           ? "markdown"
           : "text";
-  const status = statusOf(resource);
   const state = { status, kind, preview };
-  const size = data?.size ?? (data ? new Blob([data.file.contents]).size : 0);
+  const tooBig = size > MAX_PREVIEW_BYTES && !showAll;
+  const truncated = lines.length > MAX_LINES && !showAll;
+  const shown = truncated ? lines.slice(0, MAX_LINES) : lines;
 
   const body =
-    resourceState(resource, { title: labels.openFileFailed(name) }) ??
+    resourceState(resource, {
+      title: labels.openFileFailed(name),
+      configured: props.has.file,
+    }) ??
     (data && (
       <>
+        {staleError(resource, labels.openFileFailed(name))}
         <div className={SECTION_TITLE_CLASSES}>
-          <span className="font-normal text-kumo-subtle">
+          <span className="font-normal">
             {kind === "text" || kind === "markdown"
               ? `${labels.lines(data.lineCount ?? lines.length)} · `
               : ""}
@@ -337,15 +468,27 @@ function FileViewInner({ className, render }: ArtifactsFileViewProps) {
             />
           )}
           <CopyPathButton path={path} />
-          <Button
-            size="sm"
-            icon={<DownloadSimpleIcon />}
-            onClick={() => download(data)}
-          >
-            {labels.download}
-          </Button>
+          {canDownload(data) && (
+            <Button
+              size="sm"
+              icon={<DownloadSimpleIcon />}
+              onClick={() => download(data)}
+            >
+              {labels.download}
+            </Button>
+          )}
         </div>
-        {kind === "markdown" && preview ? (
+        {(kind === "text" || kind === "markdown") && tooBig ? (
+          <ArtifactsEmpty
+            icon={<FileIcon size={32} />}
+            title={labels.tooLargeToPreview(formatBytes(size))}
+            contents={
+              <Button size="sm" onClick={() => setShowAll(true)}>
+                {labels.showAnyway}
+              </Button>
+            }
+          />
+        ) : kind === "markdown" && preview ? (
           <ArtifactsMarkdown source={data.file.contents} path={path} />
         ) : kind === "image" ? (
           <div className="grid place-items-center bg-kumo-recessed p-6">
@@ -359,21 +502,41 @@ function FileViewInner({ className, render }: ArtifactsFileViewProps) {
           <ArtifactsEmpty
             icon={<FileIcon size={32} />}
             title={labels.binaryFile}
-            description={labels.binaryFileHint}
+            description={
+              canDownload(data)
+                ? labels.binaryFileHint
+                : labels.binaryNoDownload
+            }
           />
         ) : (
-          <section
-            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
-            tabIndex={0}
-            aria-label={labels.contentsOf(name)}
-            className="overflow-auto py-2.5 focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset"
-          >
-            {props.renderCode ? (
-              props.renderCode({ path, contents: data.file.contents, lines })
-            ) : (
-              <ArtifactsPlainCode lines={lines} />
+          <>
+            <section
+              // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
+              tabIndex={0}
+              data-artifacts-focus=""
+              aria-label={labels.contentsOf(name)}
+              className="overflow-auto py-2.5 focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset"
+            >
+              {props.renderCode ? (
+                props.renderCode({
+                  path,
+                  contents: truncated ? shown.join("\n") : data.file.contents,
+                  lines: shown,
+                  truncated,
+                })
+              ) : (
+                <ArtifactsPlainCode lines={shown} />
+              )}
+            </section>
+            {truncated && (
+              <div className={cn(FOOTER_CLASSES, "items-center gap-3 text-xs")}>
+                <span>{labels.showingLines(MAX_LINES, lines.length)}</span>
+                <Button size="sm" onClick={() => setShowAll(true)}>
+                  {labels.showAll}
+                </Button>
+              </div>
             )}
-          </section>
+          </>
         )}
       </>
     ));
@@ -383,6 +546,8 @@ function FileViewInner({ className, render }: ArtifactsFileViewProps) {
     className,
     state,
     props: {
+      ...focus,
+      className: "outline-none",
       "data-artifacts-part": "file-view",
       "data-status": status,
       "data-kind": kind,
@@ -410,6 +575,8 @@ export function ArtifactsFinder({ className, render }: ArtifactsFinderProps) {
   const { location, props, labels, navigate, setFinderOpen } = useArtifacts();
   const [query, setQuery] = useState("");
   const list = useRef<HTMLUListElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useNeed("paths");
   const paths = props.paths;
   const matches = useMemo(
     () => findPaths(paths?.data ?? [], query),
@@ -418,6 +585,16 @@ export function ArtifactsFinder({ className, render }: ArtifactsFinderProps) {
   if (!location) return null;
   const open = (path: string) =>
     navigate({ repo: location.repo, ref: location.ref, file: path });
+  // Closing puts focus back on the Find button that opened it.
+  const close = (from: HTMLElement) => {
+    const root = from.closest("[data-artifacts-root]");
+    setFinderOpen(false);
+    setTimeout(() =>
+      root
+        ?.querySelector<HTMLElement>("[data-artifacts-finder-trigger]")
+        ?.focus(),
+    );
+  };
   const status = statusOf(paths, (all) => all.length === 0);
   const count = paths?.data?.length ?? 0;
 
@@ -468,6 +645,20 @@ export function ArtifactsFinder({ className, render }: ArtifactsFinderProps) {
     props: {
       "data-artifacts-part": "finder",
       "data-status": status,
+      onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          close(event.currentTarget);
+        }
+        // Up from the first result goes back to the search box.
+        if (
+          event.key === "ArrowUp" &&
+          event.target === list.current?.querySelector("[data-artifacts-row]")
+        ) {
+          event.preventDefault();
+          input.current?.focus();
+        }
+      },
       children: (
         <>
           <div className="flex items-center gap-2 border-b border-kumo-hairline px-4 py-2.5">
@@ -476,6 +667,7 @@ export function ArtifactsFinder({ className, render }: ArtifactsFinderProps) {
                 <MagnifyingGlassIcon className="size-3.5 text-kumo-subtle" />
               </InputGroup.Addon>
               <InputGroup.Input
+                ref={input}
                 type="search"
                 // oxlint-disable-next-line jsx-a11y/no-autofocus -- opening the finder is asking to type
                 autoFocus
@@ -485,7 +677,6 @@ export function ArtifactsFinder({ className, render }: ArtifactsFinderProps) {
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Escape") setFinderOpen(false);
                   if (event.key === "Enter" && matches[0]) open(matches[0]);
                   if (event.key === "ArrowDown") {
                     event.preventDefault();
@@ -496,7 +687,7 @@ export function ArtifactsFinder({ className, render }: ArtifactsFinderProps) {
                 }}
               />
             </InputGroup>
-            <Button size="sm" onClick={() => setFinderOpen(false)}>
+            <Button size="sm" onClick={(event) => close(event.currentTarget)}>
               {labels.close}
             </Button>
           </div>
@@ -513,6 +704,7 @@ ArtifactsFinder.displayName = "Artifacts.Finder";
 // =============================================================================
 
 export interface ArtifactsMarkdownProps {
+  className?: string;
   source: string;
   /** Path of the file, to resolve relative links against. */
   path: string;
@@ -539,19 +731,26 @@ function resolveRelative(from: string, href: string): string | null {
  * links into links to the repository's own files.
  */
 export function ArtifactsMarkdown({
+  className,
   source,
   path,
   plain,
 }: ArtifactsMarkdownProps) {
-  const { location, props } = useArtifacts();
+  const { location, props, labels } = useArtifacts();
   const at = (target: string, options?: { folder?: boolean }) => {
     if (!location) return null;
-    // A link to an entry of the open folder knows whether it is a folder.
+    // A link to an entry of the open folder, or a path under it in `paths`,
+    // knows whether it is a folder. Otherwise it opens as a file, and the
+    // file view turns it into the folder if the load says so.
     const known =
       parentPath(target) === location.path
         ? props.tree?.data?.find((entry) => entry.name === baseName(target))
         : undefined;
-    const folder = options?.folder ?? known?.type === "tree";
+    const folder =
+      options?.folder ??
+      (known
+        ? known.type === "tree"
+        : Boolean(props.paths?.data?.some((p) => p.startsWith(`${target}/`))));
     return folder
       ? { repo: location.repo, ref: location.ref, path: target }
       : { repo: location.repo, ref: location.ref, file: target };
@@ -566,7 +765,12 @@ export function ArtifactsMarkdown({
 
   if (plain) {
     return (
-      <pre className="m-0 px-4 py-3.5 font-sans text-sm break-words whitespace-pre-wrap text-kumo-default">
+      <pre
+        className={cn(
+          "m-0 px-4 py-3.5 font-sans text-sm break-words whitespace-pre-wrap text-kumo-default",
+          className,
+        )}
+      >
         {source}
       </pre>
     );
@@ -583,8 +787,13 @@ export function ArtifactsMarkdown({
     );
   }
   return (
-    <article className="px-6 py-5 text-sm leading-relaxed text-kumo-default">
-      {renderBlocks(source, (href, children, key) => {
+    <article
+      className={cn(
+        "px-6 py-5 text-sm leading-relaxed text-kumo-default",
+        className,
+      )}
+    >
+      {renderBlocks(source, labels.image, (href, children, key) => {
         if (/^(https?:|mailto:)/i.test(href)) {
           return (
             <Link
@@ -602,11 +811,7 @@ export function ArtifactsMarkdown({
         const to = linkTo(href);
         if (!to) return <span key={key}>{children}</span>;
         return (
-          <ArtifactsLink
-            key={key}
-            to={to}
-            className="text-kumo-link underline"
-          >
+          <ArtifactsLink key={key} to={to} className="text-kumo-link underline">
             {children}
           </ArtifactsLink>
         );
@@ -627,6 +832,7 @@ function renderInline(
   text: string,
   link: LinkRenderer,
   prefix: string,
+  imageLabel: string,
 ): ReactNode[] {
   const out: ReactNode[] = [];
   const pattern =
@@ -651,18 +857,20 @@ function renderInline(
       const image = token.startsWith("!");
       const [, label, href] = /^!?\[([^\]]*)\]\(([^)\s]+)/.exec(token) ?? [];
       const content = image
-        ? label || "Image"
-        : renderInline(label ?? "", link, key);
+        ? label || imageLabel
+        : renderInline(label ?? "", link, key, imageLabel);
       out.push(link(href ?? "", content, key));
     } else if (match[3]) {
       out.push(
         <strong key={key} className="font-semibold">
-          {renderInline(token.slice(2, -2), link, key)}
+          {renderInline(token.slice(2, -2), link, key, imageLabel)}
         </strong>,
       );
     } else {
       out.push(
-        <em key={key}>{renderInline(token.slice(1, -1), link, key)}</em>,
+        <em key={key}>
+          {renderInline(token.slice(1, -1), link, key, imageLabel)}
+        </em>,
       );
     }
     last = match.index + token.length;
@@ -672,9 +880,9 @@ function renderInline(
 }
 
 const HEADING_CLASSES: Record<number, string> = {
-  1: "mt-1 mb-4 border-b border-kumo-hairline pb-2 text-2xl font-semibold",
-  2: "mt-6 mb-3 border-b border-kumo-hairline pb-1.5 text-xl font-semibold",
-  3: "mt-5 mb-2 text-base font-semibold",
+  1: "mt-1 mb-4 border-b border-kumo-hairline pb-2 text-lg font-semibold",
+  2: "mt-6 mb-3 border-b border-kumo-hairline pb-1.5 text-base font-semibold",
+  3: "mt-5 mb-2 text-sm font-semibold",
   4: "mt-4 mb-2 text-sm font-semibold",
   5: "mt-4 mb-2 text-sm font-semibold",
   6: "mt-4 mb-2 text-sm font-semibold text-kumo-subtle",
@@ -688,12 +896,16 @@ const splitRow = (line: string) =>
     .map((cell) => cell.trim());
 
 /** Block Markdown: headings, paragraphs, lists, code fences, quotes, rules and tables. */
-function renderBlocks(source: string, link: LinkRenderer): ReactNode[] {
+function renderBlocks(
+  source: string,
+  imageLabel: string,
+  link: LinkRenderer,
+): ReactNode[] {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   let i = 0;
   const key = () => `b${blocks.length}`;
-  const inline = (text: string) => renderInline(text, link, key());
+  const inline = (text: string) => renderInline(text, link, key(), imageLabel);
 
   while (i < lines.length) {
     const line = lines[i];
@@ -755,7 +967,7 @@ function renderBlocks(source: string, link: LinkRenderer): ReactNode[] {
           key={key()}
           className="my-4 border-l-2 border-kumo-line pl-4 text-kumo-subtle"
         >
-          {renderBlocks(quote.join("\n"), link)}
+          {renderBlocks(quote.join("\n"), imageLabel, link)}
         </blockquote>,
       );
       continue;

@@ -10,6 +10,9 @@ const code = (text: string) => <code className="font-mono">{text}</code>;
 export interface ArtifactsLabels {
   // Shared
   loading: string;
+  somethingWentWrong: string;
+  notAvailable: string;
+  notAvailableHint: string;
   tryAgain: string;
   loadMore: string;
   readOnly: string;
@@ -74,8 +77,9 @@ export interface ArtifactsLabels {
   getCloneCommand: string;
   tokenFailed: string;
   cloneHeading: string;
-  cloneWithToken: (scope: "read" | "write") => string;
+  tokenHeading: (scope: "read" | "write") => string;
   tokenShownOnce: (expires: string) => ReactNode;
+  tokenValue: string;
   tokenFromEnv: ReactNode;
   cliNote: ReactNode;
   agentNote: ReactNode;
@@ -93,6 +97,11 @@ export interface ArtifactsLabels {
   branches: string;
   tags: string;
   commitRef: string;
+  goTo: string;
+  goToRef: (ref: string) => string;
+  findRef: string;
+  noRefMatches: string;
+  refsFailed: string;
   // Files
   listFilesFailed: string;
   openFolderFailed: (path: string) => string;
@@ -112,6 +121,15 @@ export interface ArtifactsLabels {
   contentsOf: (name: string) => string;
   binaryFile: string;
   binaryFileHint: string;
+  binaryNoDownload: string;
+  showingLines: (shown: number, total: number) => string;
+  showAll: string;
+  tooLargeToPreview: (size: string) => string;
+  showAnyway: string;
+  readmeFailed: (name: string) => string;
+  showAllEntries: (count: number) => string;
+  image: string;
+  noMessage: string;
   // Finder
   findFileByName: string;
   close: string;
@@ -131,6 +149,10 @@ export interface ArtifactsLabels {
   // One commit
   allCommits: string;
   loadCommitFailed: string;
+  commitNotLoaded: string;
+  commitNotLoadedHint: string;
+  parentMissing: string;
+  omittedFiles: (count: number) => string;
   parent: string;
   firstCommit: string;
   filesChanged: (count: number, more: boolean) => string;
@@ -167,6 +189,9 @@ export interface ArtifactsLabels {
 export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   // Shared
   loading: "Loading…",
+  somethingWentWrong: "Something went wrong.",
+  notAvailable: "Not available here",
+  notAvailableHint: "This view has no data source in this app.",
   tryAgain: "Try again",
   loadMore: "Load more",
   readOnly: "Read-only",
@@ -237,17 +262,23 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   tokenAccess: "Token access",
   readOnlyToken: "Read-only",
   readWriteToken: "Read-write",
-  getCloneCommand: "Get clone command",
+  getCloneCommand: "Get a token",
   tokenFailed: "Couldn't get a token",
   cloneHeading: "Clone",
-  cloneWithToken: (scope: "read" | "write") =>
-    `Clone with a ${scope === "write" ? "read-write" : "read-only"} token`,
-  tokenShownOnce: (expires: string) =>
-    `The token is shown once and expires at ${expires}. Treat the command like a password.`,
+  tokenHeading: (scope: "read" | "write") =>
+    `${scope === "write" ? "Read-write" : "Read-only"} token`,
+  tokenShownOnce: (expires: string) => (
+    <>
+      Shown once, expires at {expires}. Set {code("ARTIFACTS_TOKEN")} to it,
+      then run the command. Treat it like a password.
+    </>
+  ),
+  tokenValue: "Token",
   tokenFromEnv: (
     <>
       Set {code("ARTIFACTS_TOKEN")} to a repository token first. It goes in a
-      header, so it is not saved in the remote URL or {code(".git/config")}.
+      header sent only to the remote's host, so it is not saved in the remote
+      URL or {code(".git/config")}.
     </>
   ),
   cliNote: (
@@ -276,6 +307,11 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   branches: "Branches",
   tags: "Tags",
   commitRef: "Commit",
+  goTo: "Go to",
+  goToRef: (ref: string) => `Go to ${ref}`,
+  findRef: "Find a branch, tag or commit",
+  noRefMatches: "No branches or tags match",
+  refsFailed: "Couldn't load branches and tags.",
 
   // Files
   listFilesFailed: "Couldn't list the files",
@@ -298,6 +334,17 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   contentsOf: (name: string) => `Contents of ${name}`,
   binaryFile: "This is a binary file",
   binaryFileHint: "Download it to view the contents.",
+  binaryNoDownload: "It can't be shown here.",
+  showingLines: (shown: number, total: number) =>
+    `Showing the first ${shown.toLocaleString()} of ${total.toLocaleString()} lines.`,
+  showAll: "Show all",
+  tooLargeToPreview: (size: string) =>
+    `This file is too large to preview (${size}).`,
+  showAnyway: "Show anyway",
+  readmeFailed: (name: string) => `Couldn't load ${name}`,
+  showAllEntries: (count: number) => `Show all ${count.toLocaleString()}`,
+  image: "Image",
+  noMessage: "(no message)",
 
   // Finder
   findFileByName: "Find a file by name",
@@ -321,6 +368,11 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   // One commit
   allCommits: "All commits",
   loadCommitFailed: "Couldn't load this commit",
+  commitNotLoaded: "This commit isn't in the loaded history",
+  commitNotLoadedHint: "Go back to the history and load more to find it.",
+  parentMissing: "parent not stored (shallow import)",
+  omittedFiles: (count: number) =>
+    `${count.toLocaleString()} more file${count === 1 ? "" : "s"} not shown.`,
   parent: "parent",
   firstCommit: "first commit",
   filesChanged: (count: number, more: boolean) =>

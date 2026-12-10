@@ -29,6 +29,7 @@ import {
   ArtifactsPathBar,
   ArtifactsRefPicker,
   ArtifactsRepoBrowser,
+  ArtifactsRepoContent,
   ArtifactsRepoHeader,
   ArtifactsRepoTabs,
 } from "./artifacts-repo-browser";
@@ -84,11 +85,11 @@ function ArtifactsRoot({
 ArtifactsRoot.displayName = "Artifacts";
 
 /**
- * Artifacts - a repository browser for Cloudflare Artifacts: list
- * repositories, create or import one, then browse its files, read its
- * history and clone it. Data comes in as props (SDK hook results fit as is,
- * or pass async loaders); navigation is controlled or uncontrolled and works
- * with any router through `getHref` and Kumo's `LinkProvider`.
+ * A repository browser for Cloudflare Artifacts: list repositories, create
+ * or import one, then browse its files, read its history and clone it.
+ * Data comes in as props: a resource (most SDK hook results fit) or an
+ * async loader. Navigation is controlled or uncontrolled and works with any
+ * router through `getHref` and Kumo's `LinkProvider`.
  *
  * Render it alone for the whole browser, or put its parts in your own layout.
  *
@@ -110,6 +111,7 @@ export const Artifacts = Object.assign(ArtifactsRoot, {
   CreateRepo: ArtifactsCreateRepo,
   // One repository
   RepoBrowser: ArtifactsRepoBrowser,
+  RepoContent: ArtifactsRepoContent,
   RepoHeader: ArtifactsRepoHeader,
   ForkButton: ArtifactsForkButton,
   DeleteButton: ArtifactsDeleteButton,
@@ -138,10 +140,11 @@ export const Artifacts = Object.assign(ArtifactsRoot, {
   Empty: ArtifactsEmpty,
 });
 
-export { useArtifacts, useLabels } from "./artifacts-context";
+export { useArtifacts, useLabels, useNeed } from "./artifacts-context";
 export type {
   ArtifactsProps,
   ArtifactsContextValue,
+  ArtifactsDataName,
   ArtifactsData,
   ArtifactsListData,
   ArtifactsLoader,
@@ -171,6 +174,8 @@ export {
   findPaths,
   findReadme,
   formatLocation,
+  httpsRemote,
+  isCreateLocation,
   parseLocation,
   resolveLocation,
   sameLocation,

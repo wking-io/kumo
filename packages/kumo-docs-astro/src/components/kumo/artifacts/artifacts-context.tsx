@@ -5,6 +5,8 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
+  useMemo,
   useRef,
   useState,
   type AnchorHTMLAttributes,
@@ -43,6 +45,8 @@ import type {
 } from "./artifacts-types";
 import {
   findReadme,
+  formatLocation,
+  isCreateLocation,
   joinPath,
   resolveLocation,
   sameLocation,
@@ -110,18 +114,28 @@ const toError = (cause: unknown): ArtifactsError =>
   cause instanceof Error ? cause : { message: String(cause) };
 
 /**
+ * A loader's cache key: its arguments plus the data scope (the root's
+ * `namespace`), so switching namespace never shows the last one's data.
+ */
+const loaderKey = (scope: string, args: unknown) =>
+  JSON.stringify([scope, args]);
+
+/**
  * A data prop as a resource. A loader runs when `args` is not `null` and its
- * JSON changes; the latest loader is always the one called, through a ref,
- * so an inline function does not reload on every render.
+ * key changes; the latest loader is always the one called, through a ref,
+ * so an inline function does not reload on every render. `generation`
+ * reloads in place (the root's refresh), keeping what is on screen.
  */
 function useData<T, Args>(
   source: ArtifactsData<T, Args> | undefined,
   args: Args | null,
+  scope: string,
+  generation: number,
 ): ArtifactsResource<T> | undefined {
   const loader = typeof source === "function" ? source : undefined;
   const latest = useRef(loader);
   latest.current = loader;
-  const key = loader && args ? JSON.stringify(args) : null;
+  const key = loader && args ? loaderKey(scope, args) : null;
   const [state, setState] = useState<LoadState<T>>({
     key: null,
     fetching: false,
@@ -158,7 +172,7 @@ function useData<T, Args>(
     return () => controller.abort();
     // `args` is read through `key`, its JSON.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, version]);
+  }, [key, version, generation]);
 
   const refetch = useCallback(() => setVersion((n) => n + 1), []);
   if (!loader) return source as ArtifactsResource<T> | undefined;
@@ -178,59 +192,129 @@ function useData<T, Args>(
 
 interface ListState<T> extends LoadState<ArtifactsPage<T>> {
   cursor?: string;
+  /** Extra arguments for later pages, from the first page. */
+  pin?: Record<string, unknown>;
 }
 
-/** `useData` for lists: `loadMore` calls the loader with `offset` and `cursor`, and appends. */
+interface ListOptions<T> {
+  /** Identifies an item, so overlapping pages never show it twice. */
+  getKey: (item: T) => string;
+  /**
+   * Extra arguments for later pages, read from the first one. Commits pin
+   * `ref` to the newest hash, so a push while paging cannot shift the pages.
+   */
+  pin?: (first: ArtifactsPage<T>) => Record<string, unknown>;
+}
+
+/** `before`, then the items of `after` not already in it. */
+function mergeItems<T>(before: T[], after: T[], getKey: (item: T) => string) {
+  const seen = new Set(before.map(getKey));
+  return [...before, ...after.filter((item) => !seen.has(getKey(item)))];
+}
+
+/**
+ * `useData` for lists. `loadMore` calls the loader with `offset` and
+ * `cursor` and appends; a refresh reloads the first page and keeps the
+ * pages after it.
+ */
 function useListData<T, Args>(
   source: ArtifactsListData<T, Args> | undefined,
   args: Args | null,
+  scope: string,
+  generation: number,
+  { getKey, pin }: ListOptions<T>,
 ): ArtifactsListResource<T> | undefined {
   const loader = typeof source === "function" ? source : undefined;
   const latest = useRef(loader);
   latest.current = loader;
-  const key = loader && args ? JSON.stringify(args) : null;
+  const options = useRef({ getKey, pin });
+  options.current = { getKey, pin };
+  const key = loader && args ? loaderKey(scope, args) : null;
   const [state, setState] = useState<ListState<T>>({
     key: null,
     fetching: false,
   });
+  const stateRef = useRef(state);
+  stateRef.current = state;
   const [version, setVersion] = useState(0);
   const pending = useRef<AbortController | null>(null);
 
   const load = useCallback(
-    (offset: number, cursor: string | undefined, append: boolean) => {
+    (mode: "first" | "more" | "refresh") => {
       if (key === null || !latest.current || !args) return;
+      const prev = stateRef.current.key === key ? stateRef.current : null;
+      const more = mode === "more" && prev?.data;
       pending.current?.abort();
       const controller = new AbortController();
       pending.current = controller;
-      setState((prev) => ({
-        ...(prev.key === key ? prev : { data: undefined, cursor: undefined }),
+      setState((was) => ({
+        ...(was.key === key ? was : { data: undefined, cursor: undefined }),
         key,
         error: null,
         fetching: true,
       }));
+      const pageArgs = more
+        ? {
+            ...args,
+            ...prev.pin,
+            offset: prev.data?.items.length ?? 0,
+            cursor: prev.cursor,
+          }
+        : { ...args, offset: 0, cursor: undefined };
       latest
-        .current({ ...args, offset, cursor }, { signal: controller.signal })
+        .current(pageArgs as Args & ArtifactsPageArgs, {
+          signal: controller.signal,
+        })
         .then(
           (page) => {
             if (controller.signal.aborted) return;
-            setState((prev) => ({
-              key,
-              fetching: false,
-              error: null,
-              cursor: page.cursor,
-              data: {
-                ...page,
-                items:
-                  append && prev.key === key
-                    ? [...(prev.data?.items ?? []), ...page.items]
-                    : page.items,
-              },
-            }));
+            const { getKey: keyOf, pin: pinOf } = options.current;
+            setState((was) => {
+              const old = was.key === key ? was.data : undefined;
+              if (mode === "more" && old) {
+                return {
+                  ...was,
+                  fetching: false,
+                  error: null,
+                  cursor: page.cursor,
+                  data: {
+                    ...page,
+                    items: mergeItems(old.items, page.items, keyOf),
+                  },
+                };
+              }
+              if (
+                mode === "refresh" &&
+                old &&
+                old.items.length > page.items.length
+              ) {
+                // Keep the pages after the first; new items go on top.
+                return {
+                  ...was,
+                  fetching: false,
+                  error: null,
+                  pin: pinOf?.(page),
+                  data: {
+                    ...old,
+                    totalCount: page.totalCount ?? old.totalCount,
+                    items: mergeItems(page.items, old.items, keyOf),
+                  },
+                };
+              }
+              return {
+                key,
+                fetching: false,
+                error: null,
+                cursor: page.cursor,
+                pin: pinOf?.(page),
+                data: page,
+              };
+            });
           },
           (cause: unknown) => {
             if (!controller.signal.aborted) {
-              setState((prev) => ({
-                ...prev,
+              setState((was) => ({
+                ...was,
                 key,
                 error: toError(cause),
                 fetching: false,
@@ -245,17 +329,19 @@ function useListData<T, Args>(
   );
 
   useEffect(() => {
-    load(0, undefined, false);
+    load("first");
     return () => pending.current?.abort();
   }, [load, version]);
 
+  const refreshed = useRef(generation);
+  useEffect(() => {
+    if (refreshed.current === generation) return;
+    refreshed.current = generation;
+    load("refresh");
+  }, [load, generation]);
+
   const refetch = useCallback(() => setVersion((n) => n + 1), []);
-  const items = state.key === key ? (state.data?.items.length ?? 0) : 0;
-  const cursor = state.key === key ? state.cursor : undefined;
-  const loadMore = useCallback(
-    () => load(items, cursor, true),
-    [load, items, cursor],
-  );
+  const loadMore = useCallback(() => load("more"), [load]);
 
   if (!loader) return source as ArtifactsListResource<T> | undefined;
   if (key === null) return undefined;
@@ -297,9 +383,28 @@ export interface ArtifactsResolvedProps extends Omit<
   commits?: ArtifactsListResource<ArtifactsCommit>;
   commit?: ArtifactsResource<ArtifactsCommitDetail>;
   tokens?: ArtifactsResource<ArtifactsToken[]>;
-  /** The Tokens tab shows: the root has `tokens`. */
+  /** The Tokens tab shows: the root has `tokens`. Same as `has.tokens`. */
   hasTokens: boolean;
+  /**
+   * Which data props the root was given. A part whose data is missing hides
+   * the control that needs it (no `paths`, no "Find a file"), so nothing
+   * waits for data that will never come.
+   */
+  has: Record<ArtifactsDataName, boolean>;
 }
+
+/** The root's data props. */
+export type ArtifactsDataName =
+  | "repos"
+  | "repo"
+  | "refs"
+  | "tree"
+  | "readme"
+  | "file"
+  | "paths"
+  | "commits"
+  | "commit"
+  | "tokens";
 
 // =============================================================================
 // Root props
@@ -308,9 +413,9 @@ export interface ArtifactsResolvedProps extends Omit<
 /** How a navigation happened. */
 export interface ArtifactsNavigateDetails {
   /**
-   * True when the move corrects or refines the last one (typing a filter, a
-   * README link that turned out to name a folder), so a router should replace
-   * the history entry instead of adding one.
+   * True when the move corrects the last one (a link that named a folder as
+   * a file), so a router should replace the history entry instead of adding
+   * one.
    */
   replace: boolean;
 }
@@ -322,6 +427,11 @@ export interface ArtifactsRenderCodeInput {
   contents: string;
   /** `contents` split into lines, without a trailing empty line. */
   lines: string[];
+  /**
+   * The file is long, so `contents` and `lines` hold only its start; the
+   * block shows "Show all" under it.
+   */
+  truncated: boolean;
 }
 
 /** What `renderMarkdown` gets. */
@@ -342,9 +452,10 @@ export interface ArtifactsProps {
   // --- Navigation -----------------------------------------------------------
 
   /**
-   * Where the block is: a repository and the place in it, or `null` for the
-   * repository list. Pass it with `onLocationChange` to keep it in your own
-   * state or router. Left out, the block keeps track itself.
+   * Where the block is: a repository and the place in it, `{ view: "create" }`
+   * for the create form, or `null` for the repository list. Pass it with
+   * `onLocationChange` to keep it in your own state or router. Left out, the
+   * block keeps track itself.
    */
   location?: ArtifactsLocation | null;
   /** Where an uncontrolled block starts. Default `null`, the repository list. */
@@ -373,9 +484,11 @@ export interface ArtifactsProps {
 
   // --- Data: a resource, or a loader the block calls ------------------------
   //
-  // Each takes either a resource you load (an SDK hook result fits as is), or
-  // an async function the block calls with the place it needs, only when it
-  // needs it (the file when one is open, `paths` when the finder is open).
+  // Each takes either a resource you load (an SDK hook result fits where its
+  // arguments match), or an async function the block calls with the place it
+  // needs, only when a part on screen needs it. Loaders are keyed by their
+  // arguments and `namespace`. Leave a prop out and the control that needs it
+  // is hidden.
 
   /** The repository list. An SDK `useRepos()` result fits; pass `loadMore` for paging. */
   repos?: ArtifactsListData<ArtifactsRepo, Record<string, never>>;
@@ -383,26 +496,53 @@ export interface ArtifactsProps {
   repo?: ArtifactsData<ArtifactsRepo, ArtifactsRepoArgs>;
   /** Its branches and tags, for the ref picker. An SDK `useRefs()` result fits. */
   refs?: ArtifactsData<ArtifactsRefs, ArtifactsRepoArgs>;
-  /** The open folder's entries (`location.path` at `location.ref`). An SDK `useTree()` result fits. */
+  /**
+   * The open folder's entries (`location.path` at `location.ref`). The block
+   * asks by path; the SDK's `useTree()` reads by tree hash, so use a loader
+   * that walks the path (see the docs' SDK recipe).
+   */
   tree?: ArtifactsData<ArtifactsTreeEntry[], ArtifactsPathArgs>;
   /**
    * The open folder's README, rendered under its entries. A loader gets the
    * README's path; with a resource, find it with `findReadme(tree.data)`.
+   * Left out, a `file` loader reads it.
    */
   readme?: ArtifactsData<ArtifactsFile, ArtifactsPathArgs>;
-  /** The open file (`location.file`). An SDK `useFile()` result fits. */
+  /**
+   * The open file (`location.file`). An SDK `useFile()` result fits once
+   * you pass it a branch name: `ref` is `""` for the default branch.
+   */
   file?: ArtifactsData<ArtifactsFile, ArtifactsPathArgs>;
-  /** Every file path at `location.ref`, for "Find a file". A loader runs once the finder opens. */
+  /** Every file path at `location.ref`. Shows "Find a file"; a loader runs once it opens. */
   paths?: ArtifactsData<string[], ArtifactsRefArgs>;
   /**
-   * History at `location.ref`, newest first. Also gives the head commit shown
-   * over the file list. `useCommits()` fits once `loadOlder` is passed as `loadMore`.
+   * History at `location.ref`, newest first. Shows the Commits tab and the
+   * head commit over the file list. `useCommits()` fits once `loadOlder` is
+   * passed as `loadMore`. A loader's later pages get `ref` pinned to the
+   * newest commit's hash, so a push while paging does not repeat commits.
    */
   commits?: ArtifactsListData<ArtifactsCommit, ArtifactsRefArgs>;
-  /** The open commit (`location.commit`). An SDK `useCommitDiff()` result fits, or `{ data: { commit } }`. */
+  /**
+   * The open commit (`location.commit`), with the files it touched. An SDK
+   * `useCommitDiff()` result fits. Left out, a commit from `commits` shows
+   * without its files.
+   */
   commit?: ArtifactsData<ArtifactsCommitDetail, ArtifactsCommitArgs>;
-  /** The repository's tokens. Shows the Tokens tab. An SDK `useTokens()` result's items fit. */
-  tokens?: ArtifactsData<ArtifactsToken[], ArtifactsRepoArgs>;
+  /**
+   * The repository's tokens: an array or a page. Shows the Tokens tab. An
+   * SDK `useTokens()` result fits.
+   */
+  tokens?: ArtifactsData<
+    ArtifactsToken[] | ArtifactsPage<ArtifactsToken>,
+    ArtifactsRepoArgs
+  >;
+  /**
+   * Reloads what is on screen every this many milliseconds while the page is
+   * visible, keeping it shown meanwhile: agents push while people watch.
+   * Resources get `refetch` called. Off by default. See also `refresh()` from
+   * `useArtifacts()`.
+   */
+  refreshInterval?: number;
 
   // --- Actions: each one shows its control when given -----------------------
 
@@ -431,7 +571,10 @@ export interface ArtifactsProps {
   title?: string;
   /** Replaces any of the block's copy, to translate or reword it. See `ARTIFACTS_DEFAULT_LABELS`. */
   labels?: Partial<ArtifactsLabels>;
-  /** Shown in the CLI and agent clone commands. */
+  /**
+   * The namespace: shown in the CLI and agent clone commands, and part of
+   * every loader's cache key, so a new namespace loads afresh.
+   */
   namespace?: string;
   /** Replaces the clone menu's commands. Return only the ones to change. */
   getCloneCommands?: (
@@ -446,8 +589,9 @@ export interface ArtifactsProps {
   renderCode?: (input: ArtifactsRenderCodeInput) => ReactNode;
   /**
    * Renders Markdown (READMEs and the Preview of `.md` files). The default
-   * handles headings, lists, code, quotes and links, and never renders raw
-   * HTML. Plug in `react-markdown` here for tables and the rest.
+   * handles headings, lists, tables, code, quotes and links, never renders
+   * raw HTML and never fetches images. Plug in `react-markdown` here for the
+   * rest of GitHub Markdown.
    */
   renderMarkdown?: (input: ArtifactsRenderMarkdownInput) => ReactNode;
   /** Classes for the root element, or a function of its state. */
@@ -502,21 +646,39 @@ export function renderPart<State>(
     props: Record<string, unknown>;
   },
 ): ReactElement {
-  const merged = {
+  const merged: Record<string, unknown> = {
     ...props,
     className: cn(
       baseClassName,
+      props.className as string | undefined,
       typeof className === "function" ? className(state) : className,
     ),
   };
   if (typeof render === "function") return render(merged, state);
   if (isValidElement(render)) {
     const own = render.props;
-    return cloneElement(render, {
-      ...merged,
-      ...own,
-      className: cn(merged.className, own.className as string | undefined),
-    });
+    const combined: Record<string, unknown> = { ...merged, ...own };
+    // Chain event handlers, as Base UI does: the element's own runs first,
+    // then the block's unless the element called `preventDefault`.
+    for (const name of Object.keys(own)) {
+      const mine = own[name];
+      const block = merged[name];
+      if (
+        /^on[A-Z]/.test(name) &&
+        typeof mine === "function" &&
+        typeof block === "function"
+      ) {
+        combined[name] = (event: { defaultPrevented?: boolean }) => {
+          mine(event);
+          if (!event?.defaultPrevented) block(event);
+        };
+      }
+    }
+    combined.className = cn(
+      merged.className as string,
+      own.className as string | undefined,
+    );
+    return cloneElement(render, combined);
   }
   return <Tag {...merged} />;
 }
@@ -545,18 +707,33 @@ export interface ArtifactsContextValue {
   labels: ArtifactsLabels;
   /** The current place with its defaults filled in, or `null` for the list. */
   location: ArtifactsResolvedLocation | null;
-  /** Goes somewhere else. Calls `onLocationChange`, then updates an uncontrolled block. */
+  /**
+   * Goes somewhere else. Calls `onLocationChange`, then updates an
+   * uncontrolled block. Focus moves to the new view unless `focus` is false
+   * (tabs and the ref picker keep it).
+   */
   navigate: (
     next: ArtifactsLocation | null,
-    options?: { replace?: boolean },
+    options?: { replace?: boolean; focus?: boolean },
   ) => void;
   /** The href for a place, when the root has `getHref`. */
   hrefFor: (next: ArtifactsLocation | null) => string | undefined;
-  /** Whether the create form is showing instead of the list. */
+  /** Whether the create form is showing (`location` is `{ view: "create" }`). */
   creating: boolean;
+  /** Opens the create form, or goes back to the list. */
   setCreating: (creating: boolean) => void;
   finderOpen: boolean;
   setFinderOpen: (open: boolean) => void;
+  /** Reloads every resource on screen, keeping it shown meanwhile. */
+  refresh: () => void;
+  /**
+   * Asks for a data prop outside the default layout (a repository list in a
+   * sidebar next to a repository). Parts call it for themselves; call it in
+   * an effect from your own parts. Returns the cleanup.
+   */
+  need: (name: ArtifactsDataName) => () => void;
+  /** @internal Set by `navigate`; the next view to show takes focus. */
+  arrival: { current: boolean };
 }
 
 const ArtifactsContext = createContext<ArtifactsContextValue | null>(null);
@@ -595,16 +772,21 @@ export function ArtifactsProvider({
   props: ArtifactsProps;
   children: ReactNode;
 }) {
-  const { onLocationChange, getHref, onFinderOpenChange } = props;
+  const { onLocationChange, getHref, onFinderOpenChange, refreshInterval } =
+    props;
   const [current, setCurrent] = useControllable(
     props.location,
     props.defaultLocation ?? null,
   );
-  const [creating, setCreating] = useState(false);
   const [finderOpen, setOwnFinder] = useControllable(
     props.finderOpen,
     props.defaultFinderOpen ?? false,
   );
+  const [needs, setNeeds] = useState<
+    Partial<Record<ArtifactsDataName, number>>
+  >({});
+  const [generation, setGeneration] = useState(0);
+  const arrival = useRef(false);
 
   const setFinderOpen = useCallback(
     (open: boolean) => {
@@ -615,8 +797,11 @@ export function ArtifactsProvider({
   );
 
   const navigate = useCallback(
-    (next: ArtifactsLocation | null, options?: { replace?: boolean }) => {
-      setCreating(false);
+    (
+      next: ArtifactsLocation | null,
+      options?: { replace?: boolean; focus?: boolean },
+    ) => {
+      arrival.current = options?.focus ?? true;
       // Going anywhere closes the finder, as in the reference.
       if (finderOpen) setFinderOpen(false);
       onLocationChange?.(next, { replace: options?.replace ?? false });
@@ -630,41 +815,150 @@ export function ArtifactsProvider({
     [getHref],
   );
 
-  const location = current ? resolveLocation(current) : null;
+  const need = useCallback((name: ArtifactsDataName) => {
+    setNeeds((was) => ({ ...was, [name]: (was[name] ?? 0) + 1 }));
+    return () => setNeeds((was) => ({ ...was, [name]: (was[name] ?? 1) - 1 }));
+  }, []);
+  const wants = (name: ArtifactsDataName) => (needs[name] ?? 0) > 0;
+
+  const creating = isCreateLocation(current);
+  const location =
+    current && !isCreateLocation(current) ? resolveLocation(current) : null;
+  const has: Record<ArtifactsDataName, boolean> = {
+    repos: props.repos !== undefined,
+    repo: props.repo !== undefined,
+    refs: props.refs !== undefined,
+    tree: props.tree !== undefined,
+    readme: props.readme !== undefined || typeof props.file === "function",
+    file: props.file !== undefined,
+    paths: props.paths !== undefined,
+    commits: props.commits !== undefined,
+    commit: props.commit !== undefined,
+    tokens: props.tokens !== undefined,
+  };
+  const scope = props.namespace ?? "";
   const repoArgs = location ? { repo: location.repo } : null;
   const refArgs = location ? { repo: location.repo, ref: location.ref } : null;
   const onFiles = location?.tab === "files";
 
-  // Each loader runs only for the view that shows its data.
-  const repos = useListData(props.repos, location ? null : {});
-  const repo = useData(props.repo, repoArgs);
-  const refs = useData(props.refs, repoArgs);
-  const commits = useListData(props.commits, refArgs);
-  const tree = useData(
-    props.tree,
-    onFiles && location && !location.file
-      ? { ...refArgs!, path: location.path }
-      : null,
+  // Each loader runs for the default layout's view that shows its data, or
+  // for any part that asked with `need`.
+  const repos = useListData(
+    props.repos,
+    !current || wants("repos") ? {} : null,
+    scope,
+    generation,
+    { getKey: (repo) => `${repo.namespace ?? ""}/${repo.name}` },
   );
+  const repo = useData(props.repo, repoArgs, scope, generation);
+  const refs = useData(props.refs, repoArgs, scope, generation);
+  const commits = useListData(
+    props.commits,
+    location && (location.tab !== "tokens" || wants("commits"))
+      ? refArgs
+      : null,
+    scope,
+    generation,
+    {
+      getKey: (commit) => commit.hash,
+      pin: (first) => (first.items[0] ? { ref: first.items[0].hash } : {}),
+    },
+  );
+  const treeArgs =
+    location && ((onFiles && !location.file) || wants("tree"))
+      ? { ...refArgs!, path: location.path }
+      : null;
+  const tree = useData(props.tree, treeArgs, scope, generation);
   const readmeEntry = findReadme(tree?.data);
   const readme = useData(
-    props.readme,
-    location && readmeEntry && !location.file
-      ? { ...refArgs!, path: joinPath(location.path, readmeEntry.name) }
+    props.readme ?? (typeof props.file === "function" ? props.file : undefined),
+    treeArgs && readmeEntry
+      ? { ...treeArgs, path: joinPath(treeArgs.path, readmeEntry.name) }
       : null,
+    scope,
+    generation,
   );
   const file = useData(
     props.file,
-    onFiles && location?.file ? { ...refArgs!, path: location.file } : null,
+    location?.file ? { ...refArgs!, path: location.file } : null,
+    scope,
+    generation,
   );
-  const paths = useData(props.paths, onFiles && finderOpen ? refArgs : null);
+  const paths = useData(
+    props.paths,
+    location && ((onFiles && finderOpen) || wants("paths")) ? refArgs : null,
+    scope,
+    generation,
+  );
   const commit = useData(
     props.commit,
     location?.commit ? { repo: location.repo, hash: location.commit } : null,
+    scope,
+    generation,
   );
-  const tokens = useData(
+  const tokenSource = useData(
     props.tokens,
-    location?.tab === "tokens" ? repoArgs : null,
+    location && (location.tab === "tokens" || wants("tokens"))
+      ? repoArgs
+      : null,
+    scope,
+    generation,
+  );
+  // An SDK `useTokens()` page or a plain array.
+  const tokenData = tokenSource?.data;
+  const tokens = tokenSource && {
+    ...tokenSource,
+    data: Array.isArray(tokenData) ? tokenData : tokenData?.items,
+  };
+
+  // Resources reload themselves through `refetch`; loaders through `generation`.
+  const resources = useRef<(ArtifactsResource<unknown> | undefined)[]>([]);
+  resources.current = [
+    repos,
+    repo,
+    refs,
+    commits,
+    tree,
+    readme,
+    file,
+    paths,
+    commit,
+    tokens,
+  ];
+  const loaderProps = useRef<unknown[]>([]);
+  loaderProps.current = [
+    props.repos,
+    props.repo,
+    props.refs,
+    props.commits,
+    props.tree,
+    props.readme,
+    props.file,
+    props.paths,
+    props.commit,
+    props.tokens,
+  ];
+  const refresh = useCallback(() => {
+    setGeneration((n) => n + 1);
+    loaderProps.current.forEach((source, index) => {
+      if (typeof source !== "function") resources.current[index]?.refetch?.();
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!refreshInterval) return undefined;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") refresh();
+    }, refreshInterval);
+    return () => clearInterval(timer);
+  }, [refreshInterval, refresh]);
+
+  const labels = useMemo(
+    () =>
+      props.labels
+        ? { ...ARTIFACTS_DEFAULT_LABELS, ...props.labels }
+        : ARTIFACTS_DEFAULT_LABELS,
+    [props.labels],
   );
 
   const value: ArtifactsContextValue = {
@@ -680,18 +974,20 @@ export function ArtifactsProvider({
       commits,
       commit,
       tokens,
-      hasTokens: props.tokens !== undefined,
+      hasTokens: has.tokens,
+      has,
     },
-    labels: props.labels
-      ? { ...ARTIFACTS_DEFAULT_LABELS, ...props.labels }
-      : ARTIFACTS_DEFAULT_LABELS,
+    labels,
     location,
     navigate,
     hrefFor,
-    creating: creating && !current,
-    setCreating,
-    finderOpen,
+    creating,
+    setCreating: (open) => navigate(open ? { view: "create" } : null),
+    finderOpen: finderOpen && has.paths && location !== null,
     setFinderOpen,
+    refresh,
+    need,
+    arrival,
   };
 
   return (
@@ -699,6 +995,38 @@ export function ArtifactsProvider({
       {children}
     </ArtifactsContext.Provider>
   );
+}
+
+/** Loads `name` while the calling part is mounted, wherever it sits. */
+export function useNeed(name: ArtifactsDataName) {
+  const { need } = useArtifacts();
+  useEffect(() => need(name), [need, name]);
+}
+
+/**
+ * Moves focus into a view once it is ready, when the user got there through
+ * the block (a row, a link, a breadcrumb). Spread the result on the view's
+ * element. Focus goes to `[data-artifacts-focus]` inside it, else its first
+ * row, else the element.
+ */
+export function useArrivalFocus(ready: boolean) {
+  const { arrival, location, creating } = useArtifacts();
+  const id = useId();
+  const place = creating ? "create" : formatLocation(location);
+  useEffect(() => {
+    if (!ready || !arrival.current) return;
+    const view = document.querySelector<HTMLElement>(
+      `[data-artifacts-view="${CSS.escape(id)}"]`,
+    );
+    if (!view) return;
+    arrival.current = false;
+    const target =
+      view.querySelector<HTMLElement>("[data-artifacts-focus]") ??
+      view.querySelector<HTMLElement>("[data-artifacts-row]") ??
+      view;
+    target.focus();
+  }, [ready, arrival, id, place]);
+  return { "data-artifacts-view": id, tabIndex: -1 } as const;
 }
 
 // =============================================================================
@@ -749,15 +1077,20 @@ export function ArtifactsLink({
   children,
   ...rest
 }: ArtifactsLinkProps) {
-  const { navigate, hrefFor, location } = useArtifacts();
+  const { navigate, hrefFor, location, props: root } = useArtifacts();
   const LinkComponent = useLinkComponent();
   const href = hrefFor(to);
   const current = sameLocation(location, to);
   const state = { current };
+  // A controlled root with no `onLocationChange` leaves links to the router.
+  const routerOwnsClicks =
+    href !== undefined &&
+    root.location !== undefined &&
+    root.onLocationChange === undefined;
 
   const handleClick = (event: MouseEvent<HTMLElement>) => {
     onClick?.(event as MouseEvent<HTMLAnchorElement>);
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || routerOwnsClicks) return;
     if (href !== undefined && isModifiedClick(event)) return;
     event.preventDefault();
     navigate(to, { replace });
@@ -829,7 +1162,7 @@ export interface ArtifactsErrorProps {
 
 /** A failed load, as a Kumo error `Banner` with Try again. */
 export function ArtifactsErrorBanner({
-  title = "Something went wrong",
+  title,
   error,
   onRetry,
   actions,
@@ -841,8 +1174,8 @@ export function ArtifactsErrorBanner({
       <Banner
         variant="error"
         icon={<WarningCircleIcon weight="fill" />}
-        title={title}
-        description={error?.message || "Something went wrong."}
+        title={title ?? labels.somethingWentWrong}
+        description={error?.message || labels.somethingWentWrong}
         action={
           onRetry || actions ? (
             <>
@@ -882,12 +1215,23 @@ ArtifactsEmpty.displayName = "Artifacts.Empty";
 
 /**
  * Shows a resource's loading or error state, or nothing once it has data.
- * Returns `null` when the caller should render the data.
+ * Returns `null` when the caller should render the data; then call
+ * `staleError` for a failed reload of data still shown.
  */
 export function resourceState<T>(
   resource: ArtifactsResource<T> | undefined,
-  { title, loadingLabel }: { title: string; loadingLabel?: string },
+  {
+    title,
+    loadingLabel,
+    configured = true,
+  }: {
+    title: string;
+    loadingLabel?: string;
+    /** False when the root was not given this data: say so instead of spinning. */
+    configured?: boolean;
+  },
 ): ReactNode {
+  if (!configured) return <NotAvailable />;
   if (resource?.data !== undefined) return null;
   if (resource?.error) {
     return (
@@ -899,6 +1243,36 @@ export function resourceState<T>(
     );
   }
   return <ArtifactsLoading label={loadingLabel} />;
+}
+
+/** For a view whose data prop the root was not given. */
+function NotAvailable() {
+  const labels = useLabels();
+  return (
+    <ArtifactsEmpty
+      title={labels.notAvailable}
+      description={labels.notAvailableHint}
+    />
+  );
+}
+
+/**
+ * A failed reload while the old data stays on screen: a compact error with
+ * Try again above the data, so the user knows it may be out of date.
+ */
+export function staleError<T>(
+  resource: ArtifactsResource<T> | undefined,
+  title: string,
+): ReactNode {
+  if (resource?.data === undefined || !resource.error) return null;
+  return (
+    <ArtifactsErrorBanner
+      title={title}
+      error={resource.error}
+      onRetry={resource.refetch}
+      className="pb-0"
+    />
+  );
 }
 
 // =============================================================================

@@ -12,6 +12,11 @@
 /** An error the block can show. Any `Error` fits. */
 export interface ArtifactsError {
   message: string;
+  /**
+   * A machine-readable reason. `"IS_DIRECTORY"` on a failed `file` load
+   * tells the block the path is a folder, so it opens the folder instead.
+   */
+  code?: string | number;
 }
 
 /**
@@ -37,6 +42,8 @@ export interface ArtifactsResource<T> {
 /** One page of a list, as the SDK returns it. */
 export interface ArtifactsPage<T> {
   items: T[];
+  /** Pass it back to get the next page, for cursor-paged APIs. */
+  cursor?: string;
   /** More items exist after these. Shows "Load more". */
   hasMore?: boolean;
   /** How many items exist in all, when known. Shown next to the title. */
@@ -128,7 +135,8 @@ export interface ArtifactsFile {
   lineCount?: number;
   /**
    * Where the raw bytes can be fetched, for image previews and Download.
-   * Without it, Download saves `file.contents` and images show as binary.
+   * Without it, text files download as their decoded text, and binary files
+   * and images show a note instead of a preview or Download.
    */
   url?: string;
 }
@@ -152,6 +160,10 @@ export interface ArtifactsCommitDetail {
   files?: ArtifactsChangedFile[];
   /** More files changed than `files` lists. */
   truncated?: boolean;
+  /** How many changed files `files` leaves out, when known. */
+  omittedFiles?: number;
+  /** The parent is not stored (a shallow import), so `files` lists every file as added. */
+  parentMissing?: boolean;
 }
 
 export type ArtifactsTokenScope = "read" | "write";
@@ -169,7 +181,7 @@ export interface ArtifactsToken {
 
 /** A token just minted. The SDK's `CreateTokenResult` fits. */
 export interface ArtifactsNewToken {
-  /** Shown once, in the clone command. */
+  /** Shown once, next to the clone command; the command itself reads `$ARTIFACTS_TOKEN`. */
   plaintext: string;
   scope: ArtifactsTokenScope;
   /** ISO 8601. */
@@ -180,10 +192,25 @@ export interface ArtifactsNewToken {
 export type ArtifactsTab = "files" | "commits" | "tokens";
 
 /**
- * A place in the block: a repository and where in it. `null` is the
- * repository list. Everything but `repo` is optional.
+ * A place in the block: a repository and where in it
+ * (`ArtifactsRepoLocation`), the create form (`{ view: "create" }`), or
+ * `null` for the repository list.
  */
-export interface ArtifactsLocation {
+export type ArtifactsLocation = ArtifactsRepoLocation | ArtifactsCreateLocation;
+
+/** The create form, as a place you can link to. */
+export interface ArtifactsCreateLocation {
+  view: "create";
+  /** Start on Import instead of Empty. */
+  mode?: "empty" | "import";
+  /** Always empty, so `location?.repo` reads without narrowing. */
+  repo?: undefined;
+}
+
+/** A repository and where in it. Everything but `repo` is optional. */
+export interface ArtifactsRepoLocation {
+  /** Leave it out; it tells a repository from the create form. */
+  view?: "repo";
   repo: string;
   /** Default `"files"`. */
   tab?: ArtifactsTab;
@@ -225,7 +252,10 @@ export interface ArtifactsCloneInput {
   repo: ArtifactsRepo;
   remote: string;
   namespace?: string;
-  /** A token minted from the menu, or `undefined` to use `$ARTIFACTS_TOKEN`. */
+  /**
+   * A token minted from the menu. The default commands never contain it
+   * (they read `$ARTIFACTS_TOKEN`); it is here for custom commands.
+   */
   token?: ArtifactsNewToken;
 }
 
