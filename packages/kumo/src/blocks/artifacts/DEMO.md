@@ -6,8 +6,8 @@ Working note for reviewers; drop it before the branch becomes an MR.
 
 - Docs page with the live demos: http://127.0.0.1:4380/blocks/artifacts
   - The hero runs the whole block on made-up data across `acme-agents` and
-    `acme-sites`: switch from the list title or the caret beside the namespace
-    crumb, or pick **All namespaces**. **Demo API** makes it slow, makes it
+    `acme-sites`, listed together with a namespace badge on each row; type a
+    namespace in the filter to narrow it. **Demo API** makes it slow, makes it
     fail, or makes older commits fail.
   - In `acme-agents`, `locked-repo` fails to open and `empty-repo` has no
     commits. Both are on page two of the list, under "Load more".

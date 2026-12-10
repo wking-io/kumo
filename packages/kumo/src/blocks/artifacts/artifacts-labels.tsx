@@ -21,6 +21,8 @@ export interface ArtifactsLabels {
   newRepository: string;
   filterRepositories: string;
   filterLoadedRepositories: string;
+  /** The filter's placeholder with several namespaces: it matches them too. */
+  filterByNameOrNamespace: string;
   loadRepositoriesFailed: string;
   loadMoreRepositoriesFailed: string;
   noRepositories: string;
@@ -29,7 +31,6 @@ export interface ArtifactsLabels {
   noRepositoryMatches: (query: string) => string;
   pushed: (ago: string) => string;
   noPushes: string;
-  fromSource: (source: string) => string;
   // Create form
   howToStart: string;
   startEmpty: string;
@@ -49,9 +50,7 @@ export interface ArtifactsLabels {
   // Repository header and actions
   switchRepository: string;
   allRepositories: string;
-  /** With several namespaces. */
-  switchNamespace: string;
-  allNamespaces: string;
+  /** With several namespaces: the create form's field, and what screen readers hear before a row's namespace. */
   namespace: string;
   repositoryCrumbs: string;
   backToRepositories: string;
@@ -212,6 +211,7 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   newRepository: "New repository",
   filterRepositories: "Filter repositories",
   filterLoadedRepositories: "Filter loaded repositories",
+  filterByNameOrNamespace: "Filter by name or namespace",
   loadRepositoriesFailed: "Couldn't load repositories",
   loadMoreRepositoriesFailed: "Couldn't load more repositories",
   noRepositories: "No repositories yet",
@@ -221,7 +221,6 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   noRepositoryMatches: (query: string) => `No repositories match “${query}”`,
   pushed: (ago: string) => `Pushed ${ago}`,
   noPushes: "No pushes yet",
-  fromSource: (source: string) => `From ${source}`,
 
   // Create form
   howToStart: "How to start",
@@ -244,8 +243,6 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   // Repository header and actions
   switchRepository: "Switch repository",
   allRepositories: "All repositories",
-  switchNamespace: "Switch namespace",
-  allNamespaces: "All namespaces",
   namespace: "Namespace",
   repositoryCrumbs: "Repository",
   backToRepositories: "Back to repositories",

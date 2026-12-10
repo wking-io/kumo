@@ -55,7 +55,6 @@ import {
   isCreateLocation,
   joinPath,
   resolveLocation,
-  isListLocation,
   sameLocation,
   type ArtifactsResolvedLocation,
 } from "./artifacts-utils";
@@ -67,9 +66,8 @@ import {
 /** What the repository list loader gets: the namespaces to list. */
 export interface ArtifactsReposArgs {
   /**
-   * One namespace, or with several on the root and "All namespaces" picked,
-   * all of them (an SDK `listReposAcross` fits). Empty when the root has no
-   * `namespace`.
+   * Every namespace on the root (an SDK `listReposAcross` fits with
+   * several). Empty when the root has no `namespace`.
    */
   namespaces: string[];
 }
@@ -589,17 +587,17 @@ export interface ArtifactsProps {
 
   // --- Presentation ---------------------------------------------------------
 
-  /** The repository list's title. Default `labels.repositories`. With several namespaces, the title is the namespace switcher instead. */
+  /** The repository list's title, and the first crumb in a repository. Default `labels.repositories`. */
   title?: string;
   /** Replaces any of the block's copy, to translate or reword it. See `ARTIFACTS_DEFAULT_LABELS`. */
   labels?: Partial<ArtifactsLabels>;
   /**
    * The namespace, or the namespaces the user may see. One shows that
-   * namespace's repositories. Several add a namespace switcher with "All
-   * namespaces": the list merges them (rows show their namespace), locations
-   * carry `namespace`, and the create form asks where. Loaders get the
-   * namespace in their arguments; it is also in the CLI and agent clone
-   * commands.
+   * namespace's repositories. Several are listed together: each row and the
+   * repository title show their namespace as a badge, the filter matches
+   * namespaces too, repository locations carry `namespace`, and the create
+   * form asks where. Loaders get the namespace in their arguments; it is
+   * also in the CLI and agent clone commands.
    */
   namespace?: string | readonly string[];
   /** Replaces the clone menu's commands. Return only the ones to change. */
@@ -744,17 +742,15 @@ export interface ArtifactsContextValue {
   ) => void;
   /** The href for a place, when the root has `getHref`. */
   hrefFor: (next: ArtifactsLocation | null) => string | undefined;
-  /** The root's namespaces: none, one, or several (then there is a switcher). */
+  /** The root's namespaces: none, one, or several (then rows show theirs). */
   namespaces: string[];
   /**
-   * The namespace on screen: the open repository's or list's. `null` for
-   * "All namespaces", with several. With one, always that one.
+   * The open repository's namespace. On the list, `null` with several
+   * namespaces; with one, always that one.
    */
   namespace: string | null;
   /** The open repository, for actions: `{ namespace, repo }`. */
   target: ArtifactsRepoTarget | null;
-  /** Where "back to the list" goes: the current namespace's list. */
-  listLocation: ArtifactsLocation | null;
   /** Whether the create form is showing (`location` is `{ view: "create" }`). */
   creating: boolean;
   /** Opens the create form, or goes back to the list. */
@@ -845,12 +841,10 @@ export function ArtifactsProvider({
     ? (current?.namespace ??
       (current && !isCreateLocation(current) ? namespaces[0] : null))
     : (namespaces[0] ?? null);
-  const listLocation: ArtifactsLocation | null =
-    several && active ? { view: "list", namespace: active } : null;
   /** A link inside the current namespace keeps it, with several. */
   const withNamespace = useCallback(
     (next: ArtifactsLocation | null): ArtifactsLocation | null =>
-      several && next && !next.namespace && active && !isListLocation(next)
+      several && next && !next.namespace && active
         ? { ...next, namespace: active }
         : next,
     [several, active],
@@ -894,7 +888,7 @@ export function ArtifactsProvider({
 
   const creating = isCreateLocation(current);
   const location =
-    current && !isCreateLocation(current) && !isListLocation(current)
+    current && !isCreateLocation(current)
       ? resolveLocation(withNamespace(current) as ArtifactsRepoLocation)
       : null;
   const has: Record<ArtifactsDataName, boolean> = {
@@ -914,21 +908,13 @@ export function ArtifactsProvider({
     ? { namespace: repoNamespace, repo: location.repo }
     : null;
   const refArgs = location ? { ...repoArgs!, ref: location.ref } : null;
-  // The list's namespaces: the one on screen, or all of them.
-  const listNamespaces = location
-    ? [repoNamespace].filter(Boolean)
-    : active
-      ? [active]
-      : namespaces;
   const onFiles = location?.tab === "files";
 
   // Each loader runs for the default layout's view that shows its data, or
   // for any part that asked with `need`.
   const repos = useListData(
     props.repos,
-    (!location && !creating) || wants("repos")
-      ? { namespaces: listNamespaces }
-      : null,
+    (!location && !creating) || wants("repos") ? { namespaces } : null,
     generation,
     { getKey: (repo) => `${repo.namespace ?? ""}/${repo.name}` },
   );
@@ -1060,9 +1046,8 @@ export function ArtifactsProvider({
     namespaces,
     namespace: location ? repoNamespace || null : active,
     target: repoArgs,
-    listLocation,
     creating,
-    setCreating: (open) => navigate(open ? { view: "create" } : listLocation),
+    setCreating: (open) => navigate(open ? { view: "create" } : null),
     finderOpen: finderOpen && has.paths && location !== null,
     setFinderOpen,
     finderQuery,

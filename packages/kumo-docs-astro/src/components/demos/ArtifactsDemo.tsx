@@ -63,8 +63,8 @@ const MODES: Record<DemoMode, string> = {
 };
 
 /**
- * The whole block on made-up data, across two namespaces: switch them from
- * the crumbs. Make the API slow or failing to see the loading and error states.
+ * The whole block on made-up data, across two namespaces listed together.
+ * Make the API slow or failing to see the loading and error states.
  */
 export function ArtifactsHeroDemo() {
   const [mode, setMode] = useState<DemoMode>("normal");
@@ -451,8 +451,8 @@ const isDemoMode = (value: string | null): value is DemoMode =>
 
 /**
  * The whole block on its own page, for one iframe of the viewport review.
- * `?mode=` picks the demo API and `?ns=` one namespace (default: both, with
- * the switcher); the place lives in the URL fragment,
+ * `?mode=` picks the demo API and `?ns=` one namespace (default: both,
+ * listed together); the place lives in the URL fragment,
  * so each frame keeps its own and Back works inside it.
  */
 export function ArtifactsViewportFrame() {

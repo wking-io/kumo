@@ -188,7 +188,6 @@ export {
   formatLocation,
   httpsRemote,
   isCreateLocation,
-  isListLocation,
   parseLocation,
   resolveLocation,
   sameLocation,

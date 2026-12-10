@@ -1,19 +1,11 @@
-import {
-  useMemo,
-  useState,
-  type FormEvent,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import {
   BookBookmarkIcon,
   CaretRightIcon,
-  CaretUpDownIcon,
-  GitForkIcon,
   MagnifyingGlassIcon,
   PlusIcon,
 } from "@phosphor-icons/react";
-import { Badge, Banner, Button, LinkButton, DropdownMenu, Input, Select, LayerCard, Tabs, cn, type ButtonProps, type LinkButtonProps } from "@cloudflare/kumo";
+import { Badge, Banner, Button, LinkButton, Input, Select, LayerCard, Tabs, type ButtonProps, type LinkButtonProps } from "@cloudflare/kumo";
 import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
@@ -65,15 +57,18 @@ export interface ArtifactsRepoListProps extends PartProps<ArtifactsRepoListState
   title?: string;
 }
 
-/** The repositories, with a filter box, "New repository" and Load more. Reads `repos`. */
+/**
+ * The repositories, with a filter box, "New repository" and Load more. Reads
+ * `repos`. With several namespaces, rows show theirs and the filter matches it.
+ */
 export function ArtifactsRepoList({
   title,
   className,
   render,
 }: ArtifactsRepoListProps) {
-  const { props, labels, namespaces, namespace } = useArtifacts();
+  const { props, labels, namespaces } = useArtifacts();
   const { repos, onCreateRepo } = props;
-  const switching = namespaces.length > 1;
+  const several = namespaces.length > 1;
   const [filter, setFilter] = useState("");
   const [filtering, setFiltering] = useState(false);
   useNeed("repos");
@@ -89,9 +84,10 @@ export function ArtifactsRepoList({
     return items.filter(
       (repo) =>
         repo.name.toLowerCase().includes(query) ||
-        repo.description?.toLowerCase().includes(query),
+        repo.description?.toLowerCase().includes(query) ||
+        (several && repo.namespace?.toLowerCase().includes(query)),
     );
-  }, [items, query]);
+  }, [items, query, several]);
 
   const status = statusOf(repos, (data) => data.items.length === 0);
   const state = { status, filtered: query !== "" };
@@ -128,7 +124,7 @@ export function ArtifactsRepoList({
     <ul className={LIST_CLASSES} data-artifacts-rows="">
       {visible.map((repo) => (
         <li key={`${repo.namespace ?? ""}/${repo.name}`}>
-          <RepoRow repo={repo} />
+          <RepoRow repo={repo} showNamespace={several} />
         </li>
       ))}
     </ul>
@@ -147,29 +143,9 @@ export function ArtifactsRepoList({
         <>
           <div className={HEADER_CLASSES}>
             <h2 className={TITLE_CLASSES}>
-              {switching ? (
-                // With several namespaces the title says which, and switches.
-                <ArtifactsNamespaceSwitcher
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      // Pulled left so the text lines up with the rows.
-                      className="-ml-2 min-w-0 shrink text-base font-semibold"
-                      title={labels.switchNamespace}
-                    />
-                  }
-                >
-                  <span className="truncate">
-                    {namespace ?? labels.allNamespaces}
-                  </span>
-                  <CaretUpDownIcon className="size-3.5 shrink-0 text-kumo-subtle" />
-                </ArtifactsNamespaceSwitcher>
-              ) : (
-                <span className="truncate">
-                  {title ?? props.title ?? labels.repositories}
-                </span>
-              )}
+              <span className="truncate">
+                {title ?? props.title ?? labels.repositories}
+              </span>
               {total > 0 && <Badge variant="secondary">{total}</Badge>}
             </h2>
             <span className="flex-1" />
@@ -186,7 +162,9 @@ export function ArtifactsRepoList({
                 placeholder={
                   hasMore
                     ? labels.filterLoadedRepositories
-                    : labels.filterRepositories
+                    : several
+                      ? labels.filterByNameOrNamespace
+                      : labels.filterRepositories
                 }
                 cancelLabel={labels.cancelSearch}
               />
@@ -264,51 +242,28 @@ function RepoRowSkeleton(index: number) {
   );
 }
 
-/**
- * A menu of the root's namespaces and "All namespaces", opened by `render`.
- * Picking one opens its repository list.
- */
-export function ArtifactsNamespaceSwitcher({
-  render,
-  children,
-}: {
-  render: ReactElement;
-  children: ReactNode;
-}) {
-  const { namespaces, namespace, location, labels, navigate } = useArtifacts();
-  // In a repository, its namespace is picked; "All" is only on the list.
-  const all = !location && namespace === null;
+/** A repository's namespace as a grey Badge, after its name in a row or the repository title. */
+export function ArtifactsNamespaceBadge({ namespace }: { namespace: string }) {
+  const { labels } = useArtifacts();
   return (
-    <DropdownMenu>
-      <DropdownMenu.Trigger render={render}>{children}</DropdownMenu.Trigger>
-      <DropdownMenu.Content align="start">
-        <DropdownMenu.Item
-          selected={all}
-          onClick={() => {
-            if (!all) navigate(null);
-          }}
-        >
-          {labels.allNamespaces}
-        </DropdownMenu.Item>
-        <DropdownMenu.Separator />
-        {namespaces.map((name) => (
-          <DropdownMenu.Item
-            key={name}
-            selected={!all && name === namespace}
-            onClick={() => navigate({ view: "list", namespace: name })}
-          >
-            <span className="max-w-80 truncate">{name}</span>
-          </DropdownMenu.Item>
-        ))}
-      </DropdownMenu.Content>
-    </DropdownMenu>
+    <Badge
+      variant="secondary"
+      className={`${STATIC_BADGE_CLASSES} min-w-0 shrink-[0.2]`}
+    >
+      <span className="sr-only">{labels.namespace} </span>
+      <span className="min-w-0 truncate">{namespace}</span>
+    </Badge>
   );
 }
 
-function RepoRow({ repo }: { repo: ArtifactsRepo }) {
-  const { labels, namespaces, namespace } = useArtifacts();
-  // Across namespaces, each row says which one it is in.
-  const across = namespaces.length > 1 && namespace === null;
+function RepoRow({
+  repo,
+  showNamespace,
+}: {
+  repo: ArtifactsRepo;
+  showNamespace: boolean;
+}) {
+  const { labels } = useArtifacts();
   return (
     <ArtifactsLink
       to={{ namespace: repo.namespace, repo: repo.name }}
@@ -317,27 +272,12 @@ function RepoRow({ repo }: { repo: ArtifactsRepo }) {
       className={`${ROW_CLASSES} ${INTERACTIVE_ROW_CLASSES}`}
     >
       <span className="grid min-w-0 flex-1 gap-0.5">
-        {/* One line tall, so a row with badges is as tall as one without. */}
+        {/* One line tall, so a row with a badge is as tall as one without. */}
         <span className="flex h-lh min-w-0 items-center gap-2">
-          {/* The name wins the room; a long source badge truncates instead. */}
-          <span className="max-w-full shrink-0 truncate font-medium">
-            {across && repo.namespace && (
-              <span className="font-normal text-kumo-subtle">
-                {repo.namespace} /{" "}
-              </span>
-            )}
-            {repo.name}
-          </span>
-          {repo.source && (
-            <Badge
-              variant="outline"
-              className={cn(STATIC_BADGE_CLASSES, "min-w-0 shrink")}
-            >
-              <span title={labels.fromSource(repo.source)} className="truncate">
-                <GitForkIcon className="mr-1 inline size-3" />
-                {repo.source}
-              </span>
-            </Badge>
+          {/* Both truncate when crowded; the badge gives way five times slower. */}
+          <span className="min-w-0 truncate font-medium">{repo.name}</span>
+          {showNamespace && repo.namespace && (
+            <ArtifactsNamespaceBadge namespace={repo.namespace} />
           )}
         </span>
         {repo.description && (

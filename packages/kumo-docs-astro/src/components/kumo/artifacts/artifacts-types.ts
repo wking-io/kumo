@@ -193,23 +193,9 @@ export type ArtifactsTab = "files" | "commits" | "tokens";
 /**
  * A place in the block: a repository and where in it
  * (`ArtifactsRepoLocation`), the create form (`{ view: "create" }`), or
- * `null` for the repository list.
+ * `null` for the repository list, which shows every namespace.
  */
-export type ArtifactsLocation =
-  | ArtifactsRepoLocation
-  | ArtifactsCreateLocation
-  | ArtifactsListLocation;
-
-/**
- * With several namespaces: one namespace's repositories. `null` is the list
- * of every namespace (or, with one namespace, its list).
- */
-export interface ArtifactsListLocation {
-  view: "list";
-  namespace: string;
-  /** Always empty, so `location?.repo` reads without narrowing. */
-  repo?: undefined;
-}
+export type ArtifactsLocation = ArtifactsRepoLocation | ArtifactsCreateLocation;
 
 /** The create form, as a place you can link to. */
 export interface ArtifactsCreateLocation {

@@ -1,7 +1,6 @@
 import type {
   ArtifactsCloneCommands,
   ArtifactsCloneInput,
-  ArtifactsListLocation,
   ArtifactsLocation,
   ArtifactsRepoLocation,
   ArtifactsTab,
@@ -49,11 +48,6 @@ export const isCreateLocation = (
 ): location is Extract<ArtifactsLocation, { view: "create" }> =>
   location?.view === "create";
 
-/** True for one namespace's list, with several namespaces. */
-export const isListLocation = (
-  location: ArtifactsLocation | null | undefined,
-): location is ArtifactsListLocation => location?.view === "list";
-
 /**
  * A location as a query string, for a URL fragment or search params:
  * `repo=site&ref=main&file=src/index.ts`, `view=create` for the create
@@ -62,7 +56,6 @@ export const isListLocation = (
 export function formatLocation(location: ArtifactsLocation | null): string {
   if (!location) return "";
   const ns = location.namespace ? `ns=${encode(location.namespace)}&` : "";
-  if (isListLocation(location)) return ns.slice(0, -1);
   if (isCreateLocation(location)) {
     return location.mode === "import"
       ? `${ns}view=create&mode=import`
@@ -92,7 +85,7 @@ export function parseLocation(query: string): ArtifactsLocation | null {
       : { view: "create", ...scoped };
   }
   const repo = params.get("repo");
-  if (!repo) return namespace ? { view: "list", namespace } : null;
+  if (!repo) return null;
   const requested = params.get("tab");
   const tab: ArtifactsTab =
     requested === "commits" || requested === "tokens" ? requested : "files";

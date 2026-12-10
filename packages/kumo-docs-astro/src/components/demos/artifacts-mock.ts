@@ -262,21 +262,26 @@ interface DemoRepo {
 }
 
 const NOW = Date.now();
-const hoursAgo = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString();
+const hoursAgo = (hours: number) =>
+  new Date(NOW - hours * 3_600_000).toISOString();
 
 /** A stable 40-character hash from a seed. */
 function hashOf(seed: string) {
   let h = 2166136261;
   let out = "";
   for (let round = 0; out.length < 40; round++) {
-    for (const ch of `${seed}:${round}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    for (const ch of `${seed}:${round}`)
+      h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
     out += (h >>> 0).toString(16).padStart(8, "0");
   }
   return out.slice(0, 40);
 }
 
 const MESSAGES: [keyof typeof PEOPLE, string][] = [
-  ["agent", "Add Stripe webhook route\n\nThe run verified signatures against the test key and added a route\nfor checkout.session.completed."],
+  [
+    "agent",
+    "Add Stripe webhook route\n\nThe run verified signatures against the test key and added a route\nfor checkout.session.completed.",
+  ],
   ["ci", "Record test results for run 42"],
   ["maya", "Explain the payment flow in the architecture notes"],
   ["deps", "Bump hono from 4.5.11 to 4.6.0"],
@@ -297,7 +302,8 @@ function history(repo: string, count: number): ArtifactsCommit[] {
     const hash = hashOf(`${repo}/${i}`);
     commits.push({
       hash,
-      message: i < MESSAGES.length ? message : `${message.split("\n")[0]} (earlier)`,
+      message:
+        i < MESSAGES.length ? message : `${message.split("\n")[0]} (earlier)`,
       author: PEOPLE[who],
       committer: PEOPLE[who],
       parents: i === count - 1 ? [] : [hashOf(`${repo}/${i + 1}`)],
@@ -309,10 +315,34 @@ function history(repo: string, count: number): ArtifactsCommit[] {
 
 function tokens(repo: string): ArtifactsToken[] {
   return [
-    { id: `tok_${hashOf(`${repo}a`).slice(0, 12)}`, scope: "read", state: "active", created_at: hoursAgo(3), expires_at: hoursAgo(-0.9) },
-    { id: `tok_${hashOf(`${repo}b`).slice(0, 12)}`, scope: "write", state: "active", created_at: hoursAgo(20), expires_at: hoursAgo(-4) },
-    { id: `tok_${hashOf(`${repo}c`).slice(0, 12)}`, scope: "read", state: "expired", created_at: hoursAgo(80), expires_at: hoursAgo(79) },
-    { id: `tok_${hashOf(`${repo}d`).slice(0, 12)}`, scope: "write", state: "revoked", created_at: hoursAgo(200), expires_at: hoursAgo(190) },
+    {
+      id: `tok_${hashOf(`${repo}a`).slice(0, 12)}`,
+      scope: "read",
+      state: "active",
+      created_at: hoursAgo(3),
+      expires_at: hoursAgo(-0.9),
+    },
+    {
+      id: `tok_${hashOf(`${repo}b`).slice(0, 12)}`,
+      scope: "write",
+      state: "active",
+      created_at: hoursAgo(20),
+      expires_at: hoursAgo(-4),
+    },
+    {
+      id: `tok_${hashOf(`${repo}c`).slice(0, 12)}`,
+      scope: "read",
+      state: "expired",
+      created_at: hoursAgo(80),
+      expires_at: hoursAgo(79),
+    },
+    {
+      id: `tok_${hashOf(`${repo}d`).slice(0, 12)}`,
+      scope: "write",
+      state: "revoked",
+      created_at: hoursAgo(200),
+      expires_at: hoursAgo(190),
+    },
   ];
 }
 
@@ -364,7 +394,14 @@ const LONGEST_DESCRIPTION = pad(
 function seedRepos(): Record<string, Record<string, DemoRepo>> {
   const agents: Record<string, DemoRepo> = {
     "agent-checkout-app": {
-      ...simpleRepo("acme-agents", "agent-checkout-app", "Checkout flow for the storefront, built by an agent", CHECKOUT_MAIN, {}, 46),
+      ...simpleRepo(
+        "acme-agents",
+        "agent-checkout-app",
+        "Checkout flow for the storefront, built by an agent",
+        CHECKOUT_MAIN,
+        {},
+        46,
+      ),
       refs: {
         main: CHECKOUT_MAIN,
         "feature/stripe-webhooks": CHECKOUT_FEATURE,
@@ -379,44 +416,93 @@ function seedRepos(): Record<string, Record<string, DemoRepo>> {
       "docs-starter",
       "An imported starter for docs sites",
       {
-        "README.md": "# Docs starter\n\nImported from GitHub. Edit `content/` and push.\n",
+        "README.md":
+          "# Docs starter\n\nImported from GitHub. Edit `content/` and push.\n",
         "content/index.md": "# Welcome\n\nThis is the home page.\n",
         "content/guides/install.md": "# Install\n\nRun `npm install`.\n",
         "astro.config.mjs": "export default {};\n",
       },
       { source: "https://github.com/example/docs-starter" },
     ),
-    "agent-run-0193": simpleRepo("acme-agents", "agent-run-0193", "Scratch work from agent run 193", {
-      "notes.md": "# Run 193\n\nThe agent tried three fixes; the second one passed.\n",
-      "patch.diff": "--- a/src/lib/pricing.ts\n+++ b/src/lib/pricing.ts\n",
-    }),
+    "agent-run-0193": simpleRepo(
+      "acme-agents",
+      "agent-run-0193",
+      "Scratch work from agent run 193",
+      {
+        "notes.md":
+          "# Run 193\n\nThe agent tried three fixes; the second one passed.\n",
+        "patch.diff": "--- a/src/lib/pricing.ts\n+++ b/src/lib/pricing.ts\n",
+      },
+    ),
     "empty-repo": {
-      ...simpleRepo("acme-agents", "empty-repo", "Created, not pushed to yet", {}, {}, 0),
-      info: { name: "empty-repo", namespace: "acme-agents", description: "Created, not pushed to yet", default_branch: "main", last_push_at: null, remote: remote("acme-agents", "empty-repo") },
+      ...simpleRepo(
+        "acme-agents",
+        "empty-repo",
+        "Created, not pushed to yet",
+        {},
+        {},
+        0,
+      ),
+      info: {
+        name: "empty-repo",
+        namespace: "acme-agents",
+        description: "Created, not pushed to yet",
+        default_branch: "main",
+        last_push_at: null,
+        remote: remote("acme-agents", "empty-repo"),
+      },
     },
     // The API's limits (maxLength in POST /repos): a 256-character name and a
     // 1,024-character description, and the shortest name with no description.
-    [LONGEST_NAME]: simpleRepo("acme-agents", LONGEST_NAME, LONGEST_DESCRIPTION, {
-      "README.md": "# The longest name\n\n256 characters of name and 1,024 of description, the API's limits.\n",
+    [LONGEST_NAME]: simpleRepo(
+      "acme-agents",
+      LONGEST_NAME,
+      LONGEST_DESCRIPTION,
+      {
+        "README.md":
+          "# The longest name\n\n256 characters of name and 1,024 of description, the API's limits.\n",
+      },
+    ),
+    x: simpleRepo("acme-agents", "x", "", {
+      "README.md": "# x\n\nThe shortest name, and no description.\n",
     }),
-    x: simpleRepo("acme-agents", "x", "", { "README.md": "# x\n\nThe shortest name, and no description.\n" }),
     "locked-repo": {
-      ...simpleRepo("acme-agents", "locked-repo", "You can see it in the list, but not open it", { "README.md": "secret" }),
+      ...simpleRepo(
+        "acme-agents",
+        "locked-repo",
+        "You can see it in the list, but not open it",
+        { "README.md": "secret" },
+      ),
       fails: "403 Forbidden: your token can't read locked-repo.",
     },
   };
   const sites: Record<string, DemoRepo> = {
-    "marketing-site": simpleRepo("acme-sites", "marketing-site", "The public marketing site", {
-      "README.md": "# Marketing site\n\nPages live in `src/pages`.\n",
-      "src/pages/index.astro": "---\nconst title = 'Acme';\n---\n<h1>{title}</h1>\n",
-      "src/pages/pricing.astro": "<h1>Pricing</h1>\n",
-      "public/favicon.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>\n",
-    }, {}, 12),
-    blog: simpleRepo("acme-sites", "blog", "Posts, one Markdown file each", {
-      "README.md": "# Blog\n\nOne post per file in [posts](posts/).\n",
-      "posts/hello.md": "# Hello\n\nThe first post.\n",
-      "posts/launch.md": "# We launched\n\n**It went well.**\n",
-    }, {}, 5),
+    "marketing-site": simpleRepo(
+      "acme-sites",
+      "marketing-site",
+      "The public marketing site",
+      {
+        "README.md": "# Marketing site\n\nPages live in `src/pages`.\n",
+        "src/pages/index.astro":
+          "---\nconst title = 'Acme';\n---\n<h1>{title}</h1>\n",
+        "src/pages/pricing.astro": "<h1>Pricing</h1>\n",
+        "public/favicon.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>\n",
+      },
+      {},
+      12,
+    ),
+    blog: simpleRepo(
+      "acme-sites",
+      "blog",
+      "Posts, one Markdown file each",
+      {
+        "README.md": "# Blog\n\nOne post per file in [posts](posts/).\n",
+        "posts/hello.md": "# Hello\n\nThe first post.\n",
+        "posts/launch.md": "# We launched\n\n**It went well.**\n",
+      },
+      {},
+      5,
+    ),
   };
   return { "acme-agents": agents, "acme-sites": sites };
 }
@@ -448,11 +534,16 @@ function treeAt(files: FileMap, folder: string): ArtifactsTreeEntry[] {
   for (const path of Object.keys(files)) {
     if (!path.startsWith(prefix)) continue;
     const [name, ...rest] = path.slice(prefix.length).split("/");
-    if (!entries.has(name)) entries.set(name, { name, type: rest.length ? "tree" : "blob" });
+    if (!entries.has(name))
+      entries.set(name, { name, type: rest.length ? "tree" : "blob" });
   }
   // Folders first, then files, each by name, like most file browsers.
   return [...entries.values()].toSorted((a, b) =>
-    a.type === b.type ? a.name.localeCompare(b.name) : a.type === "tree" ? -1 : 1,
+    a.type === b.type
+      ? a.name.localeCompare(b.name)
+      : a.type === "tree"
+        ? -1
+        : 1,
   );
 }
 
@@ -470,11 +561,19 @@ function filesAt(repo: DemoRepo, ref: string) {
 function touched(repo: DemoRepo, index: number): ArtifactsChangedFile[] {
   const paths = Object.keys(repo.refs[Object.keys(repo.refs)[0]] ?? {});
   if (paths.length === 0) return [];
-  const statuses: ArtifactsChangedFile["status"][] = ["modified", "added", "modified", "deleted"];
+  const statuses: ArtifactsChangedFile["status"][] = [
+    "modified",
+    "added",
+    "modified",
+    "deleted",
+  ];
   const count = 1 + (index % 4);
   return Array.from({ length: Math.min(count, paths.length) }, (_, n) => ({
     path: paths[(index + n * 3) % paths.length],
-    status: index === repo.commits.length - 1 ? "added" : statuses[(index + n) % statuses.length],
+    status:
+      index === repo.commits.length - 1
+        ? "added"
+        : statuses[(index + n) % statuses.length],
   }));
 }
 
@@ -482,35 +581,72 @@ function touched(repo: DemoRepo, index: number): ArtifactsChangedFile[] {
  * Async loaders shaped for the Artifacts block's data props. Each reads the
  * namespace from its arguments; `namespace` is the one to use when they have none.
  */
-export function createDemoApi({ namespace: fallback, mode = "normal" }: DemoApiOptions) {
+export function createDemoApi({
+  namespace: fallback,
+  mode = "normal",
+}: DemoApiOptions) {
   const wait = (ms = 220) =>
-    new Promise<void>((resolve) => setTimeout(resolve, mode === "slow" ? 2500 : ms + Math.random() * 180));
+    new Promise<void>((resolve) =>
+      setTimeout(resolve, mode === "slow" ? 2500 : ms + Math.random() * 180),
+    );
   const outage = () => {
-    if (mode === "fails") throw new Error("503 Service Unavailable: the demo API is switched off.");
+    if (mode === "fails")
+      throw new Error("503 Service Unavailable: the demo API is switched off.");
   };
   const ns = (namespace?: string) => store[namespace || fallback] ?? {};
   const repoNamed = (name: string, namespace?: string) => {
     const repo = ns(namespace)[name];
-    if (!repo) throw new Error(`404 Not Found: there is no repository named ${name}.`);
+    if (!repo)
+      throw new Error(`404 Not Found: there is no repository named ${name}.`);
     if (repo.fails) throw new Error(repo.fails);
     return repo;
   };
   return {
-    repos: async ({ namespaces, offset }: { namespaces: string[]; offset: number }): Promise<ArtifactsPage<ArtifactsRepo>> => {
+    repos: async ({
+      namespaces,
+      offset,
+    }: {
+      namespaces: string[];
+      offset: number;
+    }): Promise<ArtifactsPage<ArtifactsRepo>> => {
       await wait();
       outage();
-      const all = (namespaces.length ? namespaces : [fallback]).flatMap((name) =>
-        Object.values(ns(name)).map((r) => r.info),
+      const all = (namespaces.length ? namespaces : [fallback]).flatMap(
+        (name) => Object.values(ns(name)).map((r) => r.info),
       );
+      // Across namespaces, newest push first, as a merged list would come back.
+      if (namespaces.length > 1) {
+        all.sort((a, b) =>
+          String(b.last_push_at ?? "").localeCompare(
+            String(a.last_push_at ?? ""),
+          ),
+        );
+      }
       const page = all.slice(offset, offset + 4);
-      return { items: page, hasMore: offset + 4 < all.length, totalCount: all.length };
+      return {
+        items: page,
+        hasMore: offset + 4 < all.length,
+        totalCount: all.length,
+      };
     },
-    repo: async ({ namespace, repo }: { namespace: string; repo: string }): Promise<ArtifactsRepo> => {
+    repo: async ({
+      namespace,
+      repo,
+    }: {
+      namespace: string;
+      repo: string;
+    }): Promise<ArtifactsRepo> => {
       await wait(120);
       outage();
       return repoNamed(repo, namespace).info;
     },
-    refs: async ({ namespace, repo }: { namespace: string; repo: string }): Promise<ArtifactsRefs> => {
+    refs: async ({
+      namespace,
+      repo,
+    }: {
+      namespace: string;
+      repo: string;
+    }): Promise<ArtifactsRefs> => {
       await wait(120);
       outage();
       const found = repoNamed(repo, namespace);
@@ -519,49 +655,114 @@ export function createDemoApi({ namespace: fallback, mode = "normal" }: DemoApiO
       const hashFor = (name: string) => hashOf(`${repo}@${name}`);
       return {
         defaultBranch: found.commits.length ? names[0] : null,
-        branches: names.filter((n) => !tags.includes(n)).map((name) => ({ name, hash: hashFor(name) })),
+        branches: names
+          .filter((n) => !tags.includes(n))
+          .map((name) => ({ name, hash: hashFor(name) })),
         tags: tags.map((name) => ({ name, hash: hashFor(name) })),
       };
     },
-    tree: async ({ namespace, repo, ref, path }: { namespace: string; repo: string; ref: string; path: string }) => {
+    tree: async ({
+      namespace,
+      repo,
+      ref,
+      path,
+    }: {
+      namespace: string;
+      repo: string;
+      ref: string;
+      path: string;
+    }) => {
       await wait();
       outage();
       const files = filesAt(repoNamed(repo, namespace), ref);
       const entries = treeAt(files, path);
-      if (path && entries.length === 0) throw new Error(`404 Not Found: there is no folder ${path}.`);
+      if (path && entries.length === 0)
+        throw new Error(`404 Not Found: there is no folder ${path}.`);
       return entries;
     },
-    file: async ({ namespace, repo, ref, path }: { namespace: string; repo: string; ref: string; path: string }): Promise<ArtifactsFile> => {
+    file: async ({
+      namespace,
+      repo,
+      ref,
+      path,
+    }: {
+      namespace: string;
+      repo: string;
+      ref: string;
+      path: string;
+    }): Promise<ArtifactsFile> => {
       await wait();
       outage();
       const value = filesAt(repoNamed(repo, namespace), ref)[path];
-      if (value === undefined) throw new Error(`404 Not Found: there is no file ${path}.`);
-      if (typeof value !== "string") return { path, file: { contents: "" }, isBinary: true, size: value.binary };
+      if (value === undefined)
+        throw new Error(`404 Not Found: there is no file ${path}.`);
+      if (typeof value !== "string")
+        return {
+          path,
+          file: { contents: "" },
+          isBinary: true,
+          size: value.binary,
+        };
       return { path, file: { contents: value }, size: new Blob([value]).size };
     },
-    paths: async ({ namespace, repo, ref }: { namespace: string; repo: string; ref: string }) => {
+    paths: async ({
+      namespace,
+      repo,
+      ref,
+    }: {
+      namespace: string;
+      repo: string;
+      ref: string;
+    }) => {
       await wait(400);
       outage();
       return Object.keys(filesAt(repoNamed(repo, namespace), ref)).toSorted();
     },
-    commits: async ({ namespace, repo, offset }: { namespace: string; repo: string; ref: string; offset: number }) => {
+    commits: async ({
+      namespace,
+      repo,
+      offset,
+    }: {
+      namespace: string;
+      repo: string;
+      ref: string;
+      offset: number;
+    }) => {
       await wait();
       outage();
       if (mode === "older-fail" && offset > 0) {
         throw new Error("504 Gateway Timeout: older commits took too long.");
       }
       const log = repoNamed(repo, namespace).commits;
-      return { items: log.slice(offset, offset + 10), hasMore: offset + 10 < log.length };
+      return {
+        items: log.slice(offset, offset + 10),
+        hasMore: offset + 10 < log.length,
+      };
     },
-    commit: async ({ namespace, repo, hash }: { namespace: string; repo: string; hash: string }): Promise<ArtifactsCommitDetail> => {
+    commit: async ({
+      namespace,
+      repo,
+      hash,
+    }: {
+      namespace: string;
+      repo: string;
+      hash: string;
+    }): Promise<ArtifactsCommitDetail> => {
       await wait();
       outage();
       const found = repoNamed(repo, namespace);
       const index = found.commits.findIndex((c) => c.hash === hash);
-      if (index < 0) throw new Error(`404 Not Found: no commit ${hash.slice(0, 7)}.`);
+      if (index < 0)
+        throw new Error(`404 Not Found: no commit ${hash.slice(0, 7)}.`);
       return { commit: found.commits[index], files: touched(found, index) };
     },
-    tokens: async ({ namespace, repo }: { namespace: string; repo: string }) => {
+    tokens: async ({
+      namespace,
+      repo,
+    }: {
+      namespace: string;
+      repo: string;
+    }) => {
       await wait();
       outage();
       return repoNamed(repo, namespace).tokens;
@@ -571,24 +772,43 @@ export function createDemoApi({ namespace: fallback, mode = "normal" }: DemoApiO
     createRepo: async (input: ArtifactsCreateRepoInput) => {
       await wait(600);
       const namespace = input.namespace || fallback;
-      if (ns(namespace)[input.name]) throw new Error(`409 Conflict: ${input.name} already exists.`);
+      if (ns(namespace)[input.name])
+        throw new Error(`409 Conflict: ${input.name} already exists.`);
       const files: FileMap =
         input.mode === "import"
           ? { "README.md": `# ${input.name}\n\nImported from ${input.url}.\n` }
           : {};
       ns(namespace)[input.name] = {
-        ...simpleRepo(namespace, input.name, input.description ?? "", files, {
-          source: input.url ?? null,
-        }, input.mode === "import" ? 1 : 0),
+        ...simpleRepo(
+          namespace,
+          input.name,
+          input.description ?? "",
+          files,
+          {
+            source: input.url ?? null,
+          },
+          input.mode === "import" ? 1 : 0,
+        ),
       };
-      if (input.mode !== "import") ns(namespace)[input.name].info.last_push_at = null;
+      if (input.mode !== "import")
+        ns(namespace)[input.name].info.last_push_at = null;
       return { name: input.name };
     },
     forkRepo: async (source: string, name: string, namespace = fallback) => {
       await wait(600);
-      if (ns(namespace)[name]) throw new Error(`409 Conflict: ${name} already exists.`);
+      if (ns(namespace)[name])
+        throw new Error(`409 Conflict: ${name} already exists.`);
       const from = repoNamed(source, namespace);
-      ns(namespace)[name] = { ...from, info: { ...from.info, name, source: `${namespace}/${source}`, remote: remote(namespace, name) }, tokens: [] };
+      ns(namespace)[name] = {
+        ...from,
+        info: {
+          ...from.info,
+          name,
+          source: `${namespace}/${source}`,
+          remote: remote(namespace, name),
+        },
+        tokens: [],
+      };
       return { name };
     },
     deleteRepo: async (name: string, namespace = fallback) => {
@@ -596,7 +816,11 @@ export function createDemoApi({ namespace: fallback, mode = "normal" }: DemoApiO
       delete ns(namespace)[name];
     },
     /** Demo only: a fake token, never a real one. */
-    createToken: async (repo: string, scope: "read" | "write", namespace = fallback): Promise<ArtifactsNewToken> => {
+    createToken: async (
+      repo: string,
+      scope: "read" | "write",
+      namespace = fallback,
+    ): Promise<ArtifactsNewToken> => {
       await wait(400);
       const token: ArtifactsNewToken = {
         plaintext: `art_v2_demo_${hashOf(`${repo}${Date.now()}`).slice(0, 24)}`,

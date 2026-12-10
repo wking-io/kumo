@@ -59,7 +59,7 @@ import {
   ArtifactsHeadCommit,
 } from "./artifacts-files";
 import {
-  ArtifactsNamespaceSwitcher,
+  ArtifactsNamespaceBadge,
   NAME_MAX_LENGTH,
   NAME_PATTERN,
   TITLE_CLASSES,
@@ -170,7 +170,7 @@ export function ArtifactsRepoBrowser({
   className,
   render,
 }: ArtifactsRepoBrowserProps) {
-  const { location, props, labels, listLocation } = useArtifacts();
+  const { location, props, labels } = useArtifacts();
   if (!location) return null;
   const { repo } = props;
 
@@ -192,7 +192,7 @@ export function ArtifactsRepoBrowser({
             actions={
               back ? (
                 <ArtifactsLink
-                  to={listLocation}
+                  to={null}
                   className={buttonVariants({ size: "sm", variant: "ghost" })}
                 >
                   {labels.backToRepositories}
@@ -218,7 +218,8 @@ const SWITCHER_LIMIT = 50;
 
 /**
  * The repository name as a ghost menu button listing the loaded
- * repositories, like the explorer's switcher. Without `repos` it is text.
+ * repositories of every namespace, like the explorer's switcher. Without
+ * `repos` it is text.
  */
 function RepoSwitcher() {
   const { location, props, labels } = useArtifacts();
@@ -255,7 +256,7 @@ function RepoSwitcher() {
 
 /** Mounted only while the menu is open, so the list loads on first open. */
 function RepoSwitcherItems({ current }: { current: string }) {
-  const { props, labels, navigate, listLocation } = useArtifacts();
+  const { props, labels, navigate, namespace, namespaces } = useArtifacts();
   useNeed("repos");
   const repos = props.repos;
   const items = repos?.data?.items;
@@ -267,23 +268,38 @@ function RepoSwitcherItems({ current }: { current: string }) {
     );
   }
   const shown = items.slice(0, SWITCHER_LIMIT);
+  const several = namespaces.length > 1;
   return (
     <>
-      {shown.map((repo) => (
-        <DropdownMenu.Item
-          key={repo.name}
-          selected={repo.name === current}
-          onClick={() => {
-            if (repo.name !== current) navigate({ repo: repo.name });
-          }}
-        >
-          <span className="max-w-80 truncate">{repo.name}</span>
-        </DropdownMenu.Item>
-      ))}
+      {shown.map((repo) => {
+        const selected =
+          repo.name === current && (!several || repo.namespace === namespace);
+        return (
+          <DropdownMenu.Item
+            key={`${repo.namespace ?? ""}/${repo.name}`}
+            selected={selected}
+            onClick={() => {
+              if (!selected) {
+                navigate({ namespace: repo.namespace, repo: repo.name });
+              }
+            }}
+          >
+            <span className="flex max-w-80 min-w-0 items-baseline gap-2">
+              <span className="min-w-0 truncate">{repo.name}</span>
+              {several && repo.namespace && (
+                // Gives way slower than the name, as the row badge does.
+                <span className="min-w-0 shrink-[0.2] truncate text-kumo-subtle">
+                  {repo.namespace}
+                </span>
+              )}
+            </span>
+          </DropdownMenu.Item>
+        );
+      })}
       {(items.length > shown.length || repos?.data?.hasMore) && (
         <>
           <DropdownMenu.Separator />
-          <DropdownMenu.Item onClick={() => navigate(listLocation)}>
+          <DropdownMenu.Item onClick={() => navigate(null)}>
             {labels.allRepositories}
           </DropdownMenu.Item>
         </>
@@ -303,7 +319,7 @@ export interface ArtifactsRepoHeaderState {
 
 export interface ArtifactsRepoHeaderProps extends PartProps<ArtifactsRepoHeaderState> {
   /**
-   * Show the `namespace / repo` crumbs: the namespace goes back to the list,
+   * Show the `Repositories / repo` crumbs: the first goes back to the list,
    * the name switches repository (with `repos`). Default `true`.
    */
   back?: boolean;
@@ -314,15 +330,17 @@ export interface ArtifactsRepoHeaderProps extends PartProps<ArtifactsRepoHeaderS
   actions?: ReactNode;
 }
 
-/** `namespace / repo` crumbs with the ⋮ menu and Clone on their row, then the name and description. */
+/**
+ * `Repositories / repo` crumbs with the ⋮ menu and Clone on their row, then
+ * the name (with its namespace badge, with several) and description.
+ */
 export function ArtifactsRepoHeader({
   back = true,
   actions,
   className,
   render,
 }: ArtifactsRepoHeaderProps) {
-  const { location, props, labels, namespace, namespaces, listLocation } =
-    useArtifacts();
+  const { location, props, labels, namespace, namespaces } = useArtifacts();
   if (!location) return null;
   const info = props.repo?.data;
   const name = location.repo;
@@ -351,44 +369,26 @@ export function ArtifactsRepoHeader({
             // The actions share the crumbs' row, so the title below gets the
             // full width; the crumbs truncate before the actions shrink.
             <div className="flex min-w-0 items-center gap-3">
-              {/* `namespace / repo`, after the explorer: the namespace leads back
-                to the list, the name switches repository. */}
+              {/* `Repositories / repo`: the first leads back to the list, the
+                name switches repository across namespaces. */}
               <nav
                 aria-label={labels.repositoryCrumbs}
                 // Pulled left so the ghost text lines up with the title below.
                 className="-ml-2 flex min-w-0 flex-1 items-center gap-0.5"
               >
                 {/* The repository name gives way first. */}
-                <span className="flex max-w-[40%] min-w-0 shrink-0 items-center">
-                  <ArtifactsLink
-                    to={listLocation}
-                    title={labels.backToRepositories}
-                    className={cn(
-                      buttonVariants({ variant: "ghost", size: "sm" }),
-                      "min-w-0",
-                    )}
-                  >
-                    <span className="truncate">
-                      {namespace ?? labels.repositories}
-                    </span>
-                  </ArtifactsLink>
-                  {namespaces.length > 1 && (
-                    // Split, as in Vercel's crumbs: the name goes back, the caret switches.
-                    <ArtifactsNamespaceSwitcher
-                      render={
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          shape="square"
-                          aria-label={labels.switchNamespace}
-                          className="-ml-1 w-5 shrink-0"
-                        />
-                      }
-                    >
-                      <CaretUpDownIcon className="size-3.5 text-kumo-subtle" />
-                    </ArtifactsNamespaceSwitcher>
+                <ArtifactsLink
+                  to={null}
+                  title={labels.backToRepositories}
+                  className={cn(
+                    buttonVariants({ variant: "ghost", size: "sm" }),
+                    "max-w-[40%] min-w-0 shrink-0",
                   )}
-                </span>
+                >
+                  <span className="truncate">
+                    {props.title ?? labels.repositories}
+                  </span>
+                </ArtifactsLink>
                 <span aria-hidden className="text-kumo-subtle select-none">
                   /
                 </span>
@@ -401,6 +401,9 @@ export function ArtifactsRepoHeader({
             <div className="grid min-w-0 flex-1 gap-0.5">
               <h2 className={TITLE_CLASSES}>
                 <span className="truncate">{name}</span>
+                {namespaces.length > 1 && namespace && (
+                  <ArtifactsNamespaceBadge namespace={namespace} />
+                )}
               </h2>
               {!info && !props.repo?.error && props.has.repo && (
                 <ArtifactsSkeletonText
@@ -409,15 +412,13 @@ export function ArtifactsRepoHeader({
                   className="w-72 max-w-full"
                 />
               )}
-              {info && (info.description || info.source) && (
+              {info?.description && (
                 // Two lines at most, so a long description can't push the tabs down.
                 <p
                   className="m-0 line-clamp-2 text-sm text-kumo-subtle"
-                  title={info.description ?? undefined}
+                  title={info.description}
                 >
                   {info.description}
-                  {info.description && info.source && " · "}
-                  {info.source && labels.fromSource(info.source)}
                 </p>
               )}
             </div>
@@ -687,8 +688,7 @@ function ForkForm({
 
 /** Asks to confirm, as Kumo's alert dialog: an outside click does not close it. */
 function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
-  const { location, props, labels, navigate, target, listLocation } =
-    useArtifacts();
+  const { location, props, labels, navigate, target } = useArtifacts();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const name = location?.repo ?? "";
@@ -702,7 +702,7 @@ function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
       setPending(false);
       onOpenChange(false);
       props.repos?.refetch?.();
-      navigate(listLocation);
+      navigate(null);
     } catch (cause) {
       setError(errorText(cause, labels.somethingWentWrong));
       setPending(false);

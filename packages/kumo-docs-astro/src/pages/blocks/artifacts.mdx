@@ -362,7 +362,7 @@ export function useArtifactsBlockProps(namespace: string | string[]): Partial<Ar
 
     return {
       namespace,
-      // One namespace, or "All namespaces" with several: its rows carry `namespace`.
+      // Every namespace on the root; with several, rows carry `namespace`.
       repos: ({ namespaces, cursor }, { signal }) =>
         namespaces.length === 1
           ? client.listRepos(namespaces[0], { cursor, limit: 50 }, { signal })
@@ -421,7 +421,7 @@ function Browser({ namespaces }: { namespaces: string[] }) {
   return <Artifacts {...data} location={location} onLocationChange={setLocation} />;
 }
 
-// One namespace, no switcher. Several: a switcher with "All namespaces".
+// One namespace: plain rows. Several: one list, each row badged with its namespace.
 <ArtifactsProvider config={{ baseUrl: "/api/artifacts" }}>
   <Browser namespaces={["acme-agents", "acme-sites"]} />
 </ArtifactsProvider>
@@ -477,15 +477,17 @@ function Browser({ namespaces }: { namespaces: string[] }) {
 ### Several namespaces
 
   <p>
-    Pass <code>namespace</code> a list to let people switch. One name shows
-    that namespace and no switcher. Several add a switcher to the list's
-    title and the header's crumbs, with <strong>All namespaces</strong>
-    first: the list merges them, and each row shows its namespace.
+    Pass <code>namespace</code> a list to show several in one list. One name
+    shows that namespace's repositories as they are. With several, each row
+    and the repository title show the namespace as a grey badge, the filter
+    matches namespaces as well as names, and the repository switcher lists
+    every namespace's repositories. The crumbs stay{" "}
+    <code>Repositories / repo</code>: there is no page per namespace.
   </p>
   <ul>
     <li>
-      <code>repos</code> gets <code>{"{ namespaces }"}</code>: one name, or
-      all of them for All namespaces. Rows should carry <code>namespace</code>
+      <code>repos</code> gets <code>{"{ namespaces }"}</code>: all of
+      them. Rows should carry <code>namespace</code>
       (SDK <code>listReposAcross</code> rows do), so they open in the right
       one.
     </li>
@@ -498,9 +500,7 @@ function Browser({ namespaces }: { namespaces: string[] }) {
       <code> onCreateToken</code> and <code>onRevokeToken</code>.
     </li>
     <li>
-      Locations carry <code>namespace</code>, and{" "}
-      <code>{"{ view: \"list\", namespace }"}</code> is one namespace's list
-      (<code>null</code> stays All namespaces). In a URL it is{" "}
+      Repository locations carry <code>namespace</code>. In a URL it is{" "}
       <code>ns=</code>: <code>ns=acme-sites&amp;repo=blog</code>.
     </li>
   </ul>
@@ -601,7 +601,7 @@ const [location, setLocation] = useState<ArtifactsLocation | null>({ repo: "docs
 | Part | What it shows | State (`className` fn, `data-*`) |
 | --- | --- | --- |
 | `Artifacts` / `Artifacts.Root` | Context, and the default layout when it has no children | `view`, `tab` |
-| `RepoList` | Repositories, filter, New repository, Load more. With several namespaces the title switches namespace, and "All namespaces" rows show theirs | `status`, `filtered` |
+| `RepoList` | Repositories, filter, New repository, Load more. With several namespaces each row shows its namespace, and the filter matches it | `status`, `filtered` |
 | `CreateRepo` | Empty or import form; with several namespaces, a Namespace field | `mode`, `pending` |
 | `RepoBrowser` | Header (`back={false}` hides the crumbs), tabs, path bar, then `RepoContent` | `repo`, `tab` |
 | `RepoContent` | The current view: files, a file, Find a file, history, a commit, tokens. With `paths`, a folder opens beside the tree: its README as the open file under the latest commit, or its entries when it has none | |

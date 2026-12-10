@@ -339,7 +339,7 @@ describe("Artifacts", () => {
     });
   });
 
-  it("switches between several namespaces, and lists them all together", async () => {
+  it("lists several namespaces together, filters by namespace, and switches repo across them", async () => {
     const loadRepos = vi.fn(
       async ({ namespaces }: { namespaces: string[] }) => ({
         items: namespaces.map((namespace) => ({
@@ -362,36 +362,41 @@ describe("Artifacts", () => {
       { namespaces: ["acme", "beta"], offset: 0 },
       expect.anything(),
     );
-    // Across namespaces, each row says which one it is in.
+    // Each row names its namespace after the repo name.
     expect(
       (await screen.findByText("acme-site")).closest("[data-artifacts-row]")
         ?.textContent,
-    ).toMatch(/^acme \/ acme-site/);
+    ).toMatch(/^acme-siteNamespace acme/);
 
-    fireEvent.click(screen.getByRole("button", { name: /All namespaces/ }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "beta" }));
-    expect(onLocationChange).toHaveBeenLastCalledWith(
-      { view: "list", namespace: "beta" },
-      { replace: false },
+    // The filter matches namespaces as well as names.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filter repositories" }),
     );
-    fireEvent.click(await screen.findByText("beta-site"));
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Filter repositories" }),
+      { target: { value: "bet" } },
+    );
+    expect(screen.queryByText("acme-site")).toBeNull();
+
+    fireEvent.click(screen.getByText("beta-site"));
     expect(onLocationChange).toHaveBeenLastCalledWith(
       { namespace: "beta", repo: "beta-site" },
       { replace: false },
     );
-    // The crumb goes back to beta's list.
-    fireEvent.click(screen.getByTitle("Back to repositories"));
+    // The switcher lists every namespace's repos and opens one in another.
+    fireEvent.click(screen.getByRole("button", { name: "beta-site" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /acme-site/ }));
     expect(onLocationChange).toHaveBeenLastCalledWith(
-      { view: "list", namespace: "beta" },
+      { namespace: "acme", repo: "acme-site" },
       { replace: false },
     );
+    // The crumb goes back to the one list.
+    fireEvent.click(screen.getByTitle("Back to repositories"));
+    expect(onLocationChange).toHaveBeenLastCalledWith(null, { replace: false });
     expect(formatLocation({ namespace: "beta", repo: "site" })).toBe(
       "ns=beta&repo=site",
     );
-    expect(parseLocation("#ns=beta")).toEqual({
-      view: "list",
-      namespace: "beta",
-    });
+    expect(parseLocation("#ns=beta")).toBeNull();
   });
 
   it("opens a folder beside the tree, its README as the open file under the latest commit", () => {
