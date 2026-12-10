@@ -253,8 +253,8 @@ function RepoRowSkeleton(index: number) {
   );
 }
 
-/** A repository's namespace as a grey Badge, after its name in a row or the repository title. */
-export function ArtifactsNamespaceBadge({ namespace }: { namespace: string }) {
+/** A repository's namespace as a grey Badge, after its name in a row. */
+function ArtifactsNamespaceBadge({ namespace }: { namespace: string }) {
   const { labels } = useArtifacts();
   return (
     <Badge

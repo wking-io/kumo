@@ -21,24 +21,7 @@ import {
   TerminalIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
-import {
-  Banner,
-  Breadcrumbs,
-  Button,
-  buttonVariants,
-  ClipboardText,
-  Dialog,
-  DropdownMenu,
-  Input,
-  LayerCard,
-  Loader,
-  Popover,
-  Combobox,
-  Tabs,
-  cn,
-  useLinkComponent,
-  type ButtonProps,
-} from "@cloudflare/kumo";
+import { Banner, Breadcrumbs, Button, buttonVariants, ClipboardText, Dialog, DropdownMenu, Input, LayerCard, Loader, Popover, Combobox, Tabs, cn, useLinkComponent, type ButtonProps } from "@cloudflare/kumo";
 import {
   ArtifactsErrorBanner,
   ArtifactsLink,
@@ -59,7 +42,6 @@ import {
   ArtifactsHeadCommit,
 } from "./artifacts-files";
 import {
-  ArtifactsNamespaceBadge,
   NAME_MAX_LENGTH,
   NAME_PATTERN,
   TITLE_CLASSES,
@@ -332,7 +314,7 @@ export interface ArtifactsRepoHeaderProps extends PartProps<ArtifactsRepoHeaderS
 
 /**
  * `Repositories / repo` crumbs with the ⋮ menu and Clone on their row, then
- * the name (with its namespace badge, with several) and description.
+ * the namespace (with several), the name and the description.
  */
 export function ArtifactsRepoHeader({
   back = true,
@@ -402,11 +384,16 @@ export function ArtifactsRepoHeader({
             {/* A readable measure: the title truncates and the description
               wraps in full at this width. */}
             <div className="grid max-w-xl min-w-0 flex-1 gap-0.5">
-              <h2 className={TITLE_CLASSES}>
+              {namespaces.length > 1 && namespace && (
+                // The namespace as an eyebrow over the name, as plain text.
+                <p className="m-0 truncate text-xs text-kumo-subtle">
+                  <span className="sr-only">{labels.namespace} </span>
+                  {namespace}
+                </p>
+              )}
+              {/* One line; the full name on hover, as GitHub's repo title does. */}
+              <h2 className={TITLE_CLASSES} title={name}>
                 <span className="truncate">{name}</span>
-                {namespaces.length > 1 && namespace && (
-                  <ArtifactsNamespaceBadge namespace={namespace} />
-                )}
               </h2>
               {!info && !props.repo?.error && props.has.repo && (
                 <ArtifactsSkeletonText
