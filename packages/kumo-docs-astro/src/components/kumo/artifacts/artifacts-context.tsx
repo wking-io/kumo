@@ -771,7 +771,7 @@ export interface ArtifactsContextValue {
   need: (name: ArtifactsDataName) => () => void;
   /** @internal Set by `navigate`; the next view to show takes focus. */
   arrival: { current: boolean };
-  /** @internal Files opened in this repository, newest first, for the phone file sheet. */
+  /** @internal Files opened in this repository, newest first, for Find a file and the phone file sheet. */
   recentFiles: string[];
 }
 
@@ -1529,6 +1529,14 @@ export const INTERACTIVE_ROW_CLASSES =
  */
 export const SHEET_ROW_CLASSES =
   "-mx-4 flex min-h-12 w-[calc(100%+2rem)] min-w-0 cursor-pointer items-center gap-3 px-4 py-1.5 text-left text-base text-kumo-default no-underline hover:bg-kumo-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-brand data-current:bg-kumo-tint data-current:font-medium data-shown:bg-kumo-tint data-shown:font-medium";
+
+/**
+ * Around a phone sheet's search and list: the sheet opens at its full
+ * height, so it doesn't jump as results change or a folder opens.
+ * LayerDialog caps a sheet at 85dvh; 8.5rem is its handle, title and
+ * description.
+ */
+export const SHEET_BODY_CLASSES = "min-h-[calc(85dvh-8.5rem)]";
 
 /** A titled group of rows in a phone sheet; renders nothing when empty. */
 export function ArtifactsSheetGroup({

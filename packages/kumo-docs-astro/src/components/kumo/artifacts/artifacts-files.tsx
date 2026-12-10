@@ -760,8 +760,9 @@ export type ArtifactsFinderProps = PartProps<{
 
 /**
  * Find a file by name: a search box over every path at the current ref.
- * Enter opens the best match, Arrow Down moves into the results, Escape
- * closes. Reads `paths`.
+ * Before anything is typed it lists the files opened lately. Enter opens
+ * the best match, Arrow Down moves into the results, Escape closes. Reads
+ * `paths`.
  */
 export function ArtifactsFinder({ className, render }: ArtifactsFinderProps) {
   const {
@@ -770,6 +771,7 @@ export function ArtifactsFinder({ className, render }: ArtifactsFinderProps) {
     labels,
     setFinderOpen,
     finderQuery: query,
+    recentFiles,
   } = useArtifacts();
   const list = useRef<HTMLUListElement>(null);
   useNeed("paths");
@@ -781,6 +783,29 @@ export function ArtifactsFinder({ className, render }: ArtifactsFinderProps) {
   if (!location) return null;
   const status = statusOf(paths, (all) => all.length === 0);
   const count = paths?.data?.length ?? 0;
+  const known = new Set(paths?.data);
+  const recent = recentFiles
+    .filter((path) => path !== location.file && known.has(path))
+    .slice(0, 5);
+  const row = (path: string) => {
+    const folder = parentPath(path);
+    return (
+      <li key={path}>
+        <ArtifactsLink
+          to={{ repo: location.repo, ref: location.ref, file: path }}
+          data-artifacts-row=""
+          onKeyDown={onRowKeyDown}
+          className={cn(ROW_CLASSES, INTERACTIVE_ROW_CLASSES)}
+        >
+          <FileIcon className="size-4 shrink-0 text-kumo-subtle" />
+          <span className="truncate">
+            {folder && <span className="text-kumo-subtle">{folder}/</span>}
+            {baseName(path)}
+          </span>
+        </ArtifactsLink>
+      </li>
+    );
+  };
 
   const body =
     resourceState(paths, {
@@ -793,9 +818,22 @@ export function ArtifactsFinder({ className, render }: ArtifactsFinderProps) {
       ),
     }) ??
     (query.trim() === "" ? (
-      <p className="m-0 px-4 py-6 text-center text-sm text-kumo-subtle">
-        {labels.fileCount(count)}
-      </p>
+      <>
+        {/* Before anything is typed: the files opened lately, then the count. */}
+        {recent.length > 0 && (
+          <>
+            <p className="m-0 px-4 pt-3 pb-1 text-xs font-medium text-kumo-subtle">
+              {labels.recentFiles}
+            </p>
+            <ul ref={list} className={LIST_CLASSES} data-artifacts-rows="">
+              {recent.map(row)}
+            </ul>
+          </>
+        )}
+        <p className="m-0 px-4 py-6 text-center text-sm text-kumo-subtle">
+          {labels.fileCount(count)}
+        </p>
+      </>
     ) : matches.length === 0 ? (
       <ArtifactsEmpty
         icon={<MagnifyingGlassIcon size={32} />}
@@ -803,27 +841,7 @@ export function ArtifactsFinder({ className, render }: ArtifactsFinderProps) {
       />
     ) : (
       <ul ref={list} className={LIST_CLASSES} data-artifacts-rows="">
-        {matches.map((path) => {
-          const folder = parentPath(path);
-          return (
-            <li key={path}>
-              <ArtifactsLink
-                to={{ repo: location.repo, ref: location.ref, file: path }}
-                data-artifacts-row=""
-                onKeyDown={onRowKeyDown}
-                className={cn(ROW_CLASSES, INTERACTIVE_ROW_CLASSES)}
-              >
-                <FileIcon className="size-4 shrink-0 text-kumo-subtle" />
-                <span className="truncate">
-                  {folder && (
-                    <span className="text-kumo-subtle">{folder}/</span>
-                  )}
-                  {baseName(path)}
-                </span>
-              </ArtifactsLink>
-            </li>
-          );
-        })}
+        {matches.map(row)}
       </ul>
     ));
 

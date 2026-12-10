@@ -612,12 +612,12 @@ const [location, setLocation] = useState<ArtifactsLocation | null>({ repo: "docs
 | `CloneButton` | Clone popover (a bottom sheet below `sm`): Git, CLI, Set up with agent; takes `variant`, `size`, `className`, `label` | |
 | `RepoTabs` | Files, Commits (with `commits`), Tokens (with `tokens`) | `tab` |
 | `PathBar` | `RefPicker`, `Breadcrumbs` below the root, and Find a file (with `paths`): a ghost button that grows into the search field. Below `sm`: `BranchSheet` and `FileSheet` | `tab` |
-| `RefPicker` | Search branches and tags, or type any ref or hash | |
+| `RefPicker` | Search branches and tags (each with its short hash, the default marked), or type any ref or hash | |
 | `BranchSheet` | Below `sm`, in place of `RefPicker`: a button naming the branch that opens a bottom sheet of branches and tags with their short hashes. The keyboard stays down until you tap the field | |
 | `FileSheet` | Below `sm`, in place of the breadcrumbs, `FileTree` and Find a file: a button naming the open file that opens a bottom sheet with Find a file, recent files and the open folder. Needs `paths` | |
 | `Files` | Last commit, folder entries, README: a folder without `paths`, or one with no README | `status`, `path` |
 | `FileView` | One file, Preview and Code for Markdown, Copy path, Download. `readme` shows the open folder's README instead | `status`, `kind`, `preview` |
-| `Finder` | The matches for what is typed in the path bar's search | `status`, `query` |
+| `Finder` | The matches for what is typed in the path bar's search; before anything is typed, the files opened lately | `status`, `query` |
 | `FileTree` | Every file at the ref as a tree, beside the folder or file from `lg` (from `sm` to `lg`, a Files button in the file bar opens it; phones use `FileSheet`); `current` marks the file showing. Needs `paths` | `file` |
 | `Commits` | History with avatars, Load more | `status` |
 | `CommitView` | Message, author, parent, touched files with `commit` (no diff) | `status`, `hasFiles` |

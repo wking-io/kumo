@@ -53,6 +53,7 @@ import {
   ArtifactsSkeletonText,
   onRowKeyDown,
   renderPart,
+  SHEET_BODY_CLASSES,
   SHEET_ROW_CLASSES,
   useArtifacts,
   useLabels,
@@ -582,7 +583,10 @@ export function ArtifactsRepoMenu({ className }: { className?: string }) {
               variant="ghost"
               // A thumb-sized target on phones; Button has no per-breakpoint size.
               className={cn(!actions && "sm:hidden", "max-sm:size-10", className)}
-              icon={<DotsThreeVerticalIcon weight="bold" />}
+              // The same 20px as the back arrow beside it on phones.
+              icon={
+                <DotsThreeVerticalIcon weight="bold" className="max-sm:size-5" />
+              }
               aria-label={labels.repositoryActions}
               title={labels.repositoryActions}
             />
@@ -1371,8 +1375,9 @@ interface RefGroup {
 
 /**
  * Branch and tag picker, as a Kumo `Combobox`: search the branches and
- * tags, or type any branch, tag or commit hash and press Enter. Shows the
- * default branch when `location.ref` is empty.
+ * tags, or type any branch, tag or commit hash and press Enter. Each name
+ * shows its short hash, and the default branch says so. Shows the default
+ * branch when `location.ref` is empty.
  */
 export function ArtifactsRefPicker({
   className,
@@ -1398,6 +1403,24 @@ export function ArtifactsRefPicker({
   const tags = refs?.tags.map((ref) => ref.name) ?? [];
   const known = new Set([...branches, ...tags]);
   const typed = query.trim();
+  // Beside each name: its short hash, and Default on the default branch.
+  const hashes = new Map(
+    [...(refs?.branches ?? []), ...(refs?.tags ?? [])].map((ref) => [
+      ref.name,
+      shortHash(ref.hash),
+    ]),
+  );
+  const hintFor = (group: string, name: string) =>
+    group === labels.branches || group === labels.tags
+      ? [
+          group === labels.branches && name === defaultBranch
+            ? labels.defaultBranch
+            : "",
+          hashes.get(name) ?? "",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "";
 
   const groups: RefGroup[] = [{ value: labels.branches, items: branches }];
   if (tags.length > 0) groups.push({ value: labels.tags, items: tags });
@@ -1482,15 +1505,28 @@ export function ArtifactsRefPicker({
               <Combobox.Group key={group.value} items={group.items}>
                 <Combobox.GroupLabel>{group.value}</Combobox.GroupLabel>
                 <Combobox.Collection>
-                  {(name: string) => (
-                    <Combobox.Item key={`${group.value}:${name}`} value={name}>
-                      <span className="truncate font-mono text-xs">
-                        {group.value === labels.goTo
-                          ? labels.goToRef(refLabel(name))
-                          : refLabel(name)}
-                      </span>
-                    </Combobox.Item>
-                  )}
+                  {(name: string) => {
+                    const hint = hintFor(group.value, name);
+                    return (
+                      <Combobox.Item
+                        key={`${group.value}:${name}`}
+                        value={name}
+                      >
+                        <span className="flex min-w-0 items-baseline gap-2">
+                          <span className="truncate font-mono text-xs">
+                            {group.value === labels.goTo
+                              ? labels.goToRef(refLabel(name))
+                              : refLabel(name)}
+                          </span>
+                          {hint && (
+                            <span className="ml-auto shrink-0 text-xs text-kumo-subtle">
+                              {hint}
+                            </span>
+                          )}
+                        </span>
+                      </Combobox.Item>
+                    );
+                  }}
                 </Combobox.Collection>
               </Combobox.Group>
             )}
@@ -1630,7 +1666,7 @@ function BranchSheetBody({ close }: { close: () => void }) {
   ];
 
   return (
-    <>
+    <div className={SHEET_BODY_CLASSES}>
       <ArtifactsSheetSearch
         value={query}
         onValueChange={setQuery}
@@ -1667,7 +1703,7 @@ function BranchSheetBody({ close }: { close: () => void }) {
           </p>
         )}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -1773,7 +1809,8 @@ export function ArtifactsPathBar({
               triggerProps={{ "data-artifacts-finder-trigger": "" }}
               inputProps={{ "data-artifacts-finder-input": "" }}
               onKeyDown={(event) => {
-                if (event.key === "Enter")
+                // Empty, the first row is a recent file: Enter waits for a query.
+                if (event.key === "Enter" && finderQuery.trim())
                   firstFinderResult(event.currentTarget)?.click();
                 if (event.key === "ArrowDown") {
                   event.preventDefault();

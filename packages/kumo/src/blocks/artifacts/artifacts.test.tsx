@@ -229,6 +229,26 @@ describe("Artifacts", () => {
     expect(
       screen.queryByRole("searchbox", { name: "Find a file by name" }),
     ).toBeNull();
+
+    // Reopened, before anything is typed, it lists the file opened.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Find a file by name" }),
+    );
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Find a file by name" }),
+      { target: { value: "README" } },
+    );
+    fireEvent.keyDown(
+      screen.getByRole("searchbox", { name: "Find a file by name" }),
+      { key: "Enter" },
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Find a file by name" }),
+    );
+    const finder = screen
+      .getByText("Recent")
+      .closest<HTMLElement>("[data-artifacts-part=finder]")!;
+    expect(within(finder).getByText("index.ts")).toBeTruthy();
   });
 
   it("moves focus down the list with Arrow Down", () => {

@@ -111,11 +111,11 @@ export interface ArtifactsLabels {
   findRef: string;
   noRefMatches: string;
   refsFailed: string;
-  /** Phones: the branch button's name, and the sheet it opens. */
+  /** Phones: the branch button's name, and the sheet it opens. `defaultBranch` also marks it in the ref picker. */
   refButton: (ref: string) => string;
   switchBranch: string;
   defaultBranch: string;
-  /** Phones: the file button's name, which also shows the open path. */
+  /** Phones: the file button's name, which also shows the open path. Recent files head the file sheet and Find a file. */
   filesButton: (path: string) => string;
   fileSheetDescription: (ref: string, count: number) => string;
   recentFiles: string;

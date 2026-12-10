@@ -19,6 +19,7 @@ import {
   ArtifactsSheetSearch,
   ArtifactsSkeletonText,
   resourceState,
+  SHEET_BODY_CLASSES,
   SHEET_ROW_CLASSES,
   SKELETON_WIDTHS,
   onRowKeyDown,
@@ -474,7 +475,7 @@ function FileSheetBody({
   const extra = folders.length + files.length - MAX_TREE_ENTRIES;
 
   return (
-    <>
+    <div className={SHEET_BODY_CLASSES}>
       <ArtifactsSheetSearch
         value={query}
         onValueChange={setQuery}
@@ -559,6 +560,6 @@ function FileSheetBody({
           )}
         </div>
       )}
-    </>
+    </div>
   );
 }

@@ -138,7 +138,8 @@ and the first render agree:
   drill in; picking a file closes the sheet and moves focus into the file.
 - **Branch sheet**: branches and tags with their short hash, the default
   marked. Its field is not focused on open, so the keyboard stays down until
-  you tap it.
+  you tap it. Both sheets open at full height, so typing doesn't make them
+  jump.
 - **⋮**: an action sheet instead of the menu: Clone, Fork, Tokens; Copy path
   and Download for the open file; Delete on its own. The menu and the sheet
   share one trigger; which opens is decided at click time with
@@ -149,6 +150,10 @@ and the first render agree:
   message to two lines and drop the hash and browse button, and the head
   commit keeps the avatar but not the name. The empty repository shows Clone,
   since the header no longer does.
+
+Two ideas went back to desktop: Find a file lists the files opened lately
+before you type (Enter waits for a query), and the ref picker shows each
+branch and tag's short hash, with the default marked.
 
 Kumo gaps found here: `LayerDialog`'s close button is 26px, and nothing in
 Kumo pads for `env(safe-area-inset-bottom)`.
