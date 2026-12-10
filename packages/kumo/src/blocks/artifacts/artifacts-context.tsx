@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type AnchorHTMLAttributes,
   type ElementType,
   type KeyboardEvent,
@@ -94,6 +95,10 @@ export interface ArtifactsPathArgs extends ArtifactsRefArgs {
 /** What a commit loader gets. */
 export interface ArtifactsCommitArgs extends ArtifactsRepoArgs {
   hash: string;
+}
+/** What `loadAuthors` gets: the authors on screen it has not been asked about yet. */
+export interface ArtifactsAuthorsArgs {
+  people: ArtifactsPerson[];
 }
 /** What a list loader gets on top: where the next page starts. */
 export interface ArtifactsPageArgs {
@@ -378,6 +383,122 @@ function useListData<T, Args>(
   };
 }
 
+// =============================================================================
+// Authors: getAuthor, then loadAuthors in batches, then the defaults
+// =============================================================================
+
+/** `undefined`: not answered yet. `null`: answered with nothing (or failed). */
+type AuthorAnswer = ArtifactsAuthor | null | undefined;
+
+const emailKey = (email: string) => email.trim().toLowerCase();
+
+/**
+ * One per root, so answers outlive navigation. People asked for in the same
+ * render go out in one `loadAuthors` call on the next task.
+ */
+function createAuthorStore(
+  getLoader: () => ArtifactsProps["loadAuthors"] | undefined,
+) {
+  const answers = new Map<string, ArtifactsAuthor | null>();
+  const queued = new Map<string, ArtifactsPerson>();
+  const asked = new Set<string>();
+  const listeners = new Set<() => void>();
+  const controllers = new Set<AbortController>();
+  let scheduled = false;
+
+  const flush = () => {
+    scheduled = false;
+    const loader = getLoader();
+    const people = [...queued.values()];
+    queued.clear();
+    if (!loader || people.length === 0) return;
+    const keys = people.map((person) => emailKey(person.email));
+    keys.forEach((key) => asked.add(key));
+    const controller = new AbortController();
+    controllers.add(controller);
+    const settle = (found: Record<string, ArtifactsAuthor | undefined>) => {
+      controllers.delete(controller);
+      if (controller.signal.aborted) return;
+      people.forEach((person, index) => {
+        const key = keys[index]!;
+        asked.delete(key);
+        answers.set(key, found[person.email] ?? found[key] ?? null);
+      });
+      listeners.forEach((listener) => listener());
+    };
+    loader({ people }, { signal: controller.signal }).then(
+      (found) => settle(found ?? {}),
+      // Avatars are decoration: a failed lookup keeps the initials.
+      () => settle({}),
+    );
+  };
+
+  return {
+    get: (email: string): AuthorAnswer => answers.get(emailKey(email)),
+    request: (person: ArtifactsPerson) => {
+      const key = emailKey(person.email);
+      if (answers.has(key) || asked.has(key) || queued.has(key)) return;
+      queued.set(key, person);
+      if (!scheduled) {
+        scheduled = true;
+        setTimeout(flush, 0);
+      }
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    /** Drops calls in flight; their people can be asked for again. */
+    abort: () => {
+      controllers.forEach((controller) => controller.abort());
+      controllers.clear();
+      asked.clear();
+    },
+  };
+}
+
+export type ArtifactsAuthorStore = ReturnType<typeof createAuthorStore>;
+
+/** An author as the block shows them, every field filled in. */
+export interface ArtifactsShownAuthor {
+  name: string;
+  avatarUrl?: string;
+  agent: boolean;
+  href?: string;
+}
+
+/** `dependabot[bot]`-style names and emails, the git convention for bots. */
+const looksLikeBot = (person: ArtifactsPerson) =>
+  /\[bot\]/i.test(person.name) || /\[bot\]@/i.test(person.email);
+
+/**
+ * How the block shows `person`: `getAuthor` first, then what `loadAuthors`
+ * answered, then the git name and the `[bot]` check. Asks `loadAuthors` only
+ * when `getAuthor` gave neither a photo nor an agent flag.
+ */
+export function useAuthor(person: ArtifactsPerson): ArtifactsShownAuthor {
+  const { props, authors } = useArtifacts();
+  const own = props.getAuthor?.(person);
+  const ask = Boolean(props.loadAuthors) && !own?.avatarUrl && !own?.agent;
+  useEffect(() => {
+    if (ask) authors.request(person);
+    // A person is their email and name.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ask, authors, person.email, person.name]);
+  const loaded = useSyncExternalStore(
+    authors.subscribe,
+    () => (ask ? authors.get(person.email) : undefined),
+    // The server never asks, so it renders what `getAuthor` gives.
+    () => undefined,
+  );
+  return {
+    name: own?.name ?? loaded?.name ?? person.name,
+    avatarUrl: own?.avatarUrl ?? loaded?.avatarUrl,
+    agent: own?.agent ?? loaded?.agent ?? looksLikeBot(person),
+    href: own?.href ?? loaded?.href,
+  };
+}
+
 /** The root's props with every data prop as a resource for the current place. */
 export interface ArtifactsResolvedProps extends Omit<
   ArtifactsProps,
@@ -609,8 +730,42 @@ export interface ArtifactsProps {
   getCloneCommands?: (
     input: ArtifactsCloneInput,
   ) => Partial<ArtifactsCloneCommands>;
-  /** How to show a commit author: a display name, a photo, or an agent. */
+  /**
+   * How to show a commit author: a display name, a photo, a profile link, or
+   * an agent. Runs while rendering, on the server too, so keep it
+   * synchronous: read a map you already have. Fields it leaves out come from
+   * `loadAuthors`, then the defaults: the git name, initials in a colour
+   * picked from the email, and `[bot]` names marked as agents. The block
+   * makes no request of its own: no Gravatar, no third-party images.
+   *
+   * @example
+   * getAuthor={(person) => usersByEmail.get(person.email.toLowerCase())}
+   */
   getAuthor?: (person: ArtifactsPerson) => ArtifactsAuthor | undefined;
+  /**
+   * Looks authors up in the background, in batches. The block collects the
+   * authors on screen that `getAuthor` gave no photo and no agent flag, and
+   * calls this once with all of them. Answers are kept while the root is
+   * mounted, so moving between views does not ask again (a new root `key`
+   * does). Return a record keyed by email; leave someone out to keep their
+   * initials. A rejection also keeps the initials, without an error.
+   * Initials show until the answer and the photo arrive, in the same space,
+   * so rows never move. Never called while rendering on the server.
+   *
+   * @example
+   * loadAuthors={async ({ people }, { signal }) => {
+   *   const res = await fetch("/api/users/by-email", {
+   *     method: "POST",
+   *     body: JSON.stringify(people.map((p) => p.email)),
+   *     signal,
+   *   });
+   *   return res.json(); // { "maya@example.com": { name, avatarUrl, href } }
+   * }}
+   */
+  loadAuthors?: ArtifactsLoader<
+    Record<string, ArtifactsAuthor | undefined>,
+    ArtifactsAuthorsArgs
+  >;
   /**
    * Renders a text file. The default is plain text with line numbers. Plug in
    * Kumo's `CodeHighlighted` or any highlighter here.
@@ -778,6 +933,8 @@ export interface ArtifactsContextValue {
   arrival: { current: boolean };
   /** @internal Files opened in this repository, newest first, for Find a file and the phone file sheet. */
   recentFiles: string[];
+  /** @internal `loadAuthors` answers for this root. Read them with `useAuthor`. */
+  authors: ArtifactsAuthorStore;
 }
 
 const ArtifactsContext = createContext<ArtifactsContextValue | null>(null);
@@ -861,6 +1018,12 @@ export function ArtifactsProvider({
         : next,
     [several, active],
   );
+  const loadAuthors = useRef(props.loadAuthors);
+  loadAuthors.current = props.loadAuthors;
+  const [authors] = useState(() =>
+    createAuthorStore(() => loadAuthors.current),
+  );
+  useEffect(() => () => authors.abort(), [authors]);
 
   const [finderQuery, setFinderQuery] = useState("");
   const setFinderOpen = useCallback(
@@ -1084,6 +1247,7 @@ export function ArtifactsProvider({
     need,
     arrival,
     recentFiles: recent.files,
+    authors,
   };
 
   return (

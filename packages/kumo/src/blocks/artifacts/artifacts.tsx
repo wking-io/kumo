@@ -167,6 +167,7 @@ export type {
   ArtifactsRefArgs,
   ArtifactsPathArgs,
   ArtifactsCommitArgs,
+  ArtifactsAuthorsArgs,
   ArtifactsPageArgs,
   ArtifactsReposArgs,
   ArtifactsNavigateDetails,

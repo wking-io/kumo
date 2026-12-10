@@ -592,6 +592,80 @@ describe("Artifacts", () => {
     );
   });
 
+  it("shows initials and marks [bot] authors as agents, with no props", () => {
+    renderBlock({
+      location: { repo: "site", tab: "commits" },
+      commits: {
+        data: {
+          items: [
+            ...commits.data.items,
+            {
+              hash: "b".repeat(40),
+              message: "Bump deps",
+              author: { name: "deps[bot]", email: "deps[bot]@example.com" },
+              committedAt: "2026-01-02T00:00:00Z",
+            },
+          ],
+        },
+      },
+    });
+    expect(screen.getByText("MC")).toBeTruthy();
+    const bot = screen.getByText("deps[bot]").parentElement!;
+    expect(within(bot).getByText("agent")).toBeTruthy();
+  });
+
+  it("asks loadAuthors once for the people getAuthor left open, and keeps the answers", async () => {
+    const devon = { name: "Devon Park", email: "devon@example.com" };
+    const loadAuthors = vi.fn().mockResolvedValue({
+      "maya@example.com": { name: "Maya C.", href: "/people/maya" },
+    });
+    function Block() {
+      const [location, setLocation] = useState<ArtifactsLocation | null>({
+        repo: "site",
+        tab: "commits",
+      });
+      return (
+        <Artifacts
+          tree={tree}
+          commits={{
+            data: {
+              items: [
+                ...commits.data.items,
+                { ...commits.data.items[0]!, hash: "b".repeat(40) },
+                {
+                  ...commits.data.items[0]!,
+                  hash: "c".repeat(40),
+                  author: devon,
+                },
+              ],
+            },
+          }}
+          location={location}
+          onLocationChange={setLocation}
+          getAuthor={(person) =>
+            person.email === devon.email ? { agent: true } : undefined
+          }
+          loadAuthors={loadAuthors}
+        />
+      );
+    }
+    render(<Block />);
+
+    const link = await screen.findAllByRole("link", { name: "Maya C." });
+    expect(link[0]!.getAttribute("href")).toBe("/people/maya");
+    // One call for the whole list; Devon was settled by getAuthor.
+    expect(loadAuthors).toHaveBeenCalledTimes(1);
+    expect(loadAuthors).toHaveBeenCalledWith(
+      { people: [commits.data.items[0]!.author] },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+
+    // Files shows the head commit's author from the same answer.
+    fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
+    expect(screen.getByRole("link", { name: "Maya C." })).toBeTruthy();
+    expect(loadAuthors).toHaveBeenCalledTimes(1);
+  });
+
   it("runs a render element's own handler, then the block's", () => {
     const track = vi.fn();
     const onLocationChange = vi.fn();

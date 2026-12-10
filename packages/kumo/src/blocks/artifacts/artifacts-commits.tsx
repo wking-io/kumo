@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { CodeIcon, GitCommitIcon, RobotIcon } from "@phosphor-icons/react";
 import { Badge } from "../../components/badge";
 import { Button, buttonVariants } from "../../components/button";
+import { Link } from "../../components/link";
 import { cn } from "../../utils/cn";
 import {
   ArtifactsEmpty,
@@ -19,7 +20,9 @@ import {
   statusOf,
   useArrivalFocus,
   useArtifacts,
+  useAuthor,
   useNeed,
+  type ArtifactsShownAuthor,
   type ArtifactsStatus,
   type PartProps,
   STATIC_BADGE_CLASSES,
@@ -45,7 +48,109 @@ function initialsOf(name: string) {
   return (first + last).toUpperCase() || "?";
 }
 
-/** A round avatar: the photo from `getAuthor`, a robot for agents, else initials. */
+/**
+ * Badge's colour pairs, without red (it reads as an error). The same email
+ * always gets the same one, so people are easy to tell apart in a list.
+ */
+const INITIALS_COLORS = [
+  "bg-kumo-badge-blue text-white",
+  "bg-kumo-badge-green text-white",
+  "bg-kumo-badge-purple text-white",
+  "bg-kumo-badge-teal text-white",
+  "bg-kumo-badge-orange text-black",
+];
+
+function colorFor(email: string) {
+  let hash = 0;
+  for (const char of email.trim().toLowerCase()) {
+    hash = (hash * 31 + char.charCodeAt(0)) | 0;
+  }
+  return INITIALS_COLORS[Math.abs(hash) % INITIALS_COLORS.length];
+}
+
+/** Photos this page has shown, so a remounted avatar shows its photo at once. */
+const shownPhotos = new Set<string>();
+
+/**
+ * Whether `src` has loaded. Like Base UI's Avatar, the photo loads off
+ * screen and replaces the fallback only once it has, so a slow or broken
+ * URL never shows an empty circle.
+ */
+function usePhotoLoaded(src: string | undefined) {
+  const [loaded, setLoaded] = useState<string | null>(null);
+  useEffect(() => {
+    if (!src || shownPhotos.has(src)) return undefined;
+    let live = true;
+    const image = new Image();
+    image.referrerPolicy = "no-referrer";
+    image.addEventListener("load", () => {
+      shownPhotos.add(src);
+      if (live) setLoaded(src);
+    });
+    image.src = src;
+    return () => {
+      live = false;
+    };
+  }, [src]);
+  return Boolean(src && (loaded === src || shownPhotos.has(src)));
+}
+
+function AvatarView({
+  person,
+  author,
+  size,
+  label,
+  className,
+}: {
+  person: ArtifactsPerson;
+  author: ArtifactsShownAuthor;
+  size: number;
+  /** The accessible name; without it the avatar is hidden from assistive tech. */
+  label?: string;
+  className?: string;
+}) {
+  const photo = usePhotoLoaded(author.avatarUrl);
+  return (
+    <span
+      {...(label
+        ? { role: "img", "aria-label": label }
+        : { "aria-hidden": true })}
+      className={cn(
+        "relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full font-semibold ring-1 ring-kumo-line",
+        author.agent
+          ? "bg-kumo-recessed text-kumo-default"
+          : colorFor(person.email),
+        className,
+      )}
+      // Never under 10px, so the initials stay readable.
+      style={{
+        width: size,
+        height: size,
+        fontSize: Math.max(10, Math.round(size * 0.45)),
+      }}
+    >
+      {author.agent ? (
+        <RobotIcon weight="fill" className="size-[65%]" />
+      ) : (
+        initialsOf(author.name)
+      )}
+      {photo && (
+        <img
+          src={author.avatarUrl}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 size-full object-cover transition-opacity duration-150 motion-reduce:transition-none starting:opacity-0"
+        />
+      )}
+    </span>
+  );
+}
+
+/**
+ * A round avatar: the photo once it loads, else a robot for agents, else
+ * initials in a colour picked from the email. Reads `getAuthor` and
+ * `loadAuthors`. Named for screen readers; `AuthorLabel` shows the name.
+ */
 export function ArtifactsAvatar({
   person,
   size = 18,
@@ -56,53 +161,26 @@ export function ArtifactsAvatar({
   size?: number;
   className?: string;
 }) {
-  const { props } = useArtifacts();
-  const author = props.getAuthor?.(person);
-  const [broken, setBroken] = useState(false);
-  const base = cn(
-    "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full ring-1 ring-kumo-line",
-    className,
-  );
-  const style = { width: size, height: size };
-  if (author?.agent) {
-    return (
-      <span
-        aria-hidden
-        className={cn(base, "bg-kumo-recessed text-kumo-default")}
-        style={style}
-      >
-        <RobotIcon weight="fill" className="size-[65%]" />
-      </span>
-    );
-  }
-  if (author?.avatarUrl && !broken) {
-    return (
-      <img
-        src={author.avatarUrl}
-        alt=""
-        className={cn(base, "object-cover")}
-        style={style}
-        onError={() => setBroken(true)}
-      />
-    );
-  }
+  const author = useAuthor(person);
   return (
-    <span
-      aria-hidden
-      className={cn(base, "bg-kumo-tint font-semibold text-kumo-default")}
-      // Never under 10px, so the initials stay readable.
-      style={{ ...style, fontSize: Math.max(10, Math.round(size * 0.45)) }}
-    >
-      {initialsOf(author?.name ?? person.name)}
-    </span>
+    <AvatarView
+      person={person}
+      author={author}
+      size={size}
+      label={author.name}
+      className={className}
+    />
   );
 }
 ArtifactsAvatar.displayName = "Artifacts.Avatar";
 
-/** Avatar, then the name, then an "agent" badge for agents. */
+/**
+ * Avatar, then the name (a link when the author has `href`), then an
+ * "agent" badge for agents.
+ */
 export function ArtifactsAuthorLabel({
   person,
-  size,
+  size = 18,
   className,
   nameClassName,
 }: {
@@ -112,8 +190,9 @@ export function ArtifactsAuthorLabel({
   /** On the name and agent badge, to hide them where only the avatar fits. */
   nameClassName?: string;
 }) {
-  const { props, labels } = useArtifacts();
-  const author = props.getAuthor?.(person);
+  const { labels } = useArtifacts();
+  const author = useAuthor(person);
+  const nameClasses = "truncate font-medium text-kumo-default";
   return (
     <span
       className={cn(
@@ -123,14 +202,24 @@ export function ArtifactsAuthorLabel({
         className,
       )}
     >
-      <ArtifactsAvatar person={person} size={size} />
-      <span
-        className={cn("truncate font-medium text-kumo-default", nameClassName)}
-        title={person.email}
-      >
-        {author?.name ?? person.name}
-      </span>
-      {author?.agent && (
+      {/* The name is next to it, so screen readers skip the avatar. */}
+      <AvatarView person={person} author={author} size={size} />
+      {author.href ? (
+        <Link
+          href={author.href}
+          variant="current"
+          title={person.email}
+          // Above the head-commit row's stretched link.
+          className={cn(nameClasses, "relative z-[1]", nameClassName)}
+        >
+          {author.name}
+        </Link>
+      ) : (
+        <span className={cn(nameClasses, nameClassName)} title={person.email}>
+          {author.name}
+        </span>
+      )}
+      {author.agent && (
         <Badge
           variant="outline"
           className={cn(STATIC_BADGE_CLASSES, nameClassName)}

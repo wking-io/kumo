@@ -247,14 +247,27 @@ export interface ArtifactsRepoTarget {
   repo: string;
 }
 
-/** How the block shows a commit author. */
+/**
+ * How the block shows a commit author, from `getAuthor` or `loadAuthors`.
+ * Leave out what you don't know; the block fills it in.
+ */
 export interface ArtifactsAuthor {
   /** Display name. Defaults to the git name. */
   name?: string;
-  /** Photo URL. Without one, the avatar shows initials. */
+  /**
+   * Photo URL (a data URL works). Initials show until it has loaded and stay
+   * if it fails, so a slow or missing photo never moves the row. Loaded with
+   * `referrerPolicy="no-referrer"`; your CSP's `img-src` must allow the host.
+   */
   avatarUrl?: string;
-  /** Marks an agent or bot: a robot avatar and an "agent" badge. */
+  /**
+   * Marks an agent or bot: an "agent" badge, and a robot unless `avatarUrl`
+   * is set. Defaults to `true` for `[bot]` names and emails; pass `false` to
+   * turn that off.
+   */
   agent?: boolean;
+  /** A profile page. The name becomes a link, through Kumo's `LinkProvider`. */
+  href?: string;
 }
 
 /** What the clone menu shows for one repository. */
