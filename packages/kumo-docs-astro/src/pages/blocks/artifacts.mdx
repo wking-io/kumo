@@ -566,7 +566,7 @@ const [location, setLocation] = useState<ArtifactsLocation | null>({ repo: "docs
 | `CreateRepo` | Empty or import form | `mode`, `pending` |
 | `RepoBrowser` | Header (`back={false}` hides Back), tabs, path bar, then `RepoContent` | `repo`, `tab` |
 | `RepoContent` | The current view: files, a file, Find a file, history, a commit, tokens | |
-| `RepoHeader` | Back, name, description, then Clone and the ⋮ menu; `actions` replaces those | `repo` |
+| `RepoHeader` | Back, name, then Clone and the ⋮ menu; `actions` replaces those | `repo` |
 | `RepoMenu` | ⋮ menu with Fork (with `onForkRepo`) and Delete (with `onDeleteRepo`), each opening a dialog | |
 | `ForkButton`, `DeleteButton` | Fork and Delete as buttons that open the same dialogs; take `variant`, `size`, `className`, `label` | |
 | `CloneButton` | Clone popover: Git, CLI, Set up with agent; takes `variant`, `size`, `className`, `label` | |

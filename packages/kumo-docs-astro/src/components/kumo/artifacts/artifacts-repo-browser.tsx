@@ -27,7 +27,6 @@ import { Banner, Breadcrumbs, Button, buttonVariants, ClipboardText, Dialog, Dro
 import {
   ArtifactsErrorBanner,
   ArtifactsLink,
-  ArtifactsSkeletonText,
   renderPart,
   useArtifacts,
   useLabels,
@@ -170,9 +169,8 @@ export function ArtifactsRepoHeader({
   className,
   render,
 }: ArtifactsRepoHeaderProps) {
-  const { location, props, labels } = useArtifacts();
+  const { location, labels } = useArtifacts();
   if (!location) return null;
-  const info = props.repo?.data;
   const name = location.repo;
 
   return renderPart("div", {
@@ -198,26 +196,10 @@ export function ArtifactsRepoHeader({
               <ArrowLeftIcon />
             </ArtifactsLink>
           )}
-          <div className="min-w-0 flex-[1_1_200px]">
-            <h2 className={TITLE_CLASSES}>
-              <BookBookmarkIcon className="size-4 shrink-0" />
-              <span className="truncate">{name}</span>
-            </h2>
-            {!info && !props.repo?.error && props.has.repo && (
-              <ArtifactsSkeletonText
-                size="xs"
-                width={100}
-                className="w-56 max-w-full"
-              />
-            )}
-            {info && (info.description || info.source) && (
-              <p className="m-0 truncate text-xs text-kumo-subtle">
-                {info.description}
-                {info.description && info.source && " · "}
-                {info.source && labels.fromSource(info.source)}
-              </p>
-            )}
-          </div>
+          <h2 className={cn(TITLE_CLASSES, "flex-[1_1_200px]")}>
+            <BookBookmarkIcon className="size-4 shrink-0" />
+            <span className="truncate">{name}</span>
+          </h2>
           <div className="flex shrink-0 items-center gap-2">
             {actions ?? (
               <>
