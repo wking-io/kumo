@@ -1174,11 +1174,14 @@ export function ArtifactsSkeletonShape({
   /** Seconds before the shimmer starts. */
   delay?: number;
 }) {
+  // Whole numbers only: SkeletonLine floors `random + width`, so 24.8 lands
+  // on 24 or 25.
+  const percent = Math.round(width);
   return (
     <SkeletonLine
       className={cn("shrink-0", className)}
-      minWidth={width}
-      maxWidth={width}
+      minWidth={percent}
+      maxWidth={percent}
       minDuration={1.5}
       maxDuration={1.5}
       minDelay={delay}
