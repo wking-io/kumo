@@ -239,7 +239,7 @@ function RepoSwitcher() {
           <Button
             variant="ghost"
             size="sm"
-            className="min-w-0 shrink"
+            className="max-w-64 min-w-0 shrink"
             title={labels.switchRepository}
           />
         }
@@ -284,7 +284,7 @@ function RepoSwitcherItems({ current }: { current: string }) {
               }
             }}
           >
-            <span className="flex max-w-80 min-w-0 items-baseline gap-2">
+            <span className="flex max-w-72 min-w-0 items-baseline gap-2">
               <span className="min-w-0 truncate">{repo.name}</span>
               {several && repo.namespace && (
                 // Gives way slower than the name, as the row badge does.
@@ -345,7 +345,8 @@ export function ArtifactsRepoHeader({
   const info = props.repo?.data;
   const name = location.repo;
   const actionButtons = (
-    <div className="flex shrink-0 items-center gap-2">
+    // Pushed right, since the title block stops at its readable width.
+    <div className="ml-auto flex shrink-0 items-center gap-2">
       {actions ?? (
         <>
           <ArtifactsRepoMenu />
@@ -398,7 +399,9 @@ export function ArtifactsRepoHeader({
             </div>
           )}
           <div className="flex items-start gap-3">
-            <div className="grid min-w-0 flex-1 gap-0.5">
+            {/* A readable measure: the title truncates and the description
+              wraps in full at this width. */}
+            <div className="grid max-w-xl min-w-0 flex-1 gap-0.5">
               <h2 className={TITLE_CLASSES}>
                 <span className="truncate">{name}</span>
                 {namespaces.length > 1 && namespace && (
@@ -413,11 +416,7 @@ export function ArtifactsRepoHeader({
                 />
               )}
               {info?.description && (
-                // Two lines at most, so a long description can't push the tabs down.
-                <p
-                  className="m-0 line-clamp-2 text-sm text-kumo-subtle"
-                  title={info.description}
-                >
+                <p className="m-0 text-sm break-words text-kumo-subtle">
                   {info.description}
                 </p>
               )}

@@ -284,8 +284,9 @@ function RepoRow({
     >
       {/* Extra room before "Pushed …", so a long name or description never runs into it. */}
       <span className="mr-4 grid min-w-0 flex-1 gap-0.5 sm:mr-10">
-        {/* One line tall, so a row with a badge is as tall as one without. */}
-        <span className="flex h-lh min-w-0 items-center gap-2">
+        {/* One line tall, so a row with a badge is as tall as one without.
+          Name and description stop at a readable width, however wide the row. */}
+        <span className="flex h-lh max-w-xl min-w-0 items-center gap-2">
           {/* Both truncate when crowded; the badge gives way five times slower. */}
           <span className="min-w-0 truncate font-medium">{repo.name}</span>
           {showNamespace && repo.namespace && (
@@ -293,7 +294,7 @@ function RepoRow({
           )}
         </span>
         {repo.description && (
-          <span className="truncate text-xs text-kumo-subtle">
+          <span className="max-w-xl truncate text-xs text-kumo-subtle">
             {repo.description}
           </span>
         )}
