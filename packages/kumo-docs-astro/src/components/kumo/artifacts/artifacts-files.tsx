@@ -16,7 +16,7 @@ import {
   MagnifyingGlassIcon,
   TerminalWindowIcon,
 } from "@phosphor-icons/react";
-import { Badge, Button, InputGroup, Link, Table, Tabs, cn } from "@cloudflare/kumo";
+import { Badge, Button, Link, Table, Tabs, cn } from "@cloudflare/kumo";
 import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
@@ -672,10 +672,14 @@ export type ArtifactsFinderProps = PartProps<{
  * closes. Reads `paths`.
  */
 export function ArtifactsFinder({ className, render }: ArtifactsFinderProps) {
-  const { location, props, labels, navigate, setFinderOpen } = useArtifacts();
-  const [query, setQuery] = useState("");
+  const {
+    location,
+    props,
+    labels,
+    setFinderOpen,
+    finderQuery: query,
+  } = useArtifacts();
   const list = useRef<HTMLUListElement>(null);
-  const input = useRef<HTMLInputElement>(null);
   useNeed("paths");
   const paths = props.paths;
   const matches = useMemo(
@@ -683,18 +687,6 @@ export function ArtifactsFinder({ className, render }: ArtifactsFinderProps) {
     [paths?.data, query],
   );
   if (!location) return null;
-  const open = (path: string) =>
-    navigate({ repo: location.repo, ref: location.ref, file: path });
-  // Closing puts focus back on the Find button that opened it.
-  const close = (from: HTMLElement) => {
-    const root = from.closest("[data-artifacts-root]");
-    setFinderOpen(false);
-    setTimeout(() =>
-      root
-        ?.querySelector<HTMLElement>("[data-artifacts-finder-trigger]")
-        ?.focus(),
-    );
-  };
   const status = statusOf(paths, (all) => all.length === 0);
   const count = paths?.data?.length ?? 0;
 
@@ -751,54 +743,27 @@ export function ArtifactsFinder({ className, render }: ArtifactsFinderProps) {
       "data-artifacts-part": "finder",
       "data-status": status,
       onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+        const field = event.currentTarget
+          .closest("[data-artifacts-root]")
+          ?.querySelector<HTMLElement>("[data-artifacts-finder-input]");
         if (event.key === "Escape") {
           event.preventDefault();
-          close(event.currentTarget);
+          setFinderOpen(false);
+          event.currentTarget
+            .closest("[data-artifacts-root]")
+            ?.querySelector<HTMLElement>("[data-artifacts-finder-trigger]")
+            ?.focus();
         }
-        // Up from the first result goes back to the search box.
+        // Up from the first result goes back to the search field.
         if (
           event.key === "ArrowUp" &&
           event.target === list.current?.querySelector("[data-artifacts-row]")
         ) {
           event.preventDefault();
-          input.current?.focus();
+          field?.focus();
         }
       },
-      children: (
-        <>
-          <div className="flex items-center gap-2 border-b border-kumo-hairline px-4 py-2.5">
-            <InputGroup size="sm" className="flex-1">
-              <InputGroup.Addon align="start">
-                <MagnifyingGlassIcon className="size-3.5 text-kumo-subtle" />
-              </InputGroup.Addon>
-              <InputGroup.Input
-                ref={input}
-                type="search"
-                // oxlint-disable-next-line jsx-a11y/no-autofocus -- opening the finder is asking to type
-                autoFocus
-                spellCheck={false}
-                aria-label={labels.findFileByName}
-                placeholder={labels.findFileByName}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && matches[0]) open(matches[0]);
-                  if (event.key === "ArrowDown") {
-                    event.preventDefault();
-                    list.current
-                      ?.querySelector<HTMLElement>("[data-artifacts-row]")
-                      ?.focus();
-                  }
-                }}
-              />
-            </InputGroup>
-            <Button size="sm" onClick={(event) => close(event.currentTarget)}>
-              {labels.close}
-            </Button>
-          </div>
-          {body}
-        </>
-      ),
+      children: body,
     },
   });
 }

@@ -9,8 +9,7 @@ import {
   type RefObject,
 } from "react";
 import {
-  ArrowLeftIcon,
-  BookBookmarkIcon,
+  CaretUpDownIcon,
   CheckIcon,
   CopyIcon,
   DotsThreeVerticalIcon,
@@ -19,7 +18,6 @@ import {
   GitCommitIcon,
   GitForkIcon,
   LockSimpleIcon,
-  MagnifyingGlassIcon,
   TerminalWindowIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
@@ -44,9 +42,13 @@ import { useLinkComponent } from "../../utils/link-provider";
 import {
   ArtifactsErrorBanner,
   ArtifactsLink,
+  ARTIFACTS_MORPH_CLASSES,
+  ArtifactsSearchMorph,
+  ArtifactsSkeletonText,
   renderPart,
   useArtifacts,
   useLabels,
+  useNeed,
   type PartProps,
 } from "./artifacts-context";
 import { ArtifactsCommits, ArtifactsCommitView } from "./artifacts-commits";
@@ -56,7 +58,7 @@ import {
   ArtifactsFinder,
 } from "./artifacts-files";
 import {
-  HEADER_CLASSES,
+  NAME_MAX_LENGTH,
   NAME_PATTERN,
   TITLE_CLASSES,
 } from "./artifacts-repo-list";
@@ -70,7 +72,7 @@ import type {
 import { defaultCloneCommands, httpsRemote, refLabel } from "./artifacts-utils";
 
 const BAR_CLASSES =
-  "flex min-h-11 flex-wrap items-center gap-2 border-b border-kumo-hairline px-4 py-1.5";
+  "flex min-h-11 items-center gap-2 border-b border-kumo-hairline px-4 py-1.5";
 
 function errorText(cause: unknown, fallback: string) {
   return cause instanceof Error && cause.message ? cause.message : fallback;
@@ -160,6 +162,85 @@ export function ArtifactsRepoBrowser({
 }
 ArtifactsRepoBrowser.displayName = "Artifacts.RepoBrowser";
 
+/** Repositories the switcher lists before "All repositories". */
+const SWITCHER_LIMIT = 50;
+
+/**
+ * The repository name as a ghost menu button listing the loaded
+ * repositories, like the explorer's switcher. Without `repos` it is text.
+ */
+function RepoSwitcher() {
+  const { location, props, labels } = useArtifacts();
+  if (!location) return null;
+  const name = (
+    <span className="truncate font-medium text-kumo-default">
+      {location.repo}
+    </span>
+  );
+  if (!props.has.repos) {
+    return <span className="flex min-w-0 px-2 text-sm">{name}</span>;
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenu.Trigger
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="min-w-0 shrink"
+            title={labels.switchRepository}
+          />
+        }
+      >
+        {name}
+        <CaretUpDownIcon className="size-3.5 shrink-0 text-kumo-subtle" />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content align="start">
+        <RepoSwitcherItems current={location.repo} />
+      </DropdownMenu.Content>
+    </DropdownMenu>
+  );
+}
+
+/** Mounted only while the menu is open, so the list loads on first open. */
+function RepoSwitcherItems({ current }: { current: string }) {
+  const { props, labels, navigate } = useArtifacts();
+  useNeed("repos");
+  const repos = props.repos;
+  const items = repos?.data?.items;
+  if (!items) {
+    return (
+      <DropdownMenu.Item disabled>
+        {repos?.error ? labels.somethingWentWrong : labels.loading}
+      </DropdownMenu.Item>
+    );
+  }
+  const shown = items.slice(0, SWITCHER_LIMIT);
+  return (
+    <>
+      {shown.map((repo) => (
+        <DropdownMenu.Item
+          key={repo.name}
+          selected={repo.name === current}
+          onClick={() => {
+            if (repo.name !== current) navigate({ repo: repo.name });
+          }}
+        >
+          <span className="max-w-80 truncate">{repo.name}</span>
+        </DropdownMenu.Item>
+      ))}
+      {(items.length > shown.length || repos?.data?.hasMore) && (
+        <>
+          <DropdownMenu.Separator />
+          <DropdownMenu.Item onClick={() => navigate(null)}>
+            {labels.allRepositories}
+          </DropdownMenu.Item>
+        </>
+      )}
+    </>
+  );
+}
+
 // =============================================================================
 // RepoHeader
 // =============================================================================
@@ -170,60 +251,98 @@ export interface ArtifactsRepoHeaderState {
 }
 
 export interface ArtifactsRepoHeaderProps extends PartProps<ArtifactsRepoHeaderState> {
-  /** Show the back arrow to the repository list. Default `true`. */
+  /**
+   * Show the `namespace / repo` crumbs: the namespace goes back to the list,
+   * the name switches repository (with `repos`). Default `true`.
+   */
   back?: boolean;
   /**
-   * Replaces Fork, Delete and Clone. Compose the action parts with your own
+   * Replaces the ⋮ menu and Clone. Compose the action parts with your own
    * Kumo Button props: `<Artifacts.CloneButton variant="secondary" />`.
    */
   actions?: ReactNode;
 }
 
-/** Back arrow, name, badges and description, then Fork, Delete and Clone. */
+/** `namespace / repo` crumbs, then the name and description with the ⋮ menu and Clone beside them. */
 export function ArtifactsRepoHeader({
   back = true,
   actions,
   className,
   render,
 }: ArtifactsRepoHeaderProps) {
-  const { location, labels } = useArtifacts();
+  const { location, props, labels } = useArtifacts();
   if (!location) return null;
+  const info = props.repo?.data;
   const name = location.repo;
 
   return renderPart("div", {
     render,
     className,
-    baseClassName: HEADER_CLASSES,
+    baseClassName: "grid gap-2 px-4 pt-3 pb-2",
     state: { repo: name },
     props: {
       "data-artifacts-part": "repo-header",
       children: (
         <>
           {back && (
-            <ArtifactsLink
-              to={null}
-              aria-label={labels.backToRepositories}
-              title={labels.backToRepositories}
-              className={buttonVariants({
-                variant: "ghost",
-                size: "sm",
-                shape: "square",
-              })}
+            // `namespace / repo`, after the explorer: the namespace leads back
+            // to the list, the name switches repository.
+            <nav
+              aria-label={labels.repositoryCrumbs}
+              // Pulled left so the ghost text lines up with the title below.
+              className="-ml-2 flex min-w-0 items-center gap-0.5"
             >
-              <ArrowLeftIcon />
-            </ArtifactsLink>
+              <ArtifactsLink
+                to={null}
+                title={labels.backToRepositories}
+                className={cn(
+                  buttonVariants({ variant: "ghost", size: "sm" }),
+                  // The repository name gives way first.
+                  "max-w-[40%] shrink-0",
+                )}
+              >
+                <span className="truncate">
+                  {props.namespace ?? labels.repositories}
+                </span>
+              </ArtifactsLink>
+              <span aria-hidden className="text-kumo-subtle select-none">
+                /
+              </span>
+              <RepoSwitcher />
+            </nav>
           )}
-          <h2 className={cn(TITLE_CLASSES, "flex-[1_1_200px]")}>
-            <BookBookmarkIcon className="size-4 shrink-0" />
-            <span className="truncate">{name}</span>
-          </h2>
-          <div className="flex shrink-0 items-center gap-2">
-            {actions ?? (
-              <>
-                <ArtifactsRepoMenu />
-                <ArtifactsCloneButton />
-              </>
-            )}
+          <div className="flex items-start gap-3">
+            <div className="grid min-w-0 flex-1 gap-0.5">
+              <h2 className={TITLE_CLASSES}>
+                <span className="truncate">{name}</span>
+              </h2>
+              {!info && !props.repo?.error && props.has.repo && (
+                <ArtifactsSkeletonText
+                  size="sm"
+                  width={100}
+                  className="w-72 max-w-full"
+                />
+              )}
+              {info && (info.description || info.source) && (
+                // Two lines at most, so a long description can't push the tabs down.
+                <p
+                  className="m-0 line-clamp-2 text-sm text-kumo-subtle"
+                  title={info.description ?? undefined}
+                >
+                  {info.description}
+                  {info.description && info.source && " · "}
+                  {info.source && labels.fromSource(info.source)}
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {actions ?? (
+                <>
+                  <ArtifactsRepoMenu />
+                  <ArtifactsCloneButton />
+                </>
+              )}
+            </div>
           </div>
         </>
       ),
@@ -401,7 +520,10 @@ function ForkForm({
 }) {
   const { location, props, labels, navigate } = useArtifacts();
   const source = location?.repo ?? "";
-  const [name, setName] = useState(`${source}-fork`);
+  const [name, setName] = useState(
+    // Within the limit, still ending in `-fork`.
+    `${source.slice(0, NAME_MAX_LENGTH - "-fork".length)}-fork`,
+  );
   const [error, setError] = useState<string>();
   const valid = NAME_PATTERN.test(name.trim());
   const nameError = name.trim() && !valid ? labels.nameRule : undefined;
@@ -430,6 +552,7 @@ function ForkForm({
       </Dialog.Title>
       <Input
         label={labels.forkName}
+        maxLength={NAME_MAX_LENGTH}
         required
         spellCheck={false}
         value={name}
@@ -854,7 +977,7 @@ export function ArtifactsRepoTabs({
 ArtifactsRepoTabs.displayName = "Artifacts.RepoTabs";
 
 // =============================================================================
-// PathBar: breadcrumbs, Find a file, the ref picker
+// PathBar: the ref picker, breadcrumbs, Find a file
 // =============================================================================
 
 const CRUMB_LINK =
@@ -913,7 +1036,16 @@ interface RefGroup {
  * tags, or type any branch, tag or commit hash and press Enter. Shows the
  * default branch when `location.ref` is empty.
  */
-export function ArtifactsRefPicker({ className }: { className?: string }) {
+export function ArtifactsRefPicker({
+  className,
+  open: popupOpen,
+  onOpenChange,
+}: {
+  className?: string;
+  /** Whether the list is open. Pair with `onOpenChange`. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
   const { location, props, labels, navigate } = useArtifacts();
   const [query, setQuery] = useState("");
   if (!location) return null;
@@ -959,6 +1091,8 @@ export function ArtifactsRefPicker({ className }: { className?: string }) {
         size="sm"
         // Enter opens the top match, including a typed ref or hash.
         autoHighlight
+        open={popupOpen}
+        onOpenChange={(next: boolean) => onOpenChange?.(next)}
         inputValue={query}
         onInputValueChange={(next: string) => setQuery(next)}
         onValueChange={(next) => {
@@ -980,7 +1114,7 @@ export function ArtifactsRefPicker({ className }: { className?: string }) {
             </span>
           )}
         </Combobox.TriggerValue>
-        <Combobox.Content className="w-72" align="end">
+        <Combobox.Content className="w-72" align="start">
           <Combobox.Input
             placeholder={labels.findRef}
             aria-label={labels.findRef}
@@ -1030,17 +1164,38 @@ export function ArtifactsRefPicker({ className }: { className?: string }) {
 }
 ArtifactsRefPicker.displayName = "Artifacts.RefPicker";
 
+/** The Finder's first match, for Enter and Arrow Down in the path bar's search. */
+const firstFinderResult = (from: HTMLElement) =>
+  from
+    .closest("[data-artifacts-root]")
+    ?.querySelector<HTMLElement>(
+      '[data-artifacts-part="finder"] [data-artifacts-row]',
+    );
+
 /**
- * Under the tabs: breadcrumbs and Find a file (when the root has `paths`)
- * on the files tab, and the ref picker.
+ * Under the tabs: the ref picker, then on the files tab the breadcrumbs
+ * (below the root) and Find a file (when the root has `paths`).
  */
 export function ArtifactsPathBar({
   className,
   render,
 }: PartProps<{ tab: ArtifactsTab }>) {
-  const { location, labels, finderOpen, setFinderOpen, props } = useArtifacts();
+  const {
+    location,
+    labels,
+    finderOpen,
+    setFinderOpen,
+    finderQuery,
+    setFinderQuery,
+    props,
+  } = useArtifacts();
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   if (!location || location.tab === "tokens") return null;
   const files = location.tab === "files";
+  const searching = files && finderOpen;
+  const deep = Boolean(location.file ?? location.path);
 
   return renderPart("div", {
     render,
@@ -1051,23 +1206,65 @@ export function ArtifactsPathBar({
       "data-artifacts-part": "path-bar",
       children: (
         <>
-          {files ? <ArtifactsBreadcrumbs /> : <span className="flex-1" />}
-          <span className="ml-auto flex items-center gap-2">
-            {files && props.has.paths && (
+          {/* Searching shrinks the picker to a branch button, as in the explorer. */}
+          <div
+            className={cn(
+              "-m-px shrink-0 overflow-hidden p-px",
+              ARTIFACTS_MORPH_CLASSES,
+              // The picker's width plus the 1px each side that keeps its ring.
+              searching ? "w-[calc(1.625rem+2px)]" : "w-[calc(11rem+2px)]",
+            )}
+          >
+            {searching ? (
               <Button
+                variant="secondary"
                 size="sm"
                 shape="square"
-                variant={finderOpen ? "secondary" : "ghost"}
-                icon={<MagnifyingGlassIcon />}
-                aria-label={labels.findFile}
-                title={labels.findFile}
-                aria-pressed={finderOpen}
-                data-artifacts-finder-trigger=""
-                onClick={() => setFinderOpen(!finderOpen)}
+                icon={<GitBranchIcon />}
+                aria-label={labels.branchOrTag}
+                title={labels.branchOrTag}
+                onClick={() => {
+                  setFinderOpen(false);
+                  // Let the picker grow back before it opens.
+                  timer.current = setTimeout(() => setPickerOpen(true), 210);
+                }}
+              />
+            ) : (
+              <ArtifactsRefPicker
+                className="w-44"
+                open={pickerOpen}
+                onOpenChange={setPickerOpen}
               />
             )}
-            <ArtifactsRefPicker />
-          </span>
+          </div>
+          {/* The header names the repository, so the path shows only below the root. */}
+          {files && deep && !searching && (
+            <ArtifactsBreadcrumbs className="flex-1" />
+          )}
+          {files && props.has.paths && (
+            <ArtifactsSearchMorph
+              className="ml-auto"
+              // The row less the branch button and the gap.
+              openClassName="w-[calc(100%-2.125rem-2px)]"
+              open={searching}
+              onOpenChange={setFinderOpen}
+              value={finderQuery}
+              onValueChange={setFinderQuery}
+              label={labels.findFileByName}
+              placeholder={labels.findFileByName}
+              cancelLabel={labels.cancelSearch}
+              triggerProps={{ "data-artifacts-finder-trigger": "" }}
+              inputProps={{ "data-artifacts-finder-input": "" }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter")
+                  firstFinderResult(event.currentTarget)?.click();
+                if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  firstFinderResult(event.currentTarget)?.focus();
+                }
+              }}
+            />
+          )}
         </>
       ),
     },

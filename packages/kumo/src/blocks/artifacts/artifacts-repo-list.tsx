@@ -15,13 +15,13 @@ import {
   type LinkButtonProps,
 } from "../../components/button";
 import { Input } from "../../components/input";
-import { InputGroup } from "../../components/input-group";
 import { LayerCard } from "../../components/layer-card";
 import { Tabs } from "../../components/tabs";
 import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
   ArtifactsLink,
+  ArtifactsSearchMorph,
   ArtifactsSkeleton,
   ArtifactsSkeletonRows,
   ArtifactsSkeletonShape,
@@ -76,6 +76,7 @@ export function ArtifactsRepoList({
   const { props, labels } = useArtifacts();
   const { repos, onCreateRepo } = props;
   const [filter, setFilter] = useState("");
+  const [filtering, setFiltering] = useState(false);
   useNeed("repos");
   const items = repos?.data?.items;
   const hasMore = repos?.data?.hasMore ?? false;
@@ -155,27 +156,21 @@ export function ArtifactsRepoList({
             <span className="flex-1" />
             {/* Shown (disabled) while loading, so it doesn't pop in. */}
             {(!items || items.length > 0) && (
-              // Shrinks before it wraps, so New repository stays on the title's line.
-              <InputGroup
-                size="sm"
+              <ArtifactsSearchMorph
+                openClassName="w-44 sm:w-64"
                 disabled={!items}
-                className="w-full sm:w-auto sm:max-w-64 sm:flex-[1_1_10rem]"
-              >
-                <InputGroup.Addon align="start">
-                  <MagnifyingGlassIcon className="size-3.5 text-kumo-subtle" />
-                </InputGroup.Addon>
-                <InputGroup.Input
-                  type="search"
-                  aria-label={labels.filterRepositories}
-                  placeholder={
-                    hasMore
-                      ? labels.filterLoadedRepositories
-                      : labels.filterRepositories
-                  }
-                  value={filter}
-                  onChange={(event) => setFilter(event.target.value)}
-                />
-              </InputGroup>
+                open={filtering || filter !== ""}
+                onOpenChange={setFiltering}
+                value={filter}
+                onValueChange={setFilter}
+                label={labels.filterRepositories}
+                placeholder={
+                  hasMore
+                    ? labels.filterLoadedRepositories
+                    : labels.filterRepositories
+                }
+                cancelLabel={labels.cancelSearch}
+              />
             )}
             {onCreateRepo && (
               <ArtifactsLink
@@ -235,7 +230,6 @@ function RepoRowSkeleton(index: number) {
   const delay = index * 0.08;
   return (
     <div className={ROW_CLASSES}>
-      <ArtifactsSkeletonShape className="size-4 rounded-sm" delay={delay} />
       <span className="grid min-w-0 flex-1 gap-0.5">
         <ArtifactsSkeletonText width={width / 2} delay={delay} />
         <ArtifactsSkeletonText size="xs" width={width} delay={delay} />
@@ -260,7 +254,6 @@ function RepoRow({ repo }: { repo: ArtifactsRepo }) {
       onKeyDown={onRowKeyDown}
       className={`${ROW_CLASSES} ${INTERACTIVE_ROW_CLASSES}`}
     >
-      <BookBookmarkIcon className="size-4 shrink-0 text-kumo-subtle" />
       <span className="grid min-w-0 flex-1 gap-0.5">
         {/* One line tall, so a row with badges is as tall as one without. */}
         <span className="flex h-lh min-w-0 items-center gap-2">
@@ -299,6 +292,9 @@ function RepoRow({ repo }: { repo: ArtifactsRepo }) {
 
 /** Repository names: a letter or digit, then letters, digits, `.`, `_` or `-`. */
 export const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+/** The API's limits (`maxLength` in `POST /repos` and `/fork`). */
+export const NAME_MAX_LENGTH = 256;
+export const DESCRIPTION_MAX_LENGTH = 1024;
 
 export interface ArtifactsCreateRepoState {
   mode: "empty" | "import";
@@ -382,10 +378,7 @@ export function ArtifactsCreateRepo({
       children: (
         <>
           <div className={HEADER_CLASSES}>
-            <h2 className={TITLE_CLASSES}>
-              <BookBookmarkIcon className="size-4 shrink-0" />
-              <span>{labels.newRepository}</span>
-            </h2>
+            <h2 className={TITLE_CLASSES}>{labels.newRepository}</h2>
             <span className="flex-1" />
             {allowImport && (
               <Tabs
@@ -440,6 +433,7 @@ export function ArtifactsCreateRepo({
               autoComplete="off"
               spellCheck={false}
               placeholder="my-repo"
+              maxLength={NAME_MAX_LENGTH}
               value={name}
               error={nameError}
               onChange={(event) => setName(event.target.value)}
@@ -447,6 +441,7 @@ export function ArtifactsCreateRepo({
             <Input
               label={labels.description}
               required={false}
+              maxLength={DESCRIPTION_MAX_LENGTH}
               value={description}
               onChange={(event) => setDescription(event.target.value)}
             />

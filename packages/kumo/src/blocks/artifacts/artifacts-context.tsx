@@ -16,7 +16,11 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { WarningCircleIcon } from "@phosphor-icons/react";
+import {
+  MagnifyingGlassIcon,
+  WarningCircleIcon,
+  XIcon,
+} from "@phosphor-icons/react";
 import { Banner } from "../../components/banner";
 import { Empty } from "../../components/empty";
 import { Loader, SkeletonLine } from "../../components/loader";
@@ -727,7 +731,11 @@ export interface ArtifactsContextValue {
   /** Opens the create form, or goes back to the list. */
   setCreating: (creating: boolean) => void;
   finderOpen: boolean;
+  /** Closing also clears `finderQuery`. */
   setFinderOpen: (open: boolean) => void;
+  /** What is typed in the path bar's search field; the Finder lists its matches. */
+  finderQuery: string;
+  setFinderQuery: (query: string) => void;
   /** Reloads every resource on screen, keeping it shown meanwhile. */
   refresh: () => void;
   /**
@@ -792,8 +800,10 @@ export function ArtifactsProvider({
   const [generation, setGeneration] = useState(0);
   const arrival = useRef(false);
 
+  const [finderQuery, setFinderQuery] = useState("");
   const setFinderOpen = useCallback(
     (open: boolean) => {
+      if (!open) setFinderQuery("");
       onFinderOpenChange?.(open);
       setOwnFinder(open);
     },
@@ -989,6 +999,8 @@ export function ArtifactsProvider({
     setCreating: (open) => navigate(open ? { view: "create" } : null),
     finderOpen: finderOpen && has.paths && location !== null,
     setFinderOpen,
+    finderQuery,
+    setFinderQuery,
     refresh,
     need,
     arrival,
@@ -1435,3 +1447,140 @@ export const ROW_CLASSES =
 /** Hover and focus for rows that are links or buttons. */
 export const INTERACTIVE_ROW_CLASSES =
   "cursor-pointer hover:bg-kumo-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-brand";
+
+/** The explorer's morph: 200 ms on its emphasized curve, none with reduced motion. */
+export const ARTIFACTS_MORPH_CLASSES =
+  "transition-[width,background-color,box-shadow] duration-200 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none";
+
+/**
+ * A search that starts as a ghost icon button and grows into a field, after
+ * the Artifacts explorer's file search. Escape or the X closes it and clears
+ * the text, putting focus back on the button.
+ */
+export function ArtifactsSearchMorph({
+  open,
+  onOpenChange,
+  value,
+  onValueChange,
+  label,
+  placeholder,
+  cancelLabel,
+  openClassName,
+  className,
+  disabled,
+  onKeyDown,
+  triggerProps,
+  inputProps,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  value: string;
+  onValueChange: (value: string) => void;
+  /** Names the button and the field. */
+  label: string;
+  placeholder?: string;
+  cancelLabel: string;
+  /** Its width when open; it is a square when closed. */
+  openClassName: string;
+  className?: string;
+  disabled?: boolean;
+  /** Keys in the field other than Escape. */
+  onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
+  triggerProps?: Record<`data-${string}`, string>;
+  inputProps?: Record<`data-${string}`, string>;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (open && !wasOpen.current) input.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
+  const close = () => {
+    onValueChange("");
+    onOpenChange(false);
+    trigger.current?.focus();
+  };
+
+  return (
+    <div
+      data-artifacts-search=""
+      data-open={open ? "" : undefined}
+      className={cn(
+        "flex h-6.5 shrink-0 items-center overflow-hidden rounded-md ring",
+        ARTIFACTS_MORPH_CLASSES,
+        open
+          ? cn(
+              "bg-kumo-base pr-0.5 pl-2 ring-kumo-line focus-within:ring-kumo-brand",
+              openClassName,
+            )
+          : "w-6.5 justify-center ring-transparent hover:bg-kumo-tint has-[:focus-visible]:ring-kumo-brand",
+        disabled && "pointer-events-none opacity-50",
+        className,
+      )}
+    >
+      <button
+        {...triggerProps}
+        ref={trigger}
+        type="button"
+        disabled={disabled}
+        aria-label={label}
+        title={label}
+        aria-expanded={open}
+        // Open, it is the field's icon; the field takes the focus.
+        tabIndex={open ? -1 : undefined}
+        onClick={() => (open ? input.current?.focus() : onOpenChange(true))}
+        className={cn(
+          "flex shrink-0 items-center justify-center text-kumo-default outline-none",
+          open
+            ? "size-4 cursor-default text-kumo-subtle"
+            : "size-6.5 cursor-pointer",
+        )}
+      >
+        <MagnifyingGlassIcon className="size-3.5" />
+      </button>
+      <input
+        {...inputProps}
+        ref={input}
+        type="search"
+        spellCheck={false}
+        value={value}
+        tabIndex={open ? undefined : -1}
+        aria-hidden={open ? undefined : true}
+        aria-label={label}
+        placeholder={placeholder}
+        onChange={(event) => onValueChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            close();
+          } else {
+            onKeyDown?.(event);
+          }
+        }}
+        className={cn(
+          "min-w-0 bg-transparent text-xs text-kumo-default transition-opacity duration-150 outline-none placeholder:text-kumo-subtle motion-reduce:transition-none [&::-webkit-search-cancel-button]:appearance-none",
+          open
+            ? "ml-1.5 flex-1 opacity-100"
+            : "pointer-events-none w-0 flex-none opacity-0",
+        )}
+      />
+      <button
+        type="button"
+        tabIndex={open ? undefined : -1}
+        aria-hidden={open ? undefined : true}
+        aria-label={cancelLabel}
+        title={cancelLabel}
+        onClick={close}
+        className={cn(
+          "flex shrink-0 items-center justify-center rounded text-kumo-subtle transition-[opacity,transform,width] duration-150 ease-out hover:bg-kumo-tint hover:text-kumo-default focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none motion-reduce:transition-none",
+          open
+            ? "ml-0.5 size-5 scale-100 opacity-100"
+            : "pointer-events-none w-0 scale-75 opacity-0",
+        )}
+      >
+        <XIcon className="size-3" />
+      </button>
+    </div>
+  );
+}

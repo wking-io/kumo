@@ -47,6 +47,9 @@ export interface ArtifactsLabels {
   createFailed: string;
   importFailed: string;
   // Repository header and actions
+  switchRepository: string;
+  allRepositories: string;
+  repositoryCrumbs: string;
   backToRepositories: string;
   openFailed: (repo: string) => string;
   fork: string;
@@ -133,7 +136,7 @@ export interface ArtifactsLabels {
   noMessage: string;
   // Finder
   findFileByName: string;
-  close: string;
+  cancelSearch: string;
   readFileListFailed: string;
   readingFileList: string;
   fileCount: (count: number) => string;
@@ -233,6 +236,9 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   importFailed: "Couldn't import the repository",
 
   // Repository header and actions
+  switchRepository: "Switch repository",
+  allRepositories: "All repositories",
+  repositoryCrumbs: "Repository",
   backToRepositories: "Back to repositories",
   openFailed: (repo: string) => `Couldn't open ${repo}`,
   fork: "Fork",
@@ -350,7 +356,7 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
 
   // Finder
   findFileByName: "Find a file by name",
-  close: "Close",
+  cancelSearch: "Cancel search",
   readFileListFailed: "Couldn't read the file list",
   readingFileList: "Reading the file list…",
   fileCount: (count: number) =>
