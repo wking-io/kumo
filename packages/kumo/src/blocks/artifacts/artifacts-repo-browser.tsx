@@ -220,8 +220,8 @@ export function ArtifactsRepoHeader({
           <div className="flex shrink-0 items-center gap-2">
             {actions ?? (
               <>
-                <ArtifactsCloneButton />
                 <ArtifactsRepoMenu />
+                <ArtifactsCloneButton />
               </>
             )}
           </div>
