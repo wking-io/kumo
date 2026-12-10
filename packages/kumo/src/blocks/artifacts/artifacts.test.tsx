@@ -464,6 +464,8 @@ describe("Artifacts", () => {
     expect(within(header).queryByText("beta")).toBeNull();
     // The switcher lists every namespace's repos and opens one in another.
     fireEvent.click(screen.getByRole("button", { name: "beta-site" }));
+    // The open repository isn't offered.
+    expect(screen.queryByRole("menuitem", { name: /beta-site/ })).toBeNull();
     fireEvent.click(await screen.findByRole("menuitem", { name: /acme-site/ }));
     expect(onLocationChange).toHaveBeenLastCalledWith(
       { namespace: "acme", repo: "acme-site" },
@@ -500,6 +502,18 @@ describe("Artifacts", () => {
       { repo: "site", ref: "", tab: "commits", commit: "a".repeat(40) },
       { replace: false },
     );
+  });
+
+  it("offers All repositories when the open repository is the only one loaded", async () => {
+    renderBlock({
+      defaultLocation: { repo: "site" },
+      repos: { data: { items: [repos.data.items[0]] } },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "site" }));
+    expect(
+      await screen.findByRole("menuitem", { name: "All repositories" }),
+    ).toBeTruthy();
+    expect(screen.getAllByRole("menuitem")).toHaveLength(1);
   });
 
   it("switches files from the tree, keeping focus there", async () => {

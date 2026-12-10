@@ -285,38 +285,38 @@ function RepoSwitcherItems({ current }: { current: string }) {
       </DropdownMenu.Item>
     );
   }
-  const shown = items.slice(0, SWITCHER_LIMIT);
   const several = namespaces.length > 1;
+  // The open repository is where you are, so it isn't offered.
+  const others = items.filter(
+    (repo) =>
+      repo.name !== current || (several && repo.namespace !== namespace),
+  );
+  const shown = others.slice(0, SWITCHER_LIMIT);
+  const more = others.length > shown.length || repos?.data?.hasMore;
   return (
     <>
-      {shown.map((repo) => {
-        const selected =
-          repo.name === current && (!several || repo.namespace === namespace);
-        return (
-          <DropdownMenu.Item
-            key={`${repo.namespace ?? ""}/${repo.name}`}
-            selected={selected}
-            onClick={() => {
-              if (!selected) {
-                navigate({ namespace: repo.namespace, repo: repo.name });
-              }
-            }}
-          >
-            <span className="flex max-w-72 min-w-0 items-baseline gap-2">
-              <span className="min-w-0 truncate">{repo.name}</span>
-              {several && repo.namespace && (
-                // Gives way slower than the name, as the row badge does.
-                <span className="min-w-0 shrink-[0.2] truncate text-kumo-subtle">
-                  {repo.namespace}
-                </span>
-              )}
-            </span>
-          </DropdownMenu.Item>
-        );
-      })}
-      {(items.length > shown.length || repos?.data?.hasMore) && (
+      {shown.map((repo) => (
+        <DropdownMenu.Item
+          key={`${repo.namespace ?? ""}/${repo.name}`}
+          onClick={() =>
+            navigate({ namespace: repo.namespace, repo: repo.name })
+          }
+        >
+          {/* Name left, namespace right; the name truncates first. */}
+          <span className="flex w-full max-w-80 min-w-0 flex-1 items-baseline justify-between gap-4">
+            <span className="min-w-0 truncate">{repo.name}</span>
+            {several && repo.namespace && (
+              <span className="max-w-[40%] min-w-0 shrink-0 truncate text-kumo-subtle">
+                {repo.namespace}
+              </span>
+            )}
+          </span>
+        </DropdownMenu.Item>
+      ))}
+      {/* With nothing else loaded, the list is the way to another repository. */}
+      {(more || shown.length === 0) && (
         <>
-          <DropdownMenu.Separator />
+          {shown.length > 0 && <DropdownMenu.Separator />}
           <DropdownMenu.Item onClick={() => navigate(null)}>
             {labels.allRepositories}
           </DropdownMenu.Item>
