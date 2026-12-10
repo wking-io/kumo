@@ -432,7 +432,8 @@ const DEMO_PREVIEWS: ArtifactsPreviews = {
 
 /**
  * `renderCode` swaps in Kumo's Shiki highlighter. `previews` swaps
- * react-markdown into the built-in Markdown preview and turns on HTML.
+ * react-markdown into the built-in Markdown preview, turns on HTML and adds
+ * a `.todo` checklist.
  */
 export function ArtifactsRenderersDemo() {
   const api = useMemo(() => createDemoApi({ namespace: "acme-agents" }), []);

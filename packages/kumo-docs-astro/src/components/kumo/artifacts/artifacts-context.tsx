@@ -853,15 +853,14 @@ export interface ArtifactsProps {
    * `ARTIFACTS_DEFAULT_PREVIEWS`: Markdown, SVG, images, CSV/TSV, JSON, PDF,
    * audio, video, and HTML when turned on). A file one matches opens on its
    * Preview, with a Preview / Code switch when it has text; READMEs use them
-   * too. Set only what you change:
+   * too. Set only what you change.
    *
-   * ```tsx
+   * @example
    * previews={{ csv: (input) => <MyTable {...input} /> }} // replace one; the rest stay
    * previews={{ svg: false }}                              // turn one off
    * previews={{ html: true }}                              // turn on an opt-in one
    * previews={{ json: { maxBytes: 5_000_000 } }}           // change one setting
    * previews={{ mermaid: { match: { extensions: ["mmd"] }, render: (input) => <Mermaid {...input} /> } }}
-   * ```
    */
   previews?: ArtifactsPreviews;
   /**

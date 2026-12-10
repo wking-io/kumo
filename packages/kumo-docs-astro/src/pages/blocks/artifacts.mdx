@@ -631,12 +631,379 @@ const Mermaid = lazy(() => import("./mermaid-preview"));
   <ArtifactsRenderersDemo client:visible />
 </ComponentExample>
 
+### Previews we don't ship (recipes)
+
+  <p>
+    These file types have no built-in preview. Most need a library the block
+    won't carry (size, licence), a server, or output that has to be cleaned
+    before it is shown. Any of them can be added with a new key in
+    <code> previews</code>; the library is then your app's dependency, not
+    the block's. Sizes are rough (minified and gzipped, from bundlephobia);
+    check before you ship. <strong>Reads</strong> says whether the preview
+    works from the file's text or needs <code>file.url</code> for its bytes.
+  </p>
+
+| Type | Files | Reads | A preview would show | Library (licence, size, where it runs) | Why it isn't built in |
+| --- | --- | --- | --- | --- | --- |
+| Mermaid | `.mmd`, `.mermaid`, and `mermaid` code blocks in Markdown | text | The diagram | `mermaid` (MIT, ~160 KB plus a chunk per diagram type, browser) | Size. It turns text into SVG, so it needs its strict mode. **Recipe below** |
+| Jupyter | `.ipynb` | text | Markdown cells, code, text and image outputs | None for the basics | Outputs can hold HTML and JavaScript; showing those safely takes a sandboxed iframe. **Recipe below** |
+| Maps | `.geojson`, `.topojson` | text | Shapes on a map | `maplibre-gl` (BSD-3-Clause, ~300 KB, browser, WebGL) and `topojson-client` (ISC, ~2 KB) | Size, and map tiles come from a tile server. `.geojson` already gets the JSON tree |
+| Graphviz | `.dot`, `.gv` | text | The graph | `@viz-js/viz` (MIT, ~480 KB with its WASM, browser or worker) | Size |
+| PlantUML | `.puml`, `.plantuml` | text | The diagram | No browser renderer: a PlantUML server (Java) plus `plantuml-encoder` (MIT, ~14 KB) | The file is sent to a server |
+| reStructuredText | `.rst` | text | The formatted document | No maintained JavaScript renderer; render it on your server with docutils | Nothing to build on |
+| AsciiDoc | `.adoc`, `.asciidoc` | text | The formatted document | `@asciidoctor/core` (MIT, ~100 KB) plus `dompurify` (MPL-2.0 or Apache-2.0) | Size, and its HTML must be sanitised |
+| Org | `.org` | text | The formatted document | `orga` (MIT, ~9 KB); `uniorg` is GPL-3.0 | Rare outside Emacs |
+| LaTeX | `.tex` | text | Formulas, or the typeset page | `katex` (MIT, ~75 KB plus fonts) for maths; `latex.js` (MIT, ~160 KB) covers part of LaTeX | A full page needs a TeX engine |
+| YAML, TOML | `.yaml`, `.yml`, `.toml` | text | A tree that folds | `yaml` (ISC, ~31 KB), `smol-toml` (BSD-3-Clause, ~5 KB) | Parsers are dependencies, and the code reads well already. **Recipe below** |
+| XML | `.xml`, `.plist` | text | A tree that folds | The browser's `DOMParser`, or `fast-xml-parser` (MIT, ~24 KB) | The code reads well already |
+| Diff, patch | `.diff`, `.patch` | text | Added and removed lines in colour | None; `@pierre/diffs` (Apache-2.0, ~170 KB) for side-by-side views | The block leaves diffs out by design. **Recipe below** |
+| Fonts | `.woff2`, `.woff`, `.ttf`, `.otf` | url | Sample text in the font | None: the browser's `FontFace`; `opentype.js` (MIT, ~66 KB) to list glyphs | Rare in repositories. **Recipe below** |
+| 3D models | `.stl`, `.glb`, `.gltf`, `.obj` | url | A model you can turn | `@google/model-viewer` (Apache-2.0, glTF only) or `three` (MIT, ~180 KB plus loaders); browser, WebGL | Size, WebGL |
+| Office | `.docx`, `.xlsx`, `.pptx` | url | The document or sheet | `mammoth` (BSD-2-Clause, ~90 KB, .docx to HTML), `xlsx` / SheetJS (Apache-2.0, ~140 KB); nothing good for .pptx | Size, and HTML output must be sanitised |
+| Whiteboards | `.excalidraw`, `.tldr`, `.drawio` | text | The drawing | `@excalidraw/excalidraw` (MIT, ~340 KB plus fonts), `tldraw` (its own licence: watermark or paid key, ~560 KB), the draw.io viewer (Apache-2.0, loads its script from diagrams.net) | Size, licences, scripts from other hosts |
+| Archives | `.zip`, `.tar`, `.gz`, `.tgz` | url | The files inside | `fflate` (MIT, ~12 KB) for zip and gzip; tar needs only a short parser | Sizes must be capped against zip bombs |
+| SQLite | `.db`, `.sqlite`, `.sqlite3` | url | Tables and rows | `sql.js` (MIT, ~20 KB plus a ~650 KB WASM file, browser) | WASM size; the whole file is read into memory |
+| Parquet, Arrow | `.parquet`, `.arrow`, `.feather` | url | A table | `hyparquet` (MIT, ~20 KB), `apache-arrow` (Apache-2.0, ~52 KB) | Dependencies, and compression codecs add more |
+| TIFF, HEIC | `.tif`, `.tiff`, `.heic`, `.heif` | url | The image | `utif` (MIT, ~27 KB) for TIFF; `heic2any` (MIT, ~330 KB) or `libheif-js` (LGPL-3.0) for HEIC | Only Safari shows them natively, and the decoders are big. BMP is built in (`image`) |
+| Calendar, contacts | `.ics`, `.vcf` | text | Events, or a contact card | `ical.js` (MPL-2.0); a vCard needs only a short parser | Rare in repositories |
+| HAR | `.har` | text | Requests in a table | None: it is JSON. The recipe below gives it the JSON tree | HAR files often hold cookies and tokens; a table puts them up front |
+| Lottie | `.lottie`, animation `.json` | url (`.lottie`), text (`.json`) | The animation, playing | `@lottiefiles/dotlottie-web` (MIT, WASM); `lottie-web` (MIT) | `lottie-web` can run expressions (JavaScript) from the file, and a `.json` animation looks like any JSON |
+| Logs with colours | `.log` | text | ANSI colours and bold | None; `ansi_up` (MIT, a few KB) | Plain text works; colours are a nicety. **Recipe below** |
+
+  <p>
+    <strong>Recipes.</strong> Six of the most useful, each type-checked
+    against the block's types and tried on a real file. All of them follow
+    the same rules as the built-ins: nothing runs a file's scripts, text
+    reaches the page through React (which escapes it) or an
+    <code> &lt;img&gt;</code>, and anything that produces HTML would need
+    sanitising or a <code>sandbox=""</code> iframe. A recipe that throws
+    (a parse error, a failed load) gets the block's "can't be previewed"
+    with Show code. Put them all in one object:
+  </p>
+
+```tsx
+import { lazy } from "react";
+import { parse as parseYaml } from "yaml";
+import { parse as parseToml } from "smol-toml";
+import {
+  ARTIFACTS_DEFAULT_PREVIEWS,
+  Artifacts,
+  type ArtifactsPreviewInput,
+  type ArtifactsPreviews,
+  type ArtifactsProps,
+} from "./components/kumo/artifacts/artifacts";
+import { NotebookPreview } from "./notebook-preview";
+import { FontPreview } from "./font-preview";
+import { DiffPreview } from "./diff-preview";
+import { AnsiLogPreview } from "./ansi-preview";
+
+const MermaidPreview = lazy(() => import("./mermaid-preview"));
+
+// YAML and TOML: parse, then draw with the built-in JSON tree.
+const asTree = (parse: (text: string) => unknown) => (input: ArtifactsPreviewInput) =>
+  ARTIFACTS_DEFAULT_PREVIEWS.json.render({
+    ...input,
+    text: JSON.stringify(parse(input.text)),
+  });
+
+export const RECIPES: ArtifactsPreviews = {
+  mermaid: {
+    match: { extensions: ["mmd", "mermaid"] },
+    label: "Diagram",
+    render: (input) => <MermaidPreview {...input} />,
+  },
+  yaml: { match: { extensions: ["yaml", "yml"] }, render: asTree(parseYaml) },
+  toml: { match: { extensions: ["toml"] }, render: asTree(parseToml) },
+  notebook: {
+    match: { extensions: ["ipynb"] },
+    label: "Notebook",
+    maxBytes: 5_000_000,
+    render: (input) => <NotebookPreview {...input} />,
+  },
+  font: {
+    match: { extensions: ["woff2", "woff", "ttf", "otf"] },
+    needs: "url",
+    render: (input) => <FontPreview {...input} />,
+  },
+  diff: {
+    match: { extensions: ["diff", "patch"] },
+    label: "Diff",
+    render: (input) => <DiffPreview {...input} />,
+  },
+  log: {
+    match: { extensions: ["log"] },
+    label: "Colours",
+    render: (input) => <AnsiLogPreview {...input} />,
+  },
+  har: { ...ARTIFACTS_DEFAULT_PREVIEWS.json, match: { extensions: ["har"] } },
+};
+
+export function Demo(data: Partial<ArtifactsProps>) {
+  return <Artifacts {...data} previews={RECIPES} />;
+}
+```
+
+  <p>
+    <strong>Mermaid.</strong> Loaded with <code>React.lazy</code>, so the
+    library downloads only when a diagram opens. <code>securityLevel:
+    "strict"</code> escapes HTML in labels and drops click handlers, and the
+    SVG is shown as an <code>&lt;img&gt;</code>, where nothing in it can run.
+    The theme follows Kumo's dark mode. For <code>mermaid</code> code
+    blocks inside Markdown, override <code>markdown</code> with your own renderer (as the
+    demo above does with <code>react-markdown</code>) and render those code
+    blocks with the same component.
+  </p>
+
+```tsx
+// mermaid-preview.tsx
+import { useEffect, useId, useState } from "react";
+import mermaid from "mermaid";
+import type { ArtifactsPreviewInput } from "./components/kumo/artifacts/artifacts";
+
+export default function MermaidPreview({ text }: ArtifactsPreviewInput) {
+  const id = `mermaid-${useId().replace(/\W/g, "")}`;
+  const [svg, setSvg] = useState<string>();
+  const [error, setError] = useState<unknown>();
+  useEffect(() => {
+    let live = true;
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: "strict", // no click handlers, HTML in labels is escaped
+      htmlLabels: false, // plain SVG text, so it shows inside an <img>
+      theme: document.documentElement.dataset.mode === "dark" ? "dark" : "neutral",
+    });
+    mermaid.render(id, text).then(
+      (result) => live && setSvg(result.svg),
+      (reason: unknown) => live && setError(reason),
+    );
+    return () => {
+      live = false;
+    };
+  }, [id, text]);
+  if (error) throw error; // the block shows "can't be previewed" and Show code
+  if (!svg) return null;
+  // An <img>, not innerHTML: nothing in the SVG can run.
+  return (
+    <img
+      alt=""
+      src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`}
+      className="mx-auto max-h-[70vh] max-w-full p-4"
+    />
+  );
+}
+```
+
+  <p>
+    <strong>Jupyter notebooks.</strong> Markdown cells use
+    <code> Artifacts.Markdown</code>, so links and safety match READMEs. Code
+    cells show their source and their text and PNG outputs. HTML and
+    JavaScript outputs are skipped; to show them, put them in an iframe with
+    <code> sandbox=""</code>.
+  </p>
+
+```tsx
+// notebook-preview.tsx
+import {
+  Artifacts,
+  type ArtifactsPreviewInput,
+} from "./components/kumo/artifacts/artifacts";
+
+type Source = string | string[];
+interface Cell {
+  cell_type: "markdown" | "code" | "raw";
+  source: Source;
+  outputs?: { text?: Source; data?: Record<string, Source> }[];
+}
+const join = (value: Source = "") => (Array.isArray(value) ? value.join("") : value);
+
+export function NotebookPreview({ text, path }: ArtifactsPreviewInput) {
+  const { cells } = JSON.parse(text) as { cells: Cell[] };
+  return (
+    <div className="flex flex-col gap-3 p-4">
+      {cells.map((cell, i) =>
+        cell.cell_type === "markdown" ? (
+          <Artifacts.Markdown key={i} source={join(cell.source)} path={path} />
+        ) : (
+          <div key={i} className="overflow-hidden rounded-md ring ring-kumo-hairline">
+            <pre className="overflow-x-auto bg-kumo-tint p-3 font-mono text-xs">
+              {join(cell.source)}
+            </pre>
+            {cell.outputs?.map((output, j) => {
+              const png = output.data?.["image/png"];
+              if (png)
+                return (
+                  <img
+                    key={j}
+                    alt=""
+                    src={`data:image/png;base64,${join(png).trim()}`}
+                    className="max-w-full p-3"
+                  />
+                );
+              // HTML and JavaScript outputs are skipped on purpose: showing
+              // them safely takes a sandboxed iframe.
+              const plain = output.text ?? output.data?.["text/plain"];
+              return plain ? (
+                <pre key={j} className="overflow-x-auto p-3 font-mono text-xs">
+                  {join(plain)}
+                </pre>
+              ) : null;
+            })}
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
+```
+
+  <p>
+    <strong>Fonts.</strong> Reads <code>url</code>, so set
+    <code> needs: "url"</code>. The browser checks the font file before it
+    uses it, and the face is removed when the preview closes.
+  </p>
+
+```tsx
+// font-preview.tsx
+import { useEffect, useState } from "react";
+import type { ArtifactsPreviewInput } from "./components/kumo/artifacts/artifacts";
+
+export function FontPreview({ url }: ArtifactsPreviewInput) {
+  const [family, setFamily] = useState<string>();
+  const [error, setError] = useState<unknown>();
+  useEffect(() => {
+    if (!url) return undefined;
+    const name = `preview-${crypto.randomUUID()}`;
+    const face = new FontFace(name, `url(${JSON.stringify(url)})`);
+    face.load().then(() => {
+      document.fonts.add(face);
+      setFamily(name);
+    }, setError);
+    return () => void document.fonts.delete(face);
+  }, [url]);
+  if (error) throw error;
+  if (!family) return null;
+  return (
+    <div
+      style={{ fontFamily: `"${family}"` }}
+      className="flex flex-col gap-3 p-6 text-kumo-default"
+    >
+      <p className="text-4xl">The quick brown fox jumps over the lazy dog</p>
+      <p className="text-xl">
+        ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789
+      </p>
+    </div>
+  );
+}
+```
+
+  <p>
+    <strong>Diffs and patches.</strong> No dependencies: each line is
+    coloured by its first character with Kumo's tint tokens.
+  </p>
+
+```tsx
+// diff-preview.tsx
+import type { ArtifactsPreviewInput } from "./components/kumo/artifacts/artifacts";
+
+function lineClass(line: string) {
+  if (/^(diff |index |\+\+\+ |--- )/.test(line)) return "font-semibold";
+  if (line.startsWith("@@")) return "bg-kumo-info-tint text-kumo-info";
+  if (line.startsWith("+")) return "bg-kumo-success-tint";
+  if (line.startsWith("-")) return "bg-kumo-danger-tint";
+  return "";
+}
+
+export function DiffPreview({ text }: ArtifactsPreviewInput) {
+  return (
+    <pre className="overflow-x-auto py-3 font-mono text-xs leading-5">
+      {text.split("\n").map((line, i) => (
+        <div key={i} className={`px-4 ${lineClass(line)}`}>
+          {line || " "}
+        </div>
+      ))}
+    </pre>
+  );
+}
+```
+
+  <p>
+    <strong>Logs with ANSI colours.</strong> No dependencies. Colour codes
+    become Kumo text colours, so they work in dark mode; other escape codes
+    are dropped. The text is never turned into HTML.
+  </p>
+
+```tsx
+// ansi-preview.tsx
+import type { ArtifactsPreviewInput } from "./components/kumo/artifacts/artifacts";
+
+// Black, red, green, yellow, blue, magenta, cyan, white, as Kumo colours.
+const COLOURS = [
+  "text-kumo-default",
+  "text-kumo-danger",
+  "text-kumo-success",
+  "text-kumo-warning",
+  "text-kumo-info",
+  "text-kumo-brand",
+  "text-kumo-info",
+  "text-kumo-subtle",
+];
+const SGR = /\u001b\[([\d;]*)m/g;
+
+export function AnsiLogPreview({ text }: ArtifactsPreviewInput) {
+  // Drop cursor moves and other escapes; keep colours (SGR, ending in "m").
+  const clean = text.replace(/\u001b\[[\d;?]*[A-Za-ln-z]/g, "");
+  const parts: { text: string; className: string }[] = [];
+  let colour = "";
+  let bold = false;
+  let last = 0;
+  for (const match of clean.matchAll(SGR)) {
+    parts.push({
+      text: clean.slice(last, match.index),
+      className: `${colour} ${bold ? "font-bold" : ""}`,
+    });
+    for (const code of (match[1] || "0").split(";").map(Number)) {
+      if (code === 0) [colour, bold] = ["", false];
+      else if (code === 1) bold = true;
+      else if (code === 22) bold = false;
+      else if (code === 39) colour = "";
+      else if (code >= 30 && code <= 37) colour = COLOURS[code - 30];
+      else if (code >= 90 && code <= 97) colour = COLOURS[code - 90];
+    }
+    last = match.index + match[0].length;
+  }
+  parts.push({
+    text: clean.slice(last),
+    className: `${colour} ${bold ? "font-bold" : ""}`,
+  });
+  // React escapes the text: a log can't inject HTML.
+  return (
+    <pre className="overflow-x-auto px-4 py-3 font-mono text-xs leading-5">
+      {parts.map(
+        (part, i) =>
+          part.text && (
+            <span key={i} className={part.className}>
+              {part.text}
+            </span>
+          ),
+      )}
+    </pre>
+  );
+}
+```
+
+  <p>
+    <strong>YAML, TOML and HAR</strong> need no component: YAML and TOML are
+    parsed and handed to the built-in JSON tree, and HAR, which is JSON,
+    reuses the built-in under a new key (the key becomes its id). Neither
+    parser runs code from the file.
+  </p>
+
 ### Authors and avatars
 
   <p>
     Git commits only carry a name and an email. With no props, each author
     gets initials in a colour picked from their email, and names with
-    <code> [bot]</code> get a robot and an <strong>agent</strong> badge. The
+    <code> [bot]</code> get a robot and a small <strong>agent</strong> label. The
     block never requests an image on its own: no Gravatar, no third-party
     hosts. Give it more in two layers; fields the first leaves out come from
     the second, then the defaults.
