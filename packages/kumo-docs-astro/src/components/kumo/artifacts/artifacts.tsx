@@ -20,6 +20,7 @@ import {
   ArtifactsFinder,
   ArtifactsMarkdown,
   ArtifactsPlainCode,
+  ArtifactsReadme,
 } from "./artifacts-files";
 import {
   ArtifactsBreadcrumbs,
@@ -121,6 +122,7 @@ export const Artifacts = Object.assign(ArtifactsRoot, {
   // One repository
   RepoBrowser: ArtifactsRepoBrowser,
   RepoContent: ArtifactsRepoContent,
+  Readme: ArtifactsReadme,
   RepoHeader: ArtifactsRepoHeader,
   ForkButton: ArtifactsForkButton,
   DeleteButton: ArtifactsDeleteButton,

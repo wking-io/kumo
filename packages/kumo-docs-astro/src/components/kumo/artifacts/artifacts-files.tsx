@@ -16,7 +16,7 @@ import {
   MagnifyingGlassIcon,
   TerminalIcon,
 } from "@phosphor-icons/react";
-import { Badge, Button, Link, Table, Tabs, cn } from "@cloudflare/kumo";
+import { Badge, Button, LayerCard, Link, Table, Tabs, cn } from "@cloudflare/kumo";
 import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
@@ -104,15 +104,22 @@ export interface ArtifactsFilesState {
   path: string;
 }
 
-export type ArtifactsFilesProps = PartProps<ArtifactsFilesState>;
+export interface ArtifactsFilesProps extends PartProps<ArtifactsFilesState> {
+  /** Show the folder's README under its entries. Default `true`; pass `false` to place `Artifacts.Readme` yourself. */
+  readme?: boolean;
+}
 
 /**
  * The open folder: its head commit, its entries, then its README. Reads
  * `tree`, `commits` (for the head commit) and `readme`.
  */
-export function ArtifactsFiles({ className, render }: ArtifactsFilesProps) {
+export function ArtifactsFiles({
+  readme: showReadme = true,
+  className,
+  render,
+}: ArtifactsFilesProps) {
   const { location, props, labels } = useArtifacts();
-  const { tree, commits, readme } = props;
+  const { tree, commits } = props;
   const [showAll, setShowAll] = useState<string | null>(null);
   useNeed("tree");
   const focus = useArrivalFocus(
@@ -126,7 +133,6 @@ export function ArtifactsFiles({ className, render }: ArtifactsFilesProps) {
   const status = isEmptyRepo
     ? "empty"
     : statusOf(tree, (entries) => entries.length === 0);
-  const readmeEntry = findReadme(tree?.data);
 
   let body: ReactNode;
   if (isEmptyRepo) {
@@ -198,44 +204,7 @@ export function ArtifactsFiles({ className, render }: ArtifactsFilesProps) {
             </Button>
           </div>
         )}
-        {readmeEntry && readme?.error && !readme.data && (
-          <ArtifactsErrorBanner
-            title={labels.readmeFailed(readmeEntry.name)}
-            error={readme.error}
-            onRetry={readme.refetch}
-          />
-        )}
-        {readmeEntry && !readme?.data && !readme?.error && (
-          <ArtifactsSkeleton>
-            <div className={cn(SECTION_TITLE_CLASSES, "border-t")}>
-              <FileTextIcon className="size-3.5" />
-              {readmeEntry.name}
-            </div>
-            <div className="grid gap-2 px-6 py-5 text-sm">
-              <ArtifactsSkeletonText size="base" width={40} />
-              {SKELETON_WIDTHS.slice(0, 4).map((width, index) => (
-                <ArtifactsSkeletonText
-                  key={index}
-                  width={width + 25}
-                  delay={index * 0.08}
-                />
-              ))}
-            </div>
-          </ArtifactsSkeleton>
-        )}
-        {readmeEntry && readme?.data && (
-          <section aria-label={readmeEntry.name}>
-            <div className={cn(SECTION_TITLE_CLASSES, "border-t")}>
-              <FileTextIcon className="size-3.5" />
-              {readmeEntry.name}
-            </div>
-            <ArtifactsMarkdown
-              source={readme.data.file.contents}
-              path={joinPath(path, readmeEntry.name)}
-              plain={!isMarkdown(readmeEntry.name)}
-            />
-          </section>
-        )}
+        {showReadme && <ReadmeSection />}
       </>
     );
   }
@@ -254,6 +223,81 @@ export function ArtifactsFiles({ className, render }: ArtifactsFilesProps) {
   });
 }
 ArtifactsFiles.displayName = "Artifacts.Files";
+
+/** The open folder's README: its title bar and rendered contents, or its loading and error states. */
+function ReadmeSection({ border = true }: { border?: boolean }) {
+  const { location, props, labels } = useArtifacts();
+  const { tree, readme } = props;
+  const readmeEntry = findReadme(tree?.data);
+  if (!location || !readmeEntry) return null;
+  const titleClasses = cn(SECTION_TITLE_CLASSES, border && "border-t");
+  if (readme?.error && !readme.data) {
+    return (
+      <ArtifactsErrorBanner
+        title={labels.readmeFailed(readmeEntry.name)}
+        error={readme.error}
+        onRetry={readme.refetch}
+      />
+    );
+  }
+  if (!readme?.data) {
+    return (
+      <ArtifactsSkeleton>
+        <div className={titleClasses}>
+          <FileTextIcon className="size-3.5" />
+          {readmeEntry.name}
+        </div>
+        <div className="grid gap-2 px-6 py-5 text-sm">
+          <ArtifactsSkeletonText size="base" width={40} />
+          {SKELETON_WIDTHS.slice(0, 4).map((width, index) => (
+            <ArtifactsSkeletonText
+              key={index}
+              width={width + 25}
+              delay={index * 0.08}
+            />
+          ))}
+        </div>
+      </ArtifactsSkeleton>
+    );
+  }
+  return (
+    <section aria-label={readmeEntry.name}>
+      <div className={titleClasses}>
+        <FileTextIcon className="size-3.5" />
+        {readmeEntry.name}
+      </div>
+      <ArtifactsMarkdown
+        source={readme.data.file.contents}
+        path={joinPath(location.path, readmeEntry.name)}
+        plain={!isMarkdown(readmeEntry.name)}
+      />
+    </section>
+  );
+}
+
+export type ArtifactsReadmeProps = PartProps<{ status: ArtifactsStatus }>;
+
+/**
+ * The open folder's README in a card of its own, for layouts that set it
+ * apart from the files (`<Artifacts.Files readme={false} />`). Renders
+ * nothing when the folder has none, or away from a folder.
+ */
+export function ArtifactsReadme({ className, render }: ArtifactsReadmeProps) {
+  const { location, props } = useArtifacts();
+  useNeed("tree");
+  if (!location || location.file || location.tab !== "files") return null;
+  if (!findReadme(props.tree?.data)) return null;
+  return renderPart(LayerCard, {
+    render,
+    className,
+    state: { status: statusOf(props.readme) },
+    props: {
+      "data-artifacts-part": "readme",
+      children: <ReadmeSection border={false} />,
+    },
+  });
+}
+ArtifactsReadme.displayName = "Artifacts.Readme";
 
 /** The folder's loading look: the head-commit row (with `commits`), then entries. */
 function FilesSkeleton({ head }: { head: boolean }) {
@@ -391,7 +435,13 @@ export interface ArtifactsFileViewState {
   preview: boolean;
 }
 
-export type ArtifactsFileViewProps = PartProps<ArtifactsFileViewState>;
+export interface ArtifactsFileViewProps extends PartProps<ArtifactsFileViewState> {
+  /**
+   * Show the open folder's README instead of `location.file`, as if it were
+   * open: for layouts that put the tree beside a folder. Reads `readme`.
+   */
+  readme?: boolean;
+}
 
 /** Plain text with line numbers: the default `renderCode`. */
 export function ArtifactsPlainCode({
@@ -481,24 +531,36 @@ function CopyPathButton({ path }: { path: string }) {
 export function ArtifactsFileView(props: ArtifactsFileViewProps) {
   const { location } = useArtifacts();
   // A fresh view per file, so one file's Preview/Code choice does not carry over.
-  return <FileViewInner key={location?.file ?? ""} {...props} />;
+  return (
+    <FileViewInner
+      key={props.readme ? `readme:${location?.path}` : (location?.file ?? "")}
+      {...props}
+    />
+  );
 }
 ArtifactsFileView.displayName = "Artifacts.FileView";
 
-function FileViewInner({ className, render }: ArtifactsFileViewProps) {
+function FileViewInner({
+  readme: asReadme = false,
+  className,
+  render,
+}: ArtifactsFileViewProps) {
   const { location, props, labels, navigate } = useArtifacts();
   const [preview, setPreview] = useState(true);
   const [showAll, setShowAll] = useState(false);
-  useNeed("file");
+  useNeed(asReadme ? "tree" : "file");
+  const readmeEntry = asReadme ? findReadme(props.tree?.data) : undefined;
+  const file =
+    asReadme && location
+      ? readmeEntry && joinPath(location.path, readmeEntry.name)
+      : location?.file;
+  const source = asReadme ? props.readme : props.file;
   // A resource that lags behind (`placeholderData`) still holds the last
   // file: treat it as loading until it matches.
   const lagging = Boolean(
-    props.file?.data &&
-    location?.file &&
-    props.file.data.path.replace(/^\//, "") !== location.file,
+    source?.data && file && source.data.path.replace(/^\//, "") !== file,
   );
-  const resource =
-    lagging && props.file ? { ...props.file, data: undefined } : props.file;
+  const resource = lagging && source ? { ...source, data: undefined } : source;
   const data = resource?.data;
   const lines = useMemo(
     () => (data && !data.isBinary ? splitLines(data.file.contents) : []),
@@ -513,8 +575,8 @@ function FileViewInner({ className, render }: ArtifactsFileViewProps) {
 
   // A path that turns out to be a folder (a Markdown link without a
   // trailing slash) opens the folder instead, replacing the history entry.
-  const file = location?.file;
   const isFolder =
+    !asReadme &&
     Boolean(file && resource?.error && !data) &&
     (resource?.error?.code === "IS_DIRECTORY" ||
       Boolean(props.paths?.data?.some((p) => p.startsWith(`${file}/`))));
@@ -527,8 +589,13 @@ function FileViewInner({ className, render }: ArtifactsFileViewProps) {
     }
   }, [isFolder, location, file, navigate]);
 
-  if (!location?.file) return null;
-  const path = location.file;
+  if (!file) {
+    // Until the folder lists, its README is not known yet.
+    return asReadme && props.tree && !props.tree.data && !props.tree.error ? (
+      <FileViewSkeleton />
+    ) : null;
+  }
+  const path = file;
   const name = baseName(path);
   const kind: ArtifactsFileViewState["kind"] = !data
     ? undefined
@@ -555,6 +622,13 @@ function FileViewInner({ className, render }: ArtifactsFileViewProps) {
         {staleError(resource, labels.openFileFailed(name))}
         <div className={SECTION_TITLE_CLASSES}>
           <ArtifactsFileTreeButton />
+          {asReadme && (
+            // Nothing else names it: the path bar shows the folder.
+            <span className="flex items-center gap-1.5">
+              <FileTextIcon className="size-3.5" />
+              {name}
+            </span>
+          )}
           <span className="font-normal">
             {kind === "text" || kind === "markdown"
               ? `${labels.lines(data.lineCount ?? lines.length)} · `

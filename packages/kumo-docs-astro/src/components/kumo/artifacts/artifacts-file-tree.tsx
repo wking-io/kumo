@@ -61,15 +61,21 @@ const byName = (a: string, b: string) =>
 const MAX_TREE_ENTRIES = 1000;
 
 const TREE_ROW_CLASSES =
-  "flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md py-1 pr-2 text-left text-sm text-kumo-default no-underline hover:bg-kumo-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-brand data-current:bg-kumo-tint data-current:font-medium";
+  "flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md py-1 pr-2 text-left text-sm text-kumo-default no-underline hover:bg-kumo-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-brand data-current:bg-kumo-tint data-current:font-medium data-shown:bg-kumo-tint data-shown:font-medium";
 
 /** Indent per level; no token fits a depth-based inset. */
 const indent = (depth: number) => ({ paddingLeft: 8 + depth * 14 });
 
-export type ArtifactsFileTreeProps = PartProps<{
+export interface ArtifactsFileTreeProps extends PartProps<{
   /** The open file, if any. */
   file: string | null | undefined;
-}>;
+}> {
+  /**
+   * The file to mark as showing. Default `location.file`; a layout that
+   * shows a folder's README beside the tree passes the README's path.
+   */
+  current?: string;
+}
 
 /**
  * Every file at the current ref as a tree, for moving between files. The
@@ -78,6 +84,7 @@ export type ArtifactsFileTreeProps = PartProps<{
  * folder and Left closes it.
  */
 export function ArtifactsFileTree({
+  current,
   className,
   render,
 }: ArtifactsFileTreeProps) {
@@ -85,23 +92,27 @@ export function ArtifactsFileTree({
   useNeed("paths");
   const paths = props.paths?.data;
   const tree = useMemo(() => buildTree(paths ?? []), [paths]);
-  const file = location?.file;
-  const [open, setOpen] = useState(() => new Set(ancestorsOf(file)));
+  const file = current ?? location?.file;
+  // The open file's folders, or the open folder and its parents.
+  const reveal = file ?? (location?.path ? `${location.path}/` : null);
+  const [open, setOpen] = useState(() => new Set(ancestorsOf(reveal)));
   // A file opened elsewhere (Find a file, a link) opens its folders too.
-  const [shown, setShown] = useState(file);
-  if (file !== shown) {
-    setShown(file);
-    setOpen((was) => new Set([...was, ...ancestorsOf(file)]));
+  const [shown, setShown] = useState(reveal);
+  if (reveal !== shown) {
+    setShown(reveal);
+    setOpen((was) => new Set([...was, ...ancestorsOf(reveal)]));
   }
   const box = useRef<HTMLElement>(null);
   useEffect(() => {
     // Scroll the tree, not the page, to the open file.
-    const current = box.current?.querySelector<HTMLElement>("[data-current]");
-    if (!box.current || !current) return;
-    const top = current.offsetTop - box.current.clientHeight / 3;
+    const row = box.current?.querySelector<HTMLElement>(
+      "[data-current], [data-shown]",
+    );
+    if (!box.current || !row) return;
+    const top = row.offsetTop - box.current.clientHeight / 3;
     if (
-      current.offsetTop < box.current.scrollTop ||
-      current.offsetTop > box.current.scrollTop + box.current.clientHeight
+      row.offsetTop < box.current.scrollTop ||
+      row.offsetTop > box.current.scrollTop + box.current.clientHeight
     ) {
       box.current.scrollTop = Math.max(0, top);
     }
@@ -176,6 +187,9 @@ export function ArtifactsFileTree({
                   to={{ repo: location.repo, ref: location.ref, file: path }}
                   // Focus stays here, so the next file is one key away.
                   focus={false}
+                  data-shown={
+                    current !== undefined && path === current ? "" : undefined
+                  }
                   data-artifacts-row=""
                   onKeyDown={onRowKeyDown}
                   className={TREE_ROW_CLASSES}

@@ -82,6 +82,8 @@ export interface ArtifactsRepoBrowserProps extends PartProps<ArtifactsRepoBrowse
    * `false` to embed one repository on its own.
    */
   back?: boolean;
+  /** Replaces `Artifacts.RepoContent` under the header, tabs and path bar. */
+  children?: ReactNode;
 }
 
 /**
@@ -120,6 +122,7 @@ ArtifactsRepoContent.displayName = "Artifacts.RepoContent";
  */
 export function ArtifactsRepoBrowser({
   back = true,
+  children,
   className,
   render,
 }: ArtifactsRepoBrowserProps) {
@@ -158,7 +161,7 @@ export function ArtifactsRepoBrowser({
             <ArtifactsRepoHeader back={back} />
             <ArtifactsRepoTabs />
             <ArtifactsPathBar />
-            <ArtifactsRepoContent />
+            {children ?? <ArtifactsRepoContent />}
           </>
         ),
     },
