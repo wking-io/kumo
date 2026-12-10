@@ -298,7 +298,7 @@ function FileViewSkeleton() {
         <ArtifactsSkeletonText size="xs" width={100} className="w-24" />
         <span className="flex-1" />
         <ArtifactsSkeletonShape className="size-6.5 rounded-md" />
-        <ArtifactsSkeletonShape className="h-6.5 w-24 rounded-md" />
+        <ArtifactsSkeletonShape className="size-6.5 rounded-md" />
       </div>
       <div className="grid py-2.5 font-mono text-xs leading-5">
         {Array.from({ length: 12 }, (_, index) => (
@@ -569,11 +569,13 @@ function FileViewInner({ className, render }: ArtifactsFileViewProps) {
           {canDownload(data) && (
             <Button
               size="sm"
+              shape="square"
+              variant="ghost"
               icon={<DownloadSimpleIcon />}
+              aria-label={labels.download}
+              title={labels.download}
               onClick={() => download(data)}
-            >
-              {labels.download}
-            </Button>
+            />
           )}
         </div>
         {(kind === "text" || kind === "markdown") && tooBig ? (
