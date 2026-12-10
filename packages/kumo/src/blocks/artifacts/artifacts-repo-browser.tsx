@@ -387,7 +387,11 @@ export function ArtifactsRepoHeader({
                 to={null}
                 aria-label={labels.backToRepositories}
                 className={cn(
-                  buttonVariants({ variant: "ghost", size: "lg", shape: "square" }),
+                  buttonVariants({
+                    variant: "ghost",
+                    size: "lg",
+                    shape: "square",
+                  }),
                   "col-start-1 row-start-1 sm:hidden",
                 )}
               >
@@ -582,10 +586,17 @@ export function ArtifactsRepoMenu({ className }: { className?: string }) {
               shape="square"
               variant="ghost"
               // A thumb-sized target on phones; Button has no per-breakpoint size.
-              className={cn(!actions && "sm:hidden", "max-sm:size-10", className)}
+              className={cn(
+                !actions && "sm:hidden",
+                "max-sm:size-10",
+                className,
+              )}
               // The same 20px as the back arrow beside it on phones.
               icon={
-                <DotsThreeVerticalIcon weight="bold" className="max-sm:size-5" />
+                <DotsThreeVerticalIcon
+                  weight="bold"
+                  className="max-sm:size-5"
+                />
               }
               aria-label={labels.repositoryActions}
               title={labels.repositoryActions}
@@ -690,7 +701,11 @@ function SheetAction({
 }
 
 /** The action sheet's rows, grouped: the repository, the open file, then Delete on its own. */
-function RepoActionRows({ choose }: { choose: (next: RepoDialog | null) => void }) {
+function RepoActionRows({
+  choose,
+}: {
+  choose: (next: RepoDialog | null) => void;
+}) {
   const { location, props, labels, navigate } = useArtifacts();
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -786,7 +801,9 @@ function CloneSheet({ open, onOpenChange, finalFocus }: ActionDialogProps) {
   return (
     <LayerDialog open={open} onOpenChange={onOpenChange}>
       <LayerDialog.Content finalFocus={finalFocus}>
-        <LayerDialog.Title>{labels.cloneTitle(location?.repo ?? "")}</LayerDialog.Title>
+        <LayerDialog.Title>
+          {labels.cloneTitle(location?.repo ?? "")}
+        </LayerDialog.Title>
         <LayerDialog.Body>
           <div className="grid gap-3">
             <CloneBody />
@@ -1248,7 +1265,9 @@ export function ArtifactsRepoTabs({
   }
   // Phones reach Tokens from the action sheet; the tab shows only while open.
   const phoneHidden = (value: ArtifactsTab) =>
-    value === "tokens" && location.tab !== "tokens" ? "max-sm:hidden" : undefined;
+    value === "tokens" && location.tab !== "tokens"
+      ? "max-sm:hidden"
+      : undefined;
   const routerOwnsClicks =
     props.location !== undefined && props.onLocationChange === undefined;
 
@@ -1694,9 +1713,13 @@ function BranchSheetBody({ close }: { close: () => void }) {
         />
       )}
       <div ref={rows} data-artifacts-rows="">
-        <ArtifactsSheetGroup title={labels.branches}>{branchRows}</ArtifactsSheetGroup>
+        <ArtifactsSheetGroup title={labels.branches}>
+          {branchRows}
+        </ArtifactsSheetGroup>
         <ArtifactsSheetGroup title={labels.tags}>{tagRows}</ArtifactsSheetGroup>
-        <ArtifactsSheetGroup title={labels.commitRef}>{otherRows}</ArtifactsSheetGroup>
+        <ArtifactsSheetGroup title={labels.commitRef}>
+          {otherRows}
+        </ArtifactsSheetGroup>
         {branchRows.length + tagRows.length + otherRows.length === 0 && (
           <p className="m-0 py-6 text-center text-sm text-kumo-subtle">
             {labels.noRefMatches}
@@ -1788,7 +1811,12 @@ export function ArtifactsPathBar({
             the root. Phones with `paths` get the file button instead. */}
           {files && deep && !searching && (
             <ArtifactsBreadcrumbs
-              className={cn("flex-1", props.has.paths && "max-sm:hidden")}
+              className={cn(
+                // 12px from the picker, a step more than the bar's gap, so
+                // the crumbs don't read as part of the picker.
+                "ml-1 flex-1",
+                props.has.paths && "max-sm:hidden",
+              )}
             />
           )}
           {files && props.has.paths && (

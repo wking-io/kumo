@@ -267,7 +267,10 @@ export function ArtifactsHeadCommit() {
     // the commit while only the message reacts on hover.
     <div className={cn(ROW_CLASSES, "relative text-xs")}>
       {/* Phones keep the avatar: the message gets the room. */}
-      <ArtifactsAuthorLabel person={head.author} nameClassName="max-sm:hidden" />
+      <ArtifactsAuthorLabel
+        person={head.author}
+        nameClassName="max-sm:hidden"
+      />
       <ArtifactsLink
         to={{
           repo: location.repo,

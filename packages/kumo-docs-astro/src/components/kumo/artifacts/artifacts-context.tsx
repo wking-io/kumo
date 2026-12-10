@@ -899,7 +899,9 @@ export function ArtifactsProvider({
       ? resolveLocation(withNamespace(current) as ArtifactsRepoLocation)
       : null;
   // Each file opened goes to the front of the repository's recent files.
-  const recentRepo = location ? `${location.namespace ?? ""}/${location.repo}` : "";
+  const recentRepo = location
+    ? `${location.namespace ?? ""}/${location.repo}`
+    : "";
   const seen = `${recentRepo}\n${location?.file ?? ""}`;
   if (seen !== recent.seen) {
     const kept = recent.repo === recentRepo ? recent.files : [];
@@ -907,7 +909,9 @@ export function ArtifactsProvider({
     setRecent({
       seen,
       repo: recentRepo,
-      files: file ? [file, ...kept.filter((f) => f !== file)].slice(0, 5) : kept,
+      files: file
+        ? [file, ...kept.filter((f) => f !== file)].slice(0, 5)
+        : kept,
     });
   }
   const has: Record<ArtifactsDataName, boolean> = {

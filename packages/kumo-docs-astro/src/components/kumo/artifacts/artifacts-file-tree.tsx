@@ -315,7 +315,9 @@ export function ArtifactsFileSheet({ className }: { className?: string }) {
   const [open, setOpen] = useState(false);
   // Picking a file sends focus into it, so closing must not pull it back.
   const picked = useRef(false);
-  const place = location ? `${location.ref}\n${location.file ?? location.path}` : "";
+  const place = location
+    ? `${location.ref}\n${location.file ?? location.path}`
+    : "";
   const [shown, setShown] = useState(place);
   if (place !== shown) {
     setShown(place);
@@ -419,7 +421,11 @@ function FileSheetBody({
     skeleton: (
       <div className="grid gap-4 py-3">
         {SKELETON_WIDTHS.slice(0, 6).map((width, index) => (
-          <ArtifactsSkeletonText key={index} width={width / 2} delay={index * 0.08} />
+          <ArtifactsSkeletonText
+            key={index}
+            width={width / 2}
+            delay={index * 0.08}
+          />
         ))}
       </div>
     ),
@@ -483,7 +489,9 @@ function FileSheetBody({
         placeholder={labels.findFile}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
-            rows.current?.querySelector<HTMLElement>("[data-artifacts-row]")?.click();
+            rows.current
+              ?.querySelector<HTMLElement>("[data-artifacts-row]")
+              ?.click();
           }
         }}
       />
@@ -515,7 +523,10 @@ function FileSheetBody({
                     <span key={target} className="flex items-center gap-x-1">
                       {index > 0 && <span aria-hidden>/</span>}
                       {last ? (
-                        <span aria-current="location" className="text-kumo-default">
+                        <span
+                          aria-current="location"
+                          className="text-kumo-default"
+                        >
                           {part}
                         </span>
                       ) : (
@@ -541,7 +552,10 @@ function FileSheetBody({
                       className={SHEET_ROW_CLASSES}
                       onClick={() => go(joinPath(base, entry))}
                     >
-                      <FolderIcon weight="fill" className="size-5 shrink-0 text-kumo-brand" />
+                      <FolderIcon
+                        weight="fill"
+                        className="size-5 shrink-0 text-kumo-brand"
+                      />
                       <span className="min-w-0 flex-1 truncate">{entry}</span>
                       <CaretRightIcon className="size-4 shrink-0 text-kumo-subtle" />
                     </button>
