@@ -247,11 +247,12 @@ export async function add(blockName: string | undefined): Promise<void> {
 
   // Show import path
   console.log(`\n🎉 Successfully installed ${blockName}!`);
-  console.log(`\nYou can now import it in your project:\n`);
-
-  // Calculate the relative import path from the block file
+  // The file it was copied to, from the project root. An import needs a
+  // path relative to the importing file (or the app's alias), so say that.
   const blockFile = block.files[0].replace(/\.tsx?$/, "");
-  const importPath = join(config.blocksDir, blockFile).replace(/\\/g, "/");
-
-  console.log(`  import { ${blockName} } from "${importPath}";`);
+  const installedAt = join(config.blocksDir, blockFile).replace(/\\/g, "/");
+  console.log(
+    `\nImport it from ${installedAt}, relative to your file or through your path alias:\n`,
+  );
+  console.log(`  import { ${blockName} } from "./${installedAt}";`);
 }
