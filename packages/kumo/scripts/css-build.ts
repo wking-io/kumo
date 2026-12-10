@@ -2,6 +2,7 @@ import { copyFileSync, mkdirSync, existsSync, readdirSync, statSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import { execSync } from "child_process";
+import { isBlockSourceFile } from "./component-registry/utils.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -83,12 +84,12 @@ function copyBlockFiles(srcDir: string, destDir: string): void {
       mkdirSync(blockDestPath, { recursive: true });
     }
 
-    // Copy only .tsx files (source files needed by CLI)
+    // Copy only the source files the CLI installs (see getBlockFiles).
     // We skip index.ts barrel files to avoid TypeScript resolution issues
     // in other packages that might reference dist/src/blocks
     const files = readdirSync(blockSrcPath);
     for (const file of files) {
-      if (file.endsWith(".tsx")) {
+      if (isBlockSourceFile(file)) {
         const srcFile = join(blockSrcPath, file);
         const destFile = join(blockDestPath, file);
         // Only copy if it's a file (not directory)

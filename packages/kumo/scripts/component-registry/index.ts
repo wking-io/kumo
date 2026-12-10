@@ -836,11 +836,15 @@ async function generateRegistry(): Promise<GenerateRegistryResult> {
   // Process block results and build BlockSchema with files and dependencies
   for (const result of blockResults) {
     const blockConfig = BLOCKS.find((b) => b.name === result.name)!;
-    const mainFilePath = join(blockConfig.sourceDir, blockConfig.sourceFile);
-
-    // Extract dependencies and files
-    const dependencies = extractBlockDependencies(mainFilePath);
+    // Extract files, then the Kumo components any of them import
     const files = getBlockFiles(blockConfig.sourceDir, blockConfig.dirName);
+    const dependencies = [
+      ...new Set(
+        files.flatMap((file) =>
+          extractBlockDependencies(join(blockConfig.sourceDir, file)),
+        ),
+      ),
+    ].sort();
 
     blocks[result.name] = {
       ...result.schema,
