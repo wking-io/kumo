@@ -603,17 +603,27 @@ const Mermaid = lazy(() => import("./mermaid-preview"));
 
   <p>
     Here <code>renderCode</code> is Kumo's <code>CodeHighlighted</code>
-    (Shiki), Markdown is overridden with <code>react-markdown</code>, and
-    HTML is turned on. Every other file type uses the built-ins: open
-    <code> data/</code>, <code>docs/runbook.pdf</code>, <code>assets/</code>
-    or <code>public/receipt.html</code>.
+    (Shiki), Markdown is overridden with <code>react-markdown</code>, HTML
+    is turned on, and <code>.todo</code> files, which the block doesn't
+    know, get a small checklist renderer (<code>docs/launch.todo</code>).
+    Every other file type uses the built-ins: open <code>data/</code>,
+    <code> docs/runbook.pdf</code>, <code>assets/</code> or
+    <code> public/receipt.html</code>.
   </p>
 
 ```tsx
 <Artifacts
   {...data}
   renderCode={(input) => <HighlightedCode {...input} />}
-  previews={{ markdown: (input) => <GfmMarkdown {...input} />, html: true }}
+  previews={{
+    markdown: (input) => <GfmMarkdown {...input} />,
+    html: true,
+    todo: {
+      match: { extensions: ["todo"] },
+      label: "Checklist",
+      render: (input) => <TodoPreview {...input} />,
+    },
+  }}
 />
 ```
 

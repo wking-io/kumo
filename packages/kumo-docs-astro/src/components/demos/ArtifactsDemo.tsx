@@ -1,3 +1,4 @@
+import { CheckSquareIcon, SquareIcon } from "@phosphor-icons/react";
 import {
   forwardRef,
   useEffect,
@@ -374,10 +375,6 @@ function GfmMarkdown({ text, linkTo }: ArtifactsPreviewInput) {
   );
 }
 
-/**
- * Overrides one built-in: Markdown through react-markdown. The rest stay,
- * and HTML (opt-in) is turned on.
- */
 const SHIKI_LANGUAGES: ComponentProps<typeof ShikiProvider>["languages"] = [
   "tsx",
   "typescript",
@@ -388,9 +385,49 @@ const SHIKI_LANGUAGES: ComponentProps<typeof ShikiProvider>["languages"] = [
   "html",
 ];
 
+/** A type the block doesn't know: `[x] done` / `[ ] open` lines as a checklist. */
+function TodoPreview({ text }: ArtifactsPreviewInput) {
+  const items = text
+    .split("\n")
+    .map((line) => line.match(/^\s*\[( |x)\]\s+(.*)$/i))
+    .filter((match) => match !== null);
+  return (
+    <ul className="flex flex-col gap-2 px-4 py-3 text-sm">
+      {items.map(([, mark, label], i) => {
+        const done = mark.toLowerCase() === "x";
+        const Icon = done ? CheckSquareIcon : SquareIcon;
+        return (
+          <li key={i} className="flex items-center gap-2">
+            <Icon
+              aria-label={done ? "Done" : "Open"}
+              weight={done ? "fill" : "regular"}
+              className={
+                done ? "size-4 text-kumo-success" : "size-4 text-kumo-subtle"
+              }
+            />
+            <span className={done ? "text-kumo-subtle line-through" : ""}>
+              {label}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/**
+ * Overrides one built-in (Markdown through react-markdown), turns on HTML
+ * (opt-in), and adds one type the block doesn't know (`.todo`). The other
+ * built-ins stay.
+ */
 const DEMO_PREVIEWS: ArtifactsPreviews = {
   markdown: (input) => <GfmMarkdown {...input} />,
   html: true,
+  todo: {
+    match: { extensions: ["todo"] },
+    label: "Checklist",
+    render: (input) => <TodoPreview {...input} />,
+  },
 };
 
 /**
@@ -584,6 +621,7 @@ const PREVIEW_SAMPLES: Record<string, string> = {
   Audio: "assets/chime.wav",
   Video: "assets/clip.webm",
   "HTML (turned on)": "public/receipt.html",
+  "Custom (.todo)": "docs/launch.todo",
 };
 
 const START_PLACES: Record<string, ArtifactsLocation | null> = {

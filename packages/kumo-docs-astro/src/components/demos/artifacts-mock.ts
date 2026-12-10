@@ -426,6 +426,8 @@ const CHECKOUT_MAIN: FileMap = {
   "assets/chime.wav": { binary: CHIME.size, url: CHIME.url },
   "assets/clip.webm": { binary: 4389, url: CLIP_WEBM },
   "public/receipt.html": RECEIPT_HTML,
+  "docs/launch.todo":
+    "[x] Cart and checkout routes\n[x] Stripe webhooks\n[ ] Refunds\n[ ] Load test at 10x traffic\n",
 };
 
 const CHECKOUT_FEATURE: FileMap = {

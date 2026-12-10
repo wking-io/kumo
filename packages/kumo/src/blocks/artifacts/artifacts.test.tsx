@@ -652,6 +652,32 @@ describe("Artifacts", () => {
     expect(screen.queryByRole("tab", { name: "Preview" })).toBeNull();
   });
 
+  it("shows unknown types as code, and adds a new type next to the built-ins", () => {
+    // No preview matches: code, with no Preview / Code switch.
+    openFile("notes.xyz", "plain words");
+    expect(screen.queryByRole("tab", { name: "Preview" })).toBeNull();
+    expect(screen.getByText("plain words")).toBeTruthy();
+    // A new id with `match` and `render` opens on its preview, with a switch.
+    const previews = {
+      mermaid: {
+        match: { extensions: ["mmd"] },
+        label: "Diagram",
+        render: ({ text }: { text: string }) => <p>diagram: {text}</p>,
+      },
+    };
+    openFile("diagram.mmd", "graph TD", { previews });
+    expect(screen.getByText("diagram: graph TD")).toBeTruthy();
+    expect(
+      screen
+        .getByRole("tab", { name: "Diagram" })
+        .getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(screen.getByRole("tab", { name: "Code" })).toBeTruthy();
+    // The built-ins still apply.
+    openFile("a.csv", "a,b", { previews });
+    expect(screen.getByRole("table")).toBeTruthy();
+  });
+
   it("asks before previewing past maxBytes, and caps a table's rows", () => {
     const rows = Array.from({ length: 1002 }, (_, i) => `r${i}`).join("\n");
     renderBlock({
