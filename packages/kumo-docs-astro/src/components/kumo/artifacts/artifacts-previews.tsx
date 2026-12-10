@@ -110,11 +110,12 @@ const HTML_POLICY = `<meta http-equiv="Content-Security-Policy" content="default
  * forms, popups or same-origin access) and a policy that blocks requests.
  */
 function HtmlPreview({ text, path }: ArtifactsPreviewInput) {
-  // After the doctype, so the page keeps its standards mode.
-  const page = text.replace(
-    /^(\s*<!doctype[^>]*>)?/i,
-    (doctype) => doctype + HTML_POLICY,
-  );
+  // After the doctype, so the page keeps its standards mode. Scripts are
+  // dropped only so the browser doesn't log a blocked script for each
+  // one; the sandbox is what stops them.
+  const page = text
+    .replace(/<script\b[\s\S]*?(<\/script\s*>|$)/gi, "")
+    .replace(/^(\s*<!doctype[^>]*>)?/i, (doctype) => doctype + HTML_POLICY);
   return (
     <iframe
       sandbox=""
