@@ -101,7 +101,10 @@ export function ArtifactsRepoContent() {
   // From `lg`, the tree sits beside the file; below, the file bar opens it.
   return (
     <div className="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <ArtifactsFileTree className="border-r border-kumo-hairline max-lg:hidden lg:sticky lg:top-0 lg:max-h-svh lg:self-start" />
+      {/* The column runs the full height, so its border does; the tree sticks inside it. */}
+      <div className="border-r border-kumo-hairline max-lg:hidden">
+        <ArtifactsFileTree className="sticky top-0 max-h-svh" />
+      </div>
       <div className="min-w-0">
         <ArtifactsFileView />
       </div>
