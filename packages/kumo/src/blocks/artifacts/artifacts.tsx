@@ -15,6 +15,7 @@ import {
   ArtifactsCommitView,
 } from "./artifacts-commits";
 import {
+  ARTIFACTS_DEFAULT_PREVIEWS,
   ArtifactsFiles,
   ArtifactsFileView,
   ArtifactsFinder,
@@ -172,7 +173,9 @@ export type {
   ArtifactsReposArgs,
   ArtifactsNavigateDetails,
   ArtifactsRenderCodeInput,
-  ArtifactsRenderMarkdownInput,
+  ArtifactsPreview,
+  ArtifactsPreviewInput,
+  ArtifactsPreviewMatch,
   ArtifactsRootState,
   ArtifactsLinkProps,
   ArtifactsStatus,
@@ -181,6 +184,7 @@ export type {
   PartProps,
 } from "./artifacts-context";
 export type * from "./artifacts-types";
+export { ARTIFACTS_DEFAULT_PREVIEWS };
 export {
   ARTIFACTS_DEFAULT_LABELS,
   type ArtifactsLabels,
@@ -188,6 +192,7 @@ export {
 export {
   defaultCloneCommands,
   findPaths,
+  findPreview,
   findReadme,
   formatLocation,
   httpsRemote,

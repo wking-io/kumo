@@ -223,6 +223,11 @@ export interface ArtifactsRepoLocation {
   path?: string;
   /** The open file, on the files tab. */
   file?: string | null;
+  /**
+   * Show the open file's Code instead of its Preview (`plain=1` in
+   * `formatLocation`, as on GitHub). Only files with a Preview read it.
+   */
+  plain?: boolean;
   /** The open commit, on the commits tab. */
   commit?: string | null;
 }

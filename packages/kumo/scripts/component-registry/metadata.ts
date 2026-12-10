@@ -695,7 +695,7 @@ export const PROP_TYPE_OVERRIDES: Record<string, Record<string, string>> = {
       "(input: ArtifactsCloneInput) => Partial<ArtifactsCloneCommands>",
     getAuthor: "(person: ArtifactsPerson) => ArtifactsAuthor | undefined",
     renderCode: "(input: ArtifactsRenderCodeInput) => ReactNode",
-    renderMarkdown: "(input: ArtifactsRenderMarkdownInput) => ReactNode",
+    previews: "readonly ArtifactsPreview[]",
   },
   Code: {
     values: "Record<string, { value: string; highlight?: boolean }>",

@@ -1,5 +1,6 @@
 import { forwardRef, useState } from "react";
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -12,10 +13,13 @@ import {
   type LinkComponentProps,
 } from "../../utils/link-provider";
 import {
+  ARTIFACTS_DEFAULT_PREVIEWS,
   Artifacts,
   defaultCloneCommands,
+  findPreview,
   formatLocation,
   parseLocation,
+  type ArtifactsFile,
   type ArtifactsLocation,
   type ArtifactsProps,
 } from "./artifacts";
@@ -84,6 +88,20 @@ function renderBlock(props: Partial<ArtifactsProps> = {}) {
     />,
   );
 }
+
+/** Which of a fixed set of previews `findPreview` picks for a file. */
+const pick = (path: string, more: Partial<ArtifactsFile> = {}) =>
+  findPreview(
+    [
+      { id: "sniff", match: { test: (f) => f.file.contents === "{}" } },
+      { id: "name", match: { names: ["Package.JSON"] } },
+      { id: "json", match: { extensions: ["json"] } },
+      { id: "geo", match: { extensions: ["geo.json"] } },
+      { id: "json2", match: { extensions: ["JSON"] } },
+      { id: "png", match: { extensions: ["png"] }, needs: "url" as const },
+    ],
+    { path, file: { contents: "{}" }, ...more },
+  )?.id;
 
 describe("Artifacts", () => {
   it("navigates on its own when uncontrolled, and reports each move", () => {
@@ -277,9 +295,10 @@ describe("Artifacts", () => {
       ref: "feature/x",
       tab: "files" as const,
       file: "src/a b.ts",
+      plain: true,
     };
     expect(formatLocation(location)).toBe(
-      "repo=site&ref=feature/x&file=src/a%20b.ts",
+      "repo=site&ref=feature/x&file=src/a%20b.ts&plain=1",
     );
     expect(parseLocation(`#${formatLocation(location)}`)).toEqual({
       repo: "site",
@@ -287,6 +306,7 @@ describe("Artifacts", () => {
       ref: "feature/x",
       path: "src",
       file: "src/a b.ts",
+      plain: true,
       commit: null,
     });
     expect(parseLocation("")).toBeNull();
@@ -558,6 +578,57 @@ describe("Artifacts", () => {
     expect(screen.queryByText("line 5999")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show all" }));
     expect(screen.getByText("line 5999")).toBeTruthy();
+  });
+
+  it("picks the most specific preview, and the later one on a tie", () => {
+    expect(pick("a/package.json")).toBe("name");
+    expect(pick("map.geo.json")).toBe("geo");
+    expect(pick("data.json")).toBe("json2");
+    expect(pick("notes.txt")).toBe("sniff");
+    // A URL preview needs a URL, else the next match wins; text previews skip binary files.
+    expect(pick("logo.png")).toBe("sniff");
+    expect(pick("logo.png", { url: "/raw/logo.png" })).toBe("png");
+    expect(pick("data.json", { isBinary: true })).toBeUndefined();
+  });
+
+  it("opens a previewed file on its Preview, with a switch to its Code", () => {
+    const onLocationChange = vi.fn();
+    renderBlock({
+      defaultLocation: { repo: "site", file: "README.md" },
+      onLocationChange,
+    });
+    expect(screen.getByRole("heading", { name: "Site" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Code" }));
+    expect(screen.queryByRole("heading", { name: "Site" })).toBeNull();
+    expect(screen.getByText("# Site")).toBeTruthy();
+    expect(onLocationChange.mock.lastCall?.[0]).toMatchObject({
+      file: "README.md",
+      plain: true,
+    });
+    // An SVG previews from its text, in an image.
+    cleanup();
+    renderBlock({
+      location: { repo: "site", file: "dot.svg" },
+      file: { data: { path: "dot.svg", file: { contents: "<svg/>" } } },
+    });
+    expect(screen.getByRole("img", { name: "dot.svg" })).toBeTruthy();
+  });
+
+  it("asks before previewing past a preview's maxBytes", () => {
+    const csv = {
+      id: "csv",
+      match: { extensions: ["csv"] },
+      maxBytes: 8,
+      render: ({ text }: { text: string }) => <p>rows: {text}</p>,
+    };
+    renderBlock({
+      previews: [...ARTIFACTS_DEFAULT_PREVIEWS, csv],
+      location: { repo: "site", file: "a.csv" },
+      file: { data: { path: "a.csv", file: { contents: "a,b\n1,2\n3,4" } } },
+    });
+    expect(screen.queryByText(/rows:/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show anyway" }));
+    expect(screen.getByText(/rows:/)).toBeTruthy();
   });
 
   it("moves focus into the view it opens", async () => {
