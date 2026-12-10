@@ -346,14 +346,14 @@ describe("Artifacts", () => {
         }
       />,
     );
-    const tree = screen.getByRole("navigation", { name: "Files" });
+    const fileTree = screen.getByRole("navigation", { name: "Files" });
     // The open file's folder starts open, with the file marked current.
     expect(
-      within(tree)
+      within(fileTree)
         .getByRole("button", { name: "src" })
         .getAttribute("aria-expanded"),
     ).toBe("true");
-    const next = within(tree).getByText("app.ts").closest("button")!;
+    const next = within(fileTree).getByText("app.ts").closest("button")!;
     next.focus();
     fireEvent.click(next);
 
@@ -363,7 +363,7 @@ describe("Artifacts", () => {
       ).toBeTruthy(),
     );
     expect(document.activeElement).toBe(
-      within(tree).getByText("app.ts").closest("button"),
+      within(fileTree).getByText("app.ts").closest("button"),
     );
   });
 
