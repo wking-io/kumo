@@ -4,6 +4,7 @@ import {
   useMemo,
   useState,
   type AnchorHTMLAttributes,
+  type ComponentProps,
   type MouseEvent,
 } from "react";
 import ReactMarkdown from "react-markdown";
@@ -377,6 +378,16 @@ function GfmMarkdown({ text, linkTo }: ArtifactsPreviewInput) {
  * Overrides one built-in: Markdown through react-markdown. The rest stay,
  * and HTML (opt-in) is turned on.
  */
+const SHIKI_LANGUAGES: ComponentProps<typeof ShikiProvider>["languages"] = [
+  "tsx",
+  "typescript",
+  "javascript",
+  "json",
+  "bash",
+  "css",
+  "html",
+];
+
 const DEMO_PREVIEWS: ArtifactsPreviews = {
   markdown: (input) => <GfmMarkdown {...input} />,
   html: true,
@@ -394,18 +405,7 @@ export function ArtifactsRenderersDemo() {
   });
 
   return (
-    <ShikiProvider
-      engine="javascript"
-      languages={[
-        "tsx",
-        "typescript",
-        "javascript",
-        "json",
-        "bash",
-        "css",
-        "html",
-      ]}
-    >
+    <ShikiProvider engine="javascript" languages={SHIKI_LANGUAGES}>
       <Artifacts
         {...demoProps(api)}
         location={location}
@@ -506,14 +506,24 @@ const isDemoMode = (value: string | null): value is DemoMode =>
 
 /**
  * The whole block on its own page, for one iframe of the viewport review.
- * `?mode=` picks the demo API and `?ns=` one namespace (default: both,
- * listed together); the place lives in the URL fragment,
+ * `?mode=` picks the demo API, `?ns=` one namespace (default: both,
+ * listed together) and `?avatars=` default, static (photos) or async, as in
+ * the hero. Code and previews match the docs' renderers demo: Shiki,
+ * react-markdown, HTML on. The place lives in the URL fragment,
  * so each frame keeps its own and Back works inside it.
  */
 export function ArtifactsViewportFrame() {
   const params = new URLSearchParams(window.location.search);
   const mode = params.get("mode");
   const only = params.get("ns");
+  const avatars = params.get("avatars");
+  const loadAuthors = useMemo(() => createDemoLoadAuthors(() => {}), []);
+  const authorProps: Partial<ArtifactsProps> =
+    avatars === "default"
+      ? { getAuthor: undefined }
+      : avatars === "async"
+        ? { getAuthor: demoGetAuthor, loadAuthors }
+        : { getAuthor: demoGetAuthorWithPhotos };
   const api = useMemo(
     () =>
       createDemoApi({
@@ -533,18 +543,23 @@ export function ArtifactsViewportFrame() {
 
   return (
     <main className="min-h-screen p-3 sm:p-6">
-      <Artifacts
-        {...demoProps(api)}
-        namespace={only ?? DEMO_NAMESPACES}
-        location={location}
-        getHref={(next) => `#${formatLocation(next)}`}
-        onLocationChange={(next, { replace }) => {
-          const url = `${window.location.search}#${formatLocation(next)}`;
-          if (replace) window.history.replaceState(null, "", url);
-          else window.history.pushState(null, "", url);
-          setLocation(next);
-        }}
-      />
+      <ShikiProvider engine="javascript" languages={SHIKI_LANGUAGES}>
+        <Artifacts
+          {...demoProps(api)}
+          {...authorProps}
+          renderCode={(input) => <HighlightedCode {...input} />}
+          previews={DEMO_PREVIEWS}
+          namespace={only ?? DEMO_NAMESPACES}
+          location={location}
+          getHref={(next) => `#${formatLocation(next)}`}
+          onLocationChange={(next, { replace }) => {
+            const url = `${window.location.search}#${formatLocation(next)}`;
+            if (replace) window.history.replaceState(null, "", url);
+            else window.history.pushState(null, "", url);
+            setLocation(next);
+          }}
+        />
+      </ShikiProvider>
     </main>
   );
 }
@@ -556,6 +571,21 @@ const VIEWPORTS = [
   { name: "Mobile", width: 390, height: 844 },
 ] as const;
 
+/** One sample file per built-in preview, plus the overridden Markdown. */
+const PREVIEW_SAMPLES: Record<string, string> = {
+  "Markdown (react-markdown)": "README.md",
+  SVG: "assets/logo.svg",
+  PNG: "assets/dot.png",
+  CSV: "data/orders.csv",
+  TSV: "data/regions.tsv",
+  JSON: "data/prices.json",
+  JSONC: "wrangler.jsonc",
+  PDF: "docs/runbook.pdf",
+  Audio: "assets/chime.wav",
+  Video: "assets/clip.webm",
+  "HTML (turned on)": "public/receipt.html",
+};
+
 const START_PLACES: Record<string, ArtifactsLocation | null> = {
   "Repository list": null,
   "Repository files": { repo: "agent-checkout-app" },
@@ -563,6 +593,12 @@ const START_PLACES: Record<string, ArtifactsLocation | null> = {
   "Code file": { repo: "agent-checkout-app", file: "src/lib/pricing.ts" },
   "Markdown file": { repo: "agent-checkout-app", file: "README.md" },
   "Binary file": { repo: "agent-checkout-app", file: "assets/receipt.png" },
+  ...Object.fromEntries(
+    Object.entries(PREVIEW_SAMPLES).map(([label, file]) => [
+      `Preview: ${label}`,
+      { repo: "agent-checkout-app", file },
+    ]),
+  ),
   Commits: { repo: "agent-checkout-app", tab: "commits" },
   Tokens: { repo: "agent-checkout-app", tab: "tokens" },
   "Create form": { view: "create" },
@@ -641,9 +677,15 @@ export function ArtifactsViewportsReview() {
   const [mode, setMode] = useState<DemoMode>("normal");
   const [place, setPlace] = useState("Repository files");
   const [fit, setFit] = useState(true);
+  const [avatars, setAvatars] = useState<AvatarMode>("static");
   const [reload, setReload] = useState(0);
 
-  const query = new URLSearchParams({ theme, mode, r: String(reload) });
+  const query = new URLSearchParams({
+    theme,
+    mode,
+    avatars,
+    r: String(reload),
+  });
   const src = `/tests/artifacts-frame?${query}#${formatLocation(START_PLACES[place] ?? null)}`;
 
   return (
@@ -687,9 +729,34 @@ export function ArtifactsViewportsReview() {
           onValueChange={(value) => setFit(value !== "actual")}
           items={{ fit: "Fit to page", actual: "Actual size" }}
         />
+        <Select
+          label="Avatars"
+          size="sm"
+          className="w-64"
+          value={avatars}
+          onValueChange={(value) =>
+            setAvatars((value as AvatarMode) ?? "static")
+          }
+          items={AVATAR_MODES}
+        />
         <Button size="sm" onClick={() => setReload((n) => n + 1)}>
           Reload all
         </Button>
+        <div className="flex w-full flex-wrap items-center gap-1.5">
+          <Text variant="secondary" size="sm">
+            Previews:
+          </Text>
+          {Object.keys(PREVIEW_SAMPLES).map((label) => (
+            <Button
+              key={label}
+              size="xs"
+              variant={place === `Preview: ${label}` ? "primary" : "secondary"}
+              onClick={() => setPlace(`Preview: ${label}`)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
       </div>
       {VIEWPORTS.map((viewport) => (
         <ViewportFrame key={viewport.name} {...viewport} src={src} fit={fit} />
