@@ -333,10 +333,13 @@ export interface ArtifactsRenderMarkdownInput {
   source: string;
   /** Path of the Markdown file, to resolve relative links and images against. */
   path: string;
-  /** Opens another file or folder of the repository, for relative links. */
-  openPath: (path: string, options?: { folder?: boolean }) => void;
-  /** The href for a repository path, when the block has `getHref`. */
-  hrefFor: (path: string, options?: { folder?: boolean }) => string | undefined;
+  /**
+   * Where a link in the file points inside the repository, as written
+   * (`../src/index.ts`, `docs/`). Render it with `<Artifacts.Link to={...}>`.
+   * `null` for web links, anchors, other schemes and links that leave the
+   * repository: render web links yourself, the rest as text.
+   */
+  linkTo: (href: string) => ArtifactsLocation | null;
 }
 
 export interface ArtifactsProps {

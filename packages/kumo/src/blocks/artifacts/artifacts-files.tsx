@@ -550,7 +550,7 @@ export function ArtifactsMarkdown({
   path,
   plain,
 }: ArtifactsMarkdownProps) {
-  const { location, props, navigate, hrefFor } = useArtifacts();
+  const { location, props } = useArtifacts();
   const at = (target: string, options?: { folder?: boolean }) => {
     if (!location) return null;
     // A link to an entry of the open folder knows whether it is a folder.
@@ -563,10 +563,13 @@ export function ArtifactsMarkdown({
       ? { repo: location.repo, ref: location.ref, path: target }
       : { repo: location.repo, ref: location.ref, file: target };
   };
-  const openPath = (target: string, options?: { folder?: boolean }) =>
-    navigate(at(target, options));
-  const hrefForPath = (target: string, options?: { folder?: boolean }) =>
-    hrefFor(at(target, options));
+  const linkTo = (href: string) => {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("#")) return null;
+    const clean = href.split(/[?#]/, 1)[0];
+    const target = resolveRelative(path, clean);
+    if (target === null) return null;
+    return at(target, { folder: clean.endsWith("/") || undefined });
+  };
 
   if (plain) {
     return (
@@ -581,8 +584,7 @@ export function ArtifactsMarkdown({
         {props.renderMarkdown({
           source,
           path,
-          openPath,
-          hrefFor: hrefForPath,
+          linkTo,
         })}
       </>
     );
@@ -603,18 +605,13 @@ export function ArtifactsMarkdown({
             </Link>
           );
         }
-        if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("#")) {
-          // Other schemes (javascript:, data:) and in-page anchors stay text.
-          return <span key={key}>{children}</span>;
-        }
-        const clean = href.split(/[?#]/, 1)[0];
-        const target = resolveRelative(path, clean);
-        if (target === null || !location)
-          return <span key={key}>{children}</span>;
+        // Other schemes (javascript:, data:), anchors and links out of the repository stay text.
+        const to = linkTo(href);
+        if (!to) return <span key={key}>{children}</span>;
         return (
           <ArtifactsLink
             key={key}
-            to={at(target, { folder: clean.endsWith("/") || undefined })}
+            to={to}
             className="text-kumo-link underline"
           >
             {children}
