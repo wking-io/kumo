@@ -178,7 +178,7 @@ ArtifactsAvatar.displayName = "Artifacts.Avatar";
 
 /**
  * Avatar, then the name (a link when the author has `href`), then an
- * "agent" badge for agents.
+ * a small "agent" label for agents.
  */
 export function ArtifactsAuthorLabel({
   person,
@@ -189,7 +189,7 @@ export function ArtifactsAuthorLabel({
   person: ArtifactsPerson;
   size?: number;
   className?: string;
-  /** On the name and agent badge, to hide them where only the avatar fits. */
+  /** On the name and agent label, to hide them where only the avatar fits. */
   nameClassName?: string;
 }) {
   const { labels } = useArtifacts();
@@ -198,7 +198,7 @@ export function ArtifactsAuthorLabel({
   return (
     <span
       className={cn(
-        // One line tall: the avatar and agent badge centre on the line
+        // One line tall: the avatar and agent label centre on the line
         // instead of making agent rows taller than the rest.
         "inline-flex h-lh min-w-0 items-center gap-1.5 align-middle",
         className,
@@ -222,12 +222,19 @@ export function ArtifactsAuthorLabel({
         </span>
       )}
       {author.agent && (
-        <Badge
-          variant="outline"
-          className={cn(STATIC_BADGE_CLASSES, nameClassName)}
+        // A quiet label, not a Badge: Kumo's one Badge size outweighed the
+        // name. Phones keep the robot; the word stays for screen readers.
+        <span
+          data-artifacts-agent=""
+          title={labels.agent}
+          className={cn(
+            "inline-flex flex-none items-center gap-0.5 text-xs text-kumo-subtle",
+            nameClassName,
+          )}
         >
-          {labels.agent}
-        </Badge>
+          <RobotIcon aria-hidden className="size-3 flex-none" />
+          <span className="max-sm:sr-only">{labels.agent}</span>
+        </span>
       )}
     </span>
   );
