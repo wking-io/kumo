@@ -72,8 +72,12 @@ import type {
 } from "./artifacts-types";
 import { defaultCloneCommands, httpsRemote, refLabel } from "./artifacts-utils";
 
+/**
+ * One row, always 44px: Kumo's smallest breadcrumbs are 40px, so with padding
+ * a file's path would make the bar taller than at the root.
+ */
 const BAR_CLASSES =
-  "flex min-h-11 items-center gap-2 border-b border-kumo-hairline px-4 py-1.5";
+  "flex h-11 items-center gap-2 border-b border-kumo-hairline px-4";
 
 function errorText(cause: unknown, fallback: string) {
   return cause instanceof Error && cause.message ? cause.message : fallback;
