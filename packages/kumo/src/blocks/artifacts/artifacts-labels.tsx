@@ -140,6 +140,11 @@ export interface ArtifactsLabels {
   binaryFileHint: string;
   binaryNoDownload: string;
   showingLines: (shown: number, total: number) => string;
+  /** Under a CSV or TSV table capped at its first rows. */
+  showingRows: (shown: number, total: number) => string;
+  /** After a folded JSON object or array. */
+  jsonEntries: (count: number, list: boolean) => string;
+  moreJsonEntries: (count: number) => string;
   showAll: string;
   tooLargeToPreview: (size: string) => string;
   showAnyway: string;
@@ -370,6 +375,11 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   binaryFile: "This is a binary file",
   binaryFileHint: "Download it to view the contents.",
   binaryNoDownload: "It can't be shown here.",
+  showingRows: (shown: number, total: number) =>
+    `Showing the first ${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} rows`,
+  jsonEntries: (count: number, list: boolean) =>
+    `${count.toLocaleString("en-US")} ${list ? (count === 1 ? "item" : "items") : count === 1 ? "key" : "keys"}`,
+  moreJsonEntries: (count: number) => `${count.toLocaleString("en-US")} more`,
   showingLines: (shown: number, total: number) =>
     `Showing the first ${shown.toLocaleString()} of ${total.toLocaleString()} lines.`,
   showAll: "Show all",

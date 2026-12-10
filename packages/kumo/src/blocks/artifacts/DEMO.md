@@ -13,8 +13,9 @@ Working note for reviewers; drop it before the branch becomes an MR.
     commits. Both are on page two of the list, under "Load more".
   - Further down the page: resources instead of loaders (with a state
     switch), the three wirings (useState, URL fragment, a router's Link), Shiki,
-    react-markdown, a CSV table and a JSON tree as previews, and a custom layout with French
-    labels.
+    react-markdown overriding the built-in Markdown preview with HTML turned on
+    (every other type uses the built-ins: data/, docs/runbook.pdf, assets/,
+    public/receipt.html), and a custom layout with French labels.
 - Screen sizes: http://127.0.0.1:4380/tests/artifacts-viewports shows the
   block at 1920, 1280, 768 and 390 px wide, each in its own iframe so the
   breakpoints see that width. Pick the theme, demo API and starting view at

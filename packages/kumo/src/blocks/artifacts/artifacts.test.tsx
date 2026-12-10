@@ -13,7 +13,6 @@ import {
   type LinkComponentProps,
 } from "../../utils/link-provider";
 import {
-  ARTIFACTS_DEFAULT_PREVIEWS,
   Artifacts,
   defaultCloneCommands,
   findPreview,
@@ -102,6 +101,20 @@ const pick = (path: string, more: Partial<ArtifactsFile> = {}) =>
     ],
     { path, file: { contents: "{}" }, ...more },
   )?.id;
+
+/** Opens one file in a fresh block. */
+function openFile(
+  path: string,
+  contents: string,
+  props: Partial<ArtifactsProps> = {},
+) {
+  cleanup();
+  renderBlock({
+    location: { repo: "site", file: path },
+    file: { data: { path, file: { contents } } },
+    ...props,
+  });
+}
 
 describe("Artifacts", () => {
   it("navigates on its own when uncontrolled, and reports each move", () => {
@@ -614,21 +627,44 @@ describe("Artifacts", () => {
     expect(screen.getByRole("img", { name: "dot.svg" })).toBeTruthy();
   });
 
-  it("asks before previewing past a preview's maxBytes", () => {
-    const csv = {
-      id: "csv",
-      match: { extensions: ["csv"] },
-      maxBytes: 8,
-      render: ({ text }: { text: string }) => <p>rows: {text}</p>,
-    };
+  it("merges previews over the built-ins: replace one, turn one off, start from nothing", () => {
+    const previews = {
+      csv: ({ text }: { text: string }) => <p>mine: {text}</p>,
+      svg: false,
+    } as const;
+    // Replacing one keeps its match rules…
+    openFile("a.csv", "a,b", { previews });
+    expect(screen.getByText("mine: a,b")).toBeTruthy();
+    // …and leaves the other built-ins on (JSON, with comments in .jsonc).
+    openFile("tsconfig.jsonc", '{ "a": 1, // note\n }', { previews });
+    expect(screen.getByText("1 key")).toBeTruthy();
+    // `false` turns one off: the file shows its code.
+    openFile("dot.svg", "<svg/>", { previews });
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByText("<svg/>")).toBeTruthy();
+    // HTML is opt-in: code until `true`, then a sandboxed page.
+    openFile("index.html", "<h1>Hi</h1>");
+    expect(screen.queryByTitle("index.html")).toBeNull();
+    openFile("index.html", "<h1>Hi</h1>", { previews: { html: true } });
+    expect(screen.getByTitle("index.html").getAttribute("sandbox")).toBe("");
+    // `defaultPreviews={false}` starts from nothing.
+    openFile("README.md", "# Site", { defaultPreviews: false });
+    expect(screen.queryByRole("tab", { name: "Preview" })).toBeNull();
+  });
+
+  it("asks before previewing past maxBytes, and caps a table's rows", () => {
+    const rows = Array.from({ length: 1002 }, (_, i) => `r${i}`).join("\n");
     renderBlock({
-      previews: [...ARTIFACTS_DEFAULT_PREVIEWS, csv],
+      previews: { csv: { maxBytes: 8 } },
       location: { repo: "site", file: "a.csv" },
-      file: { data: { path: "a.csv", file: { contents: "a,b\n1,2\n3,4" } } },
+      file: { data: { path: "a.csv", file: { contents: rows } } },
     });
-    expect(screen.queryByText(/rows:/)).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show anyway" }));
-    expect(screen.getByText(/rows:/)).toBeTruthy();
+    expect(screen.getByRole("table")).toBeTruthy();
+    expect(
+      screen.getByText("Showing the first 1,000 of 1,001 rows"),
+    ).toBeTruthy();
   });
 
   it("moves focus into the view it opens", async () => {

@@ -572,9 +572,8 @@ export interface ArtifactsRenderCodeInput {
 /**
  * Which files a preview is for. Names and extensions ignore case. When
  * several previews match, the most specific wins: a name, then the longest
- * extension (`geo.json` before `json`), then `test` alone. On a tie the
- * later one in the list wins, so `[...ARTIFACTS_DEFAULT_PREVIEWS, mine]`
- * replaces a built-in.
+ * extension (`geo.json` before `json`), then `test` alone. On a tie a
+ * preview you add wins over a built-in.
  */
 export interface ArtifactsPreviewMatch {
   /** Whole file names, such as `"Dockerfile"` or `"package.json"`. */
@@ -615,10 +614,7 @@ export interface ArtifactsPreviewInput {
  * Built-ins are in `ARTIFACTS_DEFAULT_PREVIEWS`; see `previews`.
  */
 export interface ArtifactsPreview {
-  /**
-   * Names the preview. The file view sets it as `data-preview`, and it is
-   * how you drop a built-in: `ARTIFACTS_DEFAULT_PREVIEWS.filter((p) => p.id !== "svg")`.
-   */
+  /** Names the preview: its key in `previews`, and `data-preview` on the file view. */
   id: string;
   /** Which files it previews. */
   match: ArtifactsPreviewMatch;
@@ -628,7 +624,7 @@ export interface ArtifactsPreview {
    * is skipped without one, so the next match, or the code, shows instead.
    */
   needs?: "text" | "url";
-  /** Text longer than this many bytes asks before it renders. Default 1 MB. */
+  /** A file bigger than this many bytes asks before it renders. Default 1 MB for text, none for URLs. */
   maxBytes?: number;
   /** The switch's name for this view. Default `labels.preview`. */
   label?: string;
@@ -639,6 +635,34 @@ export interface ArtifactsPreview {
    */
   render: (input: ArtifactsPreviewInput) => ReactNode;
 }
+
+/** The built-in previews' ids: the keys `previews` autocompletes. */
+export type ArtifactsPreviewId =
+  | "markdown"
+  | "svg"
+  | "image"
+  | "csv"
+  | "json"
+  | "pdf"
+  | "audio"
+  | "video"
+  | "html";
+
+/**
+ * One entry of `previews`. For a built-in: `false` turns it off, `true`
+ * turns it on (for opt-in ones such as `html`), a render function replaces
+ * how it draws, and an object is merged over it (`{ maxBytes }`). For a new
+ * id: an object with `match` and `render`.
+ */
+export type ArtifactsPreviewSetting =
+  | boolean
+  | ArtifactsPreview["render"]
+  | Partial<Omit<ArtifactsPreview, "id">>;
+
+/** Previews by id, merged over `ARTIFACTS_DEFAULT_PREVIEWS`. See `previews`. */
+export type ArtifactsPreviews = {
+  [id in ArtifactsPreviewId]?: ArtifactsPreviewSetting;
+} & { [id: string]: ArtifactsPreviewSetting | undefined };
 
 export interface ArtifactsProps {
   // --- Navigation -----------------------------------------------------------
@@ -825,13 +849,26 @@ export interface ArtifactsProps {
    */
   renderCode?: (input: ArtifactsRenderCodeInput) => ReactNode;
   /**
-   * Previews by file type. A file one of them matches opens on its Preview,
-   * with a Preview / Code switch when the file has text. READMEs use them
-   * too. Default `ARTIFACTS_DEFAULT_PREVIEWS`: Markdown, SVG and images.
-   * Add your own after the built-ins (`[...ARTIFACTS_DEFAULT_PREVIEWS, csv]`);
-   * see `ArtifactsPreviewMatch` for which one wins.
+   * Previews by file type, merged over the built-ins by id (see
+   * `ARTIFACTS_DEFAULT_PREVIEWS`: Markdown, SVG, images, CSV/TSV, JSON, PDF,
+   * audio, video, and HTML when turned on). A file one matches opens on its
+   * Preview, with a Preview / Code switch when it has text; READMEs use them
+   * too. Set only what you change:
+   *
+   * ```tsx
+   * previews={{ csv: (input) => <MyTable {...input} /> }} // replace one; the rest stay
+   * previews={{ svg: false }}                              // turn one off
+   * previews={{ html: true }}                              // turn on an opt-in one
+   * previews={{ json: { maxBytes: 5_000_000 } }}           // change one setting
+   * previews={{ mermaid: { match: { extensions: ["mmd"] }, render: (input) => <Mermaid {...input} /> } }}
+   * ```
    */
-  previews?: readonly ArtifactsPreview[];
+  previews?: ArtifactsPreviews;
+  /**
+   * Start from the built-in previews. Default `true`; `false` leaves only
+   * what `previews` adds or sets to `true`.
+   */
+  defaultPreviews?: boolean;
   /** Classes for the root element, or a function of its state. */
   className?: PartClassName<ArtifactsRootState>;
   /** Replaces the root element. */

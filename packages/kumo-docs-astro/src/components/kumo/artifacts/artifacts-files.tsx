@@ -48,6 +48,7 @@ import {
 } from "./artifacts-context";
 import { ArtifactsAuthorLabel } from "./artifacts-commits";
 import { ArtifactsFileTreeButton } from "./artifacts-file-tree";
+import { usePreviews } from "./artifacts-previews";
 import { FOOTER_CLASSES } from "./artifacts-repo-list";
 import type {
   ArtifactsFile,
@@ -212,6 +213,7 @@ ArtifactsFiles.displayName = "Artifacts.Files";
 /** The open folder's README: its title bar and rendered contents, or its loading and error states. */
 function ReadmeSection() {
   const { location, props, labels } = useArtifacts();
+  const previews = usePreviews();
   const { tree, readme } = props;
   const readmeEntry = findReadme(tree?.data);
   if (!location || !readmeEntry) return null;
@@ -249,10 +251,7 @@ function ReadmeSection() {
     ...readme.data,
     path: joinPath(location.path, readmeEntry.name),
   };
-  const preview = findPreview(
-    props.previews ?? ARTIFACTS_DEFAULT_PREVIEWS,
-    readmeFile,
-  );
+  const preview = findPreview(previews, readmeFile);
   return (
     <section aria-label={readmeEntry.name}>
       <div className={titleClasses}>
@@ -553,54 +552,6 @@ function CopyPathButton({
 // Previews: a view per file type, next to the code
 // =============================================================================
 
-/** An image, centred on a recessed background. */
-function ImagePreview({ src, name }: { src: string; name: string }) {
-  return (
-    <div className="grid place-items-center bg-kumo-recessed p-6">
-      <img src={src} alt={name} className="max-h-[480px] max-w-full" />
-    </div>
-  );
-}
-
-/**
- * The built-in previews: Markdown (the block's safe renderer), SVG (from
- * the file's text, in an `<img>`, so its scripts never run) and images
- * (from `url`). Spread them before your own; replace one by its `id`:
- *
- * ```tsx
- * previews={ARTIFACTS_DEFAULT_PREVIEWS.map((p) =>
- *   p.id === "markdown" ? { ...p, render: (input) => <MyMarkdown {...input} /> } : p,
- * )}
- * ```
- */
-export const ARTIFACTS_DEFAULT_PREVIEWS: readonly ArtifactsPreview[] = [
-  {
-    id: "markdown",
-    match: { extensions: ["md", "markdown", "mdx"] },
-    render: ({ text, path }) => <ArtifactsMarkdown source={text} path={path} />,
-  },
-  {
-    id: "svg",
-    match: { extensions: ["svg"] },
-    render: ({ text, path }) => (
-      <ImagePreview
-        src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`}
-        name={baseName(path)}
-      />
-    ),
-  },
-  {
-    id: "image",
-    match: {
-      extensions: ["png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "bmp"],
-    },
-    needs: "url",
-    render: ({ url, path }) => (
-      <ImagePreview src={url ?? ""} name={baseName(path)} />
-    ),
-  },
-];
-
 /** Catches a preview that throws (a lazy chunk that fails to load, bad data). */
 class PreviewBoundary extends Component<
   { fallback: (error: Error) => ReactNode; children: ReactNode },
@@ -724,7 +675,7 @@ function FileViewInner({
     () => data?.size ?? (data ? new Blob([data.file.contents]).size : 0),
     [data],
   );
-  const previews = props.previews ?? ARTIFACTS_DEFAULT_PREVIEWS;
+  const previews = usePreviews();
   const preview = useMemo(
     () => (data ? findPreview(previews, data) : undefined),
     [previews, data],
@@ -783,9 +734,8 @@ function FileViewInner({
   const limit =
     view === "code"
       ? MAX_PREVIEW_BYTES
-      : preview?.needs === "url"
-        ? Infinity
-        : (preview?.maxBytes ?? MAX_PREVIEW_BYTES);
+      : (preview?.maxBytes ??
+        (preview?.needs === "url" ? Infinity : MAX_PREVIEW_BYTES));
   const tooBig = size > limit && !showAll;
   const truncated = lines.length > MAX_LINES && !showAll;
   const shown = truncated ? lines.slice(0, MAX_LINES) : lines;
