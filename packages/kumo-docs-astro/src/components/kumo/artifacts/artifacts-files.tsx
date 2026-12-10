@@ -1,4 +1,6 @@
 import {
+  Component,
+  Suspense,
   useEffect,
   useMemo,
   useRef,
@@ -21,6 +23,7 @@ import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
   ArtifactsLink,
+  ArtifactsLoading,
   ArtifactsSkeleton,
   ArtifactsSkeletonRows,
   ArtifactsSkeletonShape,
@@ -38,6 +41,7 @@ import {
   useArtifacts,
   useLabels,
   useNeed,
+  type ArtifactsPreview,
   type ArtifactsStatus,
   type PartProps,
   STATIC_BADGE_CLASSES,
@@ -45,14 +49,17 @@ import {
 import { ArtifactsAuthorLabel } from "./artifacts-commits";
 import { ArtifactsFileTreeButton } from "./artifacts-file-tree";
 import { FOOTER_CLASSES } from "./artifacts-repo-list";
-import type { ArtifactsFile, ArtifactsTreeEntry } from "./artifacts-types";
+import type {
+  ArtifactsFile,
+  ArtifactsLocation,
+  ArtifactsTreeEntry,
+} from "./artifacts-types";
 import {
   baseName,
   findPaths,
+  findPreview,
   findReadme,
   formatBytes,
-  isImage,
-  isMarkdown,
   joinPath,
   parentPath,
   shortHash,
@@ -238,17 +245,30 @@ function ReadmeSection() {
       </ArtifactsSkeleton>
     );
   }
+  const readmeFile = {
+    ...readme.data,
+    path: joinPath(location.path, readmeEntry.name),
+  };
+  const preview = findPreview(
+    props.previews ?? ARTIFACTS_DEFAULT_PREVIEWS,
+    readmeFile,
+  );
   return (
     <section aria-label={readmeEntry.name}>
       <div className={titleClasses}>
         <FileTextIcon className="size-3.5" />
         {readmeEntry.name}
       </div>
-      <ArtifactsMarkdown
-        source={readme.data.file.contents}
-        path={joinPath(location.path, readmeEntry.name)}
-        plain={!isMarkdown(readmeEntry.name)}
-      />
+      {preview ? (
+        <PreviewSlot preview={preview} file={readmeFile} />
+      ) : (
+        <ArtifactsMarkdown
+          source={readmeFile.file.contents}
+          path={readmeFile.path}
+          // Markdown goes through the previews; without one, plain text.
+          plain
+        />
+      )}
     </section>
   );
 }
@@ -424,10 +444,12 @@ function EntryRow({
 
 export interface ArtifactsFileViewState {
   status: ArtifactsStatus;
-  /** What the file shows as. */
-  kind: "text" | "markdown" | "image" | "binary" | undefined;
-  /** Markdown shows rendered rather than as source. */
-  preview: boolean;
+  /** Whether the file has text to show as code. */
+  kind: "text" | "binary" | undefined;
+  /** The `id` of the preview that matched the file, if any. */
+  preview: string | undefined;
+  /** What is on screen: the preview or the code. Neither for a binary file with no preview. */
+  view: "preview" | "code" | undefined;
 }
 
 export interface ArtifactsFileViewProps extends PartProps<ArtifactsFileViewState> {
@@ -527,9 +549,139 @@ function CopyPathButton({
   );
 }
 
+// =============================================================================
+// Previews: a view per file type, next to the code
+// =============================================================================
+
+/** An image, centred on a recessed background. */
+function ImagePreview({ src, name }: { src: string; name: string }) {
+  return (
+    <div className="grid place-items-center bg-kumo-recessed p-6">
+      <img src={src} alt={name} className="max-h-[480px] max-w-full" />
+    </div>
+  );
+}
+
 /**
- * The open file: its size, Preview or Code for Markdown, Copy path and
- * Download, then the contents. Reads `file`.
+ * The built-in previews: Markdown (the block's safe renderer), SVG (from
+ * the file's text, in an `<img>`, so its scripts never run) and images
+ * (from `url`). Spread them before your own; replace one by its `id`:
+ *
+ * ```tsx
+ * previews={ARTIFACTS_DEFAULT_PREVIEWS.map((p) =>
+ *   p.id === "markdown" ? { ...p, render: (input) => <MyMarkdown {...input} /> } : p,
+ * )}
+ * ```
+ */
+export const ARTIFACTS_DEFAULT_PREVIEWS: readonly ArtifactsPreview[] = [
+  {
+    id: "markdown",
+    match: { extensions: ["md", "markdown", "mdx"] },
+    render: ({ text, path }) => <ArtifactsMarkdown source={text} path={path} />,
+  },
+  {
+    id: "svg",
+    match: { extensions: ["svg"] },
+    render: ({ text, path }) => (
+      <ImagePreview
+        src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`}
+        name={baseName(path)}
+      />
+    ),
+  },
+  {
+    id: "image",
+    match: {
+      extensions: ["png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "bmp"],
+    },
+    needs: "url",
+    render: ({ url, path }) => (
+      <ImagePreview src={url ?? ""} name={baseName(path)} />
+    ),
+  },
+];
+
+/** Catches a preview that throws (a lazy chunk that fails to load, bad data). */
+class PreviewBoundary extends Component<
+  { fallback: (error: Error) => ReactNode; children: ReactNode },
+  { error: Error | null }
+> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  render() {
+    return this.state.error
+      ? this.props.fallback(this.state.error)
+      : this.props.children;
+  }
+}
+
+/** Calls `render` as a child, so the boundary above catches what it throws. */
+function PreviewRender({
+  preview,
+  file,
+}: {
+  preview: ArtifactsPreview;
+  file: ArtifactsFile;
+}) {
+  const linkTo = useLinkTo(file.path);
+  const text = file.file.contents;
+  const known = file.size;
+  const size = useMemo(() => known ?? new Blob([text]).size, [known, text]);
+  return (
+    <>
+      {preview.render({
+        path: file.path,
+        text,
+        url: file.url,
+        size,
+        file,
+        linkTo,
+      })}
+    </>
+  );
+}
+
+/** One preview, with a loading state while it suspends and a note if it throws. */
+function PreviewSlot({
+  preview,
+  file,
+  onShowCode,
+}: {
+  preview: ArtifactsPreview;
+  file: ArtifactsFile;
+  onShowCode?: () => void;
+}) {
+  const labels = useLabels();
+  return (
+    <PreviewBoundary
+      key={`${preview.id}:${file.path}`}
+      fallback={(error) => (
+        <ArtifactsEmpty
+          icon={<FileIcon size={32} />}
+          title={labels.previewFailed}
+          description={error.message || undefined}
+          contents={
+            onShowCode && (
+              <Button size="sm" onClick={onShowCode}>
+                {labels.showCode}
+              </Button>
+            )
+          }
+        />
+      )}
+    >
+      <Suspense fallback={<ArtifactsLoading label={labels.loadingPreview} />}>
+        <PreviewRender preview={preview} file={file} />
+      </Suspense>
+    </PreviewBoundary>
+  );
+}
+
+/**
+ * The open file: its size, a Preview / Code switch when a preview matches
+ * (see `previews`), Copy path and Download, then the contents. Reads `file`.
  */
 export function ArtifactsFileView(props: ArtifactsFileViewProps) {
   const { location } = useArtifacts();
@@ -549,7 +701,6 @@ function FileViewInner({
   render,
 }: ArtifactsFileViewProps) {
   const { location, props, labels, navigate } = useArtifacts();
-  const [preview, setPreview] = useState(true);
   const [showAll, setShowAll] = useState(false);
   useNeed(asReadme ? "tree" : "file");
   const readmeEntry = asReadme ? findReadme(props.tree?.data) : undefined;
@@ -572,6 +723,11 @@ function FileViewInner({
   const size = useMemo(
     () => data?.size ?? (data ? new Blob([data.file.contents]).size : 0),
     [data],
+  );
+  const previews = props.previews ?? ARTIFACTS_DEFAULT_PREVIEWS;
+  const preview = useMemo(
+    () => (data ? findPreview(previews, data) : undefined),
+    [previews, data],
   );
   const status = statusOf(resource);
   const focus = useArrivalFocus(status !== "loading" || !props.has.file);
@@ -598,19 +754,39 @@ function FileViewInner({
       <FileViewSkeleton />
     ) : null;
   }
+  if (!location) return null;
   const path = file;
   const name = baseName(path);
   const kind: ArtifactsFileViewState["kind"] = !data
     ? undefined
-    : isImage(name) && data.url
-      ? "image"
-      : data.isBinary
-        ? "binary"
-        : isMarkdown(name)
-          ? "markdown"
-          : "text";
-  const state = { status, kind, preview };
-  const tooBig = size > MAX_PREVIEW_BYTES && !showAll;
+    : data.isBinary
+      ? "binary"
+      : "text";
+  // A file with a preview opens on it, unless the location asks for the code.
+  const view: ArtifactsFileViewState["view"] =
+    preview && !(kind === "text" && location.plain)
+      ? "preview"
+      : kind === "text"
+        ? "code"
+        : undefined;
+  const state = { status, kind, preview: preview?.id, view };
+  const showView = (next: string) => {
+    const to: ArtifactsLocation = {
+      repo: location.repo,
+      ref: location.ref,
+      file: path,
+      plain: next === "code" || undefined,
+    };
+    // Keep focus on the switch.
+    navigate(to, { focus: false });
+  };
+  const limit =
+    view === "code"
+      ? MAX_PREVIEW_BYTES
+      : preview?.needs === "url"
+        ? Infinity
+        : (preview?.maxBytes ?? MAX_PREVIEW_BYTES);
+  const tooBig = size > limit && !showAll;
   const truncated = lines.length > MAX_LINES && !showAll;
   const shown = truncated ? lines.slice(0, MAX_LINES) : lines;
 
@@ -639,21 +815,21 @@ function FileViewInner({
             </span>
           )}
           <span className="font-normal">
-            {kind === "text" || kind === "markdown"
+            {kind === "text"
               ? `${labels.lines(data.lineCount ?? lines.length)} · `
               : ""}
             {formatBytes(size)}
           </span>
           <span className="flex-1" />
-          {kind === "markdown" && (
+          {preview && kind === "text" && view && (
             <Tabs
               variant="segmented"
               size="sm"
               aria-label={labels.view}
-              value={preview ? "preview" : "code"}
-              onValueChange={(next) => setPreview(next === "preview")}
+              value={view}
+              onValueChange={showView}
               tabs={[
-                { value: "preview", label: labels.preview },
+                { value: "preview", label: preview.label ?? labels.preview },
                 { value: "code", label: labels.code },
               ]}
             />
@@ -673,7 +849,7 @@ function FileViewInner({
             />
           )}
         </div>
-        {(kind === "text" || kind === "markdown") && tooBig ? (
+        {view && tooBig ? (
           <ArtifactsEmpty
             icon={<FileIcon size={32} />}
             title={labels.tooLargeToPreview(formatBytes(size))}
@@ -683,17 +859,13 @@ function FileViewInner({
               </Button>
             }
           />
-        ) : kind === "markdown" && preview ? (
-          <ArtifactsMarkdown source={data.file.contents} path={path} />
-        ) : kind === "image" ? (
-          <div className="grid place-items-center bg-kumo-recessed p-6">
-            <img
-              src={data.url}
-              alt={name}
-              className="max-h-[480px] max-w-full"
-            />
-          </div>
-        ) : kind === "binary" ? (
+        ) : view === "preview" && preview ? (
+          <PreviewSlot
+            preview={preview}
+            file={{ ...data, path }}
+            onShowCode={kind === "text" ? () => showView("code") : undefined}
+          />
+        ) : view === undefined ? (
           <ArtifactsEmpty
             icon={<FileIcon size={32} />}
             title={labels.binaryFile}
@@ -746,7 +918,8 @@ function FileViewInner({
       "data-artifacts-part": "file-view",
       "data-status": status,
       "data-kind": kind,
-      "data-preview": kind === "markdown" && preview ? "" : undefined,
+      "data-preview": preview?.id,
+      "data-view": view,
       children: body,
     },
   });
@@ -908,19 +1081,13 @@ function resolveRelative(from: string, href: string): string | null {
   return parts.filter(Boolean).join("/");
 }
 
-/**
- * Markdown from the repository. Uses the root's `renderMarkdown` when given;
- * the default never renders raw HTML, fetches no images, and turns relative
- * links into links to the repository's own files.
- */
-export function ArtifactsMarkdown({
-  className,
-  source,
-  path,
-  plain,
-}: ArtifactsMarkdownProps) {
-  const { location, props, labels } = useArtifacts();
-  const at = (target: string, options?: { folder?: boolean }) => {
+/** `linkTo` for a file at `path`: where its relative links point inside the repository. */
+function useLinkTo(path: string) {
+  const { location, props } = useArtifacts();
+  const at = (
+    target: string,
+    options?: { folder?: boolean },
+  ): ArtifactsLocation | null => {
     if (!location) return null;
     // A link to an entry of the open folder, or a path under it in `paths`,
     // knows whether it is a folder. Otherwise it opens as a file, and the
@@ -945,6 +1112,22 @@ export function ArtifactsMarkdown({
     if (target === null) return null;
     return at(target, { folder: clean.endsWith("/") || undefined });
   };
+  return linkTo;
+}
+
+/**
+ * The block's Markdown renderer, the built-in `markdown` preview. It never
+ * renders raw HTML, fetches no images, and turns relative links into links
+ * to the repository's own files.
+ */
+export function ArtifactsMarkdown({
+  className,
+  source,
+  path,
+  plain,
+}: ArtifactsMarkdownProps) {
+  const labels = useLabels();
+  const linkTo = useLinkTo(path);
 
   if (plain) {
     return (
@@ -956,17 +1139,6 @@ export function ArtifactsMarkdown({
       >
         {source}
       </pre>
-    );
-  }
-  if (props.renderMarkdown) {
-    return (
-      <>
-        {props.renderMarkdown({
-          source,
-          path,
-          linkTo,
-        })}
-      </>
     );
   }
   return (
