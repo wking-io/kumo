@@ -887,6 +887,8 @@ export function ArtifactsRefPicker({ className }: { className?: string }) {
         items={groups}
         value={current}
         size="sm"
+        // Enter opens the top match, including a typed ref or hash.
+        autoHighlight
         inputValue={query}
         onInputValueChange={(next: string) => setQuery(next)}
         onValueChange={(next) => {
