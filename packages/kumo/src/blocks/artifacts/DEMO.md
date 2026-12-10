@@ -12,8 +12,8 @@ Working note for reviewers; drop it before the branch becomes an MR.
   - In `acme-agents`, `locked-repo` fails to open and `empty-repo` has no
     commits. Both are on page two of the list, under "Load more".
   - Further down the page: resources instead of loaders (with a state
-    switch), the three wirings (useState, URL fragment, a router's Link), Shiki
-    and react-markdown in the renderer slots, and a custom layout with French
+    switch), the three wirings (useState, URL fragment, a router's Link), Shiki,
+    react-markdown, a CSV table and a JSON tree as previews, and a custom layout with French
     labels.
 - Screen sizes: http://127.0.0.1:4380/tests/artifacts-viewports shows the
   block at 1920, 1280, 768 and 390 px wide, each in its own iframe so the

@@ -143,6 +143,9 @@ export interface ArtifactsLabels {
   showAll: string;
   tooLargeToPreview: (size: string) => string;
   showAnyway: string;
+  loadingPreview: string;
+  previewFailed: string;
+  showCode: string;
   readmeFailed: (name: string) => string;
   showAllEntries: (count: number) => string;
   image: string;
@@ -373,6 +376,9 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   tooLargeToPreview: (size: string) =>
     `This file is too large to preview (${size}).`,
   showAnyway: "Show anyway",
+  loadingPreview: "Loading preview…",
+  previewFailed: "This file can't be previewed",
+  showCode: "Show code",
   readmeFailed: (name: string) => `Couldn't load ${name}`,
   showAllEntries: (count: number) => `Show all ${count.toLocaleString()}`,
   image: "Image",

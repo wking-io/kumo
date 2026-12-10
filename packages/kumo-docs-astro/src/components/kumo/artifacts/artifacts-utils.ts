@@ -1,6 +1,7 @@
 import type {
   ArtifactsCloneCommands,
   ArtifactsCloneInput,
+  ArtifactsFile,
   ArtifactsLocation,
   ArtifactsRepoLocation,
   ArtifactsTab,
@@ -16,6 +17,8 @@ export interface ArtifactsResolvedLocation {
   ref: string;
   path: string;
   file: string | null;
+  /** The open file shows its Code instead of its Preview. */
+  plain: boolean;
   commit: string | null;
 }
 
@@ -34,6 +37,7 @@ export function resolveLocation(
     path:
       tab !== "files" ? "" : file ? parentPath(file) : (location.path ?? ""),
     file,
+    plain: Boolean(file && location.plain),
     commit: tab === "commits" ? (location.commit ?? null) : null,
   };
 }
@@ -65,8 +69,11 @@ export function formatLocation(location: ArtifactsLocation | null): string {
   const parts = [`${ns}repo=${encode(resolved.repo)}`];
   if (resolved.ref) parts.push(`ref=${encode(resolved.ref)}`);
   if (resolved.tab === "files") {
-    if (resolved.file) parts.push(`file=${encode(resolved.file)}`);
-    else if (resolved.path) parts.push(`dir=${encode(resolved.path)}`);
+    if (resolved.file) {
+      parts.push(`file=${encode(resolved.file)}`);
+      // GitHub's and GitLab's name for "show the code, not the preview".
+      if (resolved.plain) parts.push("plain=1");
+    } else if (resolved.path) parts.push(`dir=${encode(resolved.path)}`);
   } else {
     parts.push(`tab=${resolved.tab}`);
     if (resolved.commit) parts.push(`commit=${encode(resolved.commit)}`);
@@ -96,6 +103,7 @@ export function parseLocation(query: string): ArtifactsLocation | null {
     ref: params.get("ref") ?? "",
     path: params.get("dir") ?? "",
     file: params.get("file") || null,
+    plain: params.get("plain") === "1",
     commit: params.get("commit") || null,
   });
 }
@@ -151,10 +159,56 @@ export function findPaths(
 export const isReadme = (name: string) =>
   /^readme(\.(md|markdown|txt))?$/i.test(name);
 
-export const isMarkdown = (name: string) => /\.(md|markdown|mdx)$/i.test(name);
+/** The parts of `ArtifactsPreview` that choose it. */
+interface PreviewRule {
+  id: string;
+  match: {
+    names?: readonly string[];
+    extensions?: readonly string[];
+    test?: (file: ArtifactsFile) => boolean;
+  };
+  needs?: "text" | "url";
+}
 
-export const isImage = (name: string) =>
-  /\.(png|jpe?g|gif|webp|avif|ico|svg)$/i.test(name);
+/**
+ * The preview for a file: a name match beats the longest extension match,
+ * which beats `test` alone; on a tie the later preview wins. A preview
+ * that needs text skips binary files, and one that needs a URL skips files
+ * without `url`.
+ */
+export function findPreview<P extends PreviewRule>(
+  previews: readonly P[],
+  file: ArtifactsFile,
+): P | undefined {
+  const name = baseName(file.path).toLowerCase();
+  // "app.test.ts" → ["test.ts", "ts"], longest first, as Pierre Trees does.
+  const segments = name.split(".");
+  const extensions = segments
+    .slice(1)
+    .map((_, i) => segments.slice(i + 1).join("."));
+  let best: P | undefined;
+  let bestScore = -1;
+  for (const preview of previews) {
+    const { names, extensions: wanted, test } = preview.match;
+    let score = 0;
+    if (names || wanted) {
+      if (names?.some((n) => n.toLowerCase() === name)) score = 1000;
+      else {
+        const hit = extensions.find((ext) =>
+          wanted?.some((w) => w.toLowerCase() === ext),
+        );
+        if (!hit) continue;
+        score = hit.split(".").length;
+      }
+    } else if (!test) continue;
+    if (score < bestScore) continue;
+    if (preview.needs === "url" ? !file.url : file.isBinary) continue;
+    if (test && !test(file)) continue;
+    best = preview;
+    bestScore = score;
+  }
+  return best;
+}
 
 /** The folder's README entry, if it has one. Fetch it and pass it as `readme`. */
 export function findReadme(

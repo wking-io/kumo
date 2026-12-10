@@ -520,17 +520,88 @@ const [location, setLocation] = useState<ArtifactsLocation | null>({ repo: "docs
 </Artifacts>
 ```
 
-### Code and Markdown
+### Previews and code
 
   <p>
-    The defaults are light: plain code with line numbers, and a small safe
-    Markdown renderer (no raw HTML, no images from other hosts, relative links
-    open in the block). Swap in your own with <code>renderCode</code> and
-    <code> renderMarkdown</code>. Here they are Kumo's
-    <code> CodeHighlighted</code> (Shiki) and <code>react-markdown</code>.
-    <code> linkTo(href)</code> turns a relative link into a location for
-    <code> Artifacts.Link</code>.
+    Every text file has a <strong>Code</strong> view, drawn by
+    <code> renderCode</code> (default: plain text with line numbers). A file
+    that one of the <code>previews</code> matches opens on its
+    <strong> Preview</strong> instead, with a Preview / Code switch.
+    <code> plain=1</code> in the location (<code>plain: true</code>) opens the
+    code, as on GitHub. READMEs use the same previews.
   </p>
+
+| Built-in (`id`) | Files | Shows | Needs |
+| --- | --- | --- | --- |
+| `markdown` | `.md`, `.markdown`, `.mdx` | The block's safe Markdown: no raw HTML, no images from other hosts, relative links open in the block | text |
+| `svg` | `.svg` | The image, drawn from the file's text in an `<img>`, so scripts inside never run | text |
+| `image` | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.ico`, `.bmp` | The image, preview only | `url` |
+
+  <p>
+    <strong>Which preview wins.</strong> A whole-name match
+    (<code>names: ["Dockerfile"]</code>) beats an extension, a longer
+    extension (<code>geo.json</code>) beats a shorter one (<code>json</code>),
+    and <code>test</code> alone comes last. On a tie the later one in the
+    list wins, so add yours after <code>ARTIFACTS_DEFAULT_PREVIEWS</code>. A
+    preview that needs text skips binary files; one that needs a
+    <code> url</code> skips files without one. Text over
+    <code> maxBytes</code> (default 1 MB) asks before it renders.
+  </p>
+
+  <p><strong>Write your own previewer.</strong> A CSV table:</p>
+
+```tsx
+import { lazy } from "react";
+import { ARTIFACTS_DEFAULT_PREVIEWS, type ArtifactsPreview } from "./components/kumo/artifacts/artifacts";
+
+const csv: ArtifactsPreview = {
+  id: "csv",
+  label: "Table",                    // the switch reads "Table / Code"
+  match: { extensions: ["csv", "tsv"] },
+  maxBytes: 512 * 1024,              // bigger files ask first
+  render: ({ text, path }) => <CsvTable text={text} tab={path.endsWith(".tsv")} />,
+};
+
+// A heavy library loads only when such a file opens. The block shows a
+// loading state while it loads, and "can't be previewed" with Show code if it throws.
+const Mermaid = lazy(() => import("./mermaid-preview"));
+const mermaid: ArtifactsPreview = {
+  id: "mermaid",
+  match: { extensions: ["mmd", "mermaid"] },
+  render: (input) => <Mermaid {...input} />,
+};
+
+<Artifacts {...data} previews={[...ARTIFACTS_DEFAULT_PREVIEWS, csv, mermaid]} />;
+```
+
+  <p>
+    <code>render</code> gets <code>text</code>, <code>url</code> (fetch it
+    for bytes), <code>size</code>, <code>path</code>, the whole
+    <code> file</code>, and <code>linkTo(href)</code>, which turns a relative
+    link into a location for <code>Artifacts.Link</code>. To replace a
+    built-in, map over the list by <code>id</code>; to drop one, filter it out.
+    An HTML preview should use a sandboxed iframe (<code>sandbox=""</code>
+    with <code>srcDoc</code>), never <code>dangerouslySetInnerHTML</code>.
+  </p>
+
+  <p>
+    Here <code>renderCode</code> is Kumo's <code>CodeHighlighted</code>
+    (Shiki), Markdown is <code>react-markdown</code>, and two previews are
+    added: CSV/TSV as a table and JSON as a tree you can fold (open
+    <code> data/</code>). Neither adds a dependency.
+  </p>
+
+```tsx
+const previews = [
+  ...ARTIFACTS_DEFAULT_PREVIEWS.map((p) =>
+    p.id === "markdown" ? { ...p, render: (input) => <GfmMarkdown {...input} /> } : p,
+  ),
+  csvPreview,
+  jsonPreview,
+];
+
+<Artifacts {...data} renderCode={(input) => <HighlightedCode {...input} />} previews={previews} />
+```
 
 <ComponentExample demo="ArtifactsRenderersDemo">
   <ArtifactsRenderersDemo client:visible />
@@ -707,14 +778,14 @@ async function gravatar(email: string) {
 | `BranchSheet` | Below `sm`, in place of `RefPicker`: a button naming the branch that opens a bottom sheet of branches and tags with their short hashes. The keyboard stays down until you tap the field | |
 | `FileSheet` | Below `sm`, in place of the breadcrumbs, `FileTree` and Find a file: a button naming the open file that opens a bottom sheet with Find a file, recent files and the open folder. Needs `paths` | |
 | `Files` | Last commit, folder entries, README: a folder without `paths`, or one with no README | `status`, `path` |
-| `FileView` | One file, Preview and Code for Markdown, Copy path, Download. `readme` shows the open folder's README instead | `status`, `kind`, `preview` |
+| `FileView` | One file: its Preview (from `previews`) and Code, Copy path, Download | `status`, `kind`, `preview`, `view` |
 | `Finder` | The matches for what is typed in the path bar's search; before anything is typed, the files opened lately | `status`, `query` |
 | `FileTree` | Every file at the ref as a tree, beside the folder or file from `lg` (from `sm` to `lg`, a Files button in the file bar opens it; phones use `FileSheet`); `current` marks the file showing. Needs `paths` | `file` |
 | `Commits` | History with avatars, Load more | `status` |
 | `CommitView` | Message, author, parent, touched files with `commit` (no diff) | `status`, `hasFiles` |
 | `Tokens` | Tokens with scope and state, Revoke | `status`, `showInactive` |
 | `Link` | A link to a `location`; your router's Link with `getHref` | `current` |
-| `Markdown`, `PlainCode` | The default renderers, to reuse in yours | |
+| `Markdown`, `PlainCode` | The built-in Markdown preview and the default code view, to reuse in yours | |
 | `Avatar`, `AuthorLabel` | A person or agent, from `getAuthor` and `loadAuthors` | |
 | `Loading`, `Error`, `Empty` | The shared states, for your own parts | |
 
@@ -760,9 +831,10 @@ async function gravatar(email: string) {
       <code> kumo doc Artifacts</code>).
     </li>
     <li>
-      <strong>Heavy dependencies.</strong> None. There are no diffs, and
-      <code> renderCode</code> and <code>renderMarkdown</code> take any
-      highlighter or Markdown library, with light defaults.
+      <strong>Heavy dependencies.</strong> None. There are no diffs,
+      <code> renderCode</code> takes any highlighter, and
+      <code> previews</code> take any renderer per file type, loaded lazily
+      if you like, with light defaults.
     </li>
   </ol>
 </ComponentSection>

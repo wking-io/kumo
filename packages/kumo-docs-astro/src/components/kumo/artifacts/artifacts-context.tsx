@@ -448,11 +448,38 @@ export interface ArtifactsRenderCodeInput {
   truncated: boolean;
 }
 
-/** What `renderMarkdown` gets. */
-export interface ArtifactsRenderMarkdownInput {
-  source: string;
-  /** Path of the Markdown file, to resolve relative links and images against. */
+/**
+ * Which files a preview is for. Names and extensions ignore case. When
+ * several previews match, the most specific wins: a name, then the longest
+ * extension (`geo.json` before `json`), then `test` alone. On a tie the
+ * later one in the list wins, so `[...ARTIFACTS_DEFAULT_PREVIEWS, mine]`
+ * replaces a built-in.
+ */
+export interface ArtifactsPreviewMatch {
+  /** Whole file names, such as `"Dockerfile"` or `"package.json"`. */
+  names?: string[];
+  /** Extensions without the dot. A compound one such as `"geo.json"` is allowed. */
+  extensions?: string[];
+  /**
+   * A last check on the loaded file, such as sniffing its contents. With
+   * `names` or `extensions` it must pass as well; alone, it is the least
+   * specific match.
+   */
+  test?: (file: ArtifactsFile) => boolean;
+}
+
+/** What a preview's `render` gets. */
+export interface ArtifactsPreviewInput {
+  /** Path from the repository root. */
   path: string;
+  /** The file's text. Empty for binary files. */
+  text: string;
+  /** Where the raw bytes are (`ArtifactsFile.url`), when the loader gave one. Fetch it for bytes. */
+  url?: string;
+  /** Bytes. */
+  size: number;
+  /** The loaded file, as the `file` prop gave it. */
+  file: ArtifactsFile;
   /**
    * Where a link in the file points inside the repository, as written
    * (`../src/index.ts`, `docs/`). Render it with `<Artifacts.Link to={...}>`.
@@ -460,6 +487,36 @@ export interface ArtifactsRenderMarkdownInput {
    * repository: render web links yourself, the rest as text.
    */
   linkTo: (href: string) => ArtifactsLocation | null;
+}
+
+/**
+ * A Preview for some kind of file, shown next to its Code (`renderCode`).
+ * Built-ins are in `ARTIFACTS_DEFAULT_PREVIEWS`; see `previews`.
+ */
+export interface ArtifactsPreview {
+  /**
+   * Names the preview. The file view sets it as `data-preview`, and it is
+   * how you drop a built-in: `ARTIFACTS_DEFAULT_PREVIEWS.filter((p) => p.id !== "svg")`.
+   */
+  id: string;
+  /** Which files it previews. */
+  match: ArtifactsPreviewMatch;
+  /**
+   * What it reads. `"text"` (the default) skips binary files and asks before
+   * previewing more than `maxBytes`. `"url"` needs `ArtifactsFile.url` and
+   * is skipped without one, so the next match, or the code, shows instead.
+   */
+  needs?: "text" | "url";
+  /** Text longer than this many bytes asks before it renders. Default 1 MB. */
+  maxBytes?: number;
+  /** The switch's name for this view. Default `labels.preview`. */
+  label?: string;
+  /**
+   * Renders the preview. It may suspend, such as a `React.lazy` component
+   * that loads a heavy library: the block shows a loading state meanwhile,
+   * and if it throws, a note with a switch back to the code.
+   */
+  render: (input: ArtifactsPreviewInput) => ReactNode;
 }
 
 export interface ArtifactsProps {
@@ -607,17 +664,19 @@ export interface ArtifactsProps {
   /** How to show a commit author: a display name, a photo, or an agent. */
   getAuthor?: (person: ArtifactsPerson) => ArtifactsAuthor | undefined;
   /**
-   * Renders a text file. The default is plain text with line numbers. Plug in
-   * Kumo's `CodeHighlighted` or any highlighter here.
+   * Renders a text file: the Code view of every file. The default is plain
+   * text with line numbers. Plug in Kumo's `CodeHighlighted` or any
+   * highlighter here.
    */
   renderCode?: (input: ArtifactsRenderCodeInput) => ReactNode;
   /**
-   * Renders Markdown (READMEs and the Preview of `.md` files). The default
-   * handles headings, lists, tables, code, quotes and links, never renders
-   * raw HTML and never fetches images. Plug in `react-markdown` here for the
-   * rest of GitHub Markdown.
+   * Previews by file type. A file one of them matches opens on its Preview,
+   * with a Preview / Code switch when the file has text. READMEs use them
+   * too. Default `ARTIFACTS_DEFAULT_PREVIEWS`: Markdown, SVG and images.
+   * Add your own after the built-ins (`[...ARTIFACTS_DEFAULT_PREVIEWS, csv]`);
+   * see `ArtifactsPreviewMatch` for which one wins.
    */
-  renderMarkdown?: (input: ArtifactsRenderMarkdownInput) => ReactNode;
+  previews?: readonly ArtifactsPreview[];
   /** Classes for the root element, or a function of its state. */
   className?: PartClassName<ArtifactsRootState>;
   /** Replaces the root element. */

@@ -258,7 +258,38 @@ jobs:
       - run: npm ci && npm test
 `;
 
-type FileMap = Record<string, string | { binary: number }>;
+const ORDERS_CSV = `order,customer,items,total_cents,status
+1001,Maya Chen,2,1080,paid
+1002,"Ortiz, Sam",1,540,refunded
+1003,Lee Park,5,2700,paid
+1004,"The ""Big"" Shop",12,6480,pending
+`;
+
+const REGIONS_TSV = "region\tcurrency\ttax_rate\nUS\tUSD\t0.08\nEU\tEUR\t0.20\nJP\tJPY\t0.10\n";
+
+const PRICES_JSON = `{
+  "currency": "USD",
+  "updated": "2026-01-01",
+  "skus": [
+    { "sku": "mug", "unitPrice": 500, "tags": ["kitchen", "gift"] },
+    { "sku": "tee", "unitPrice": 2400, "sizes": { "s": true, "m": true, "l": false } }
+  ],
+  "discounts": null
+}
+`;
+
+const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="96" viewBox="0 0 160 96">
+  <rect width="160" height="96" rx="16" fill="#f6821f"/>
+  <text x="80" y="58" font-family="sans-serif" font-size="28" font-weight="700" fill="#fff" text-anchor="middle">checkout</text>
+</svg>
+`;
+
+/** A 48 px orange dot, as a data URL standing in for a raw-file URL. */
+const DOT_PNG =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAAl0lEQVR42u3ayw2AMAwE0XRCrxTNFSpACeRj72YscZ93A5tSGKO5zuNueSSj02F6w8Mgo8OXQmbHT0OsCp8CiYofgoiO70ZIA7LE/0Jki/+MkAZkjW9GSAOyx1cRACIBKvGvCAAAAAAAAEAawLsQgE2+Cfw/KdlKsBsy3M7tu9yVX69bHDgsTkw2Rz6LM6vNodvmVwOmcx5oqXAyP2ogxgAAAABJRU5ErkJggg==";
+
+/** A file's text, or a binary file's size and, when it can be shown, its raw URL. */
+type FileMap = Record<string, string | { binary: number; url?: string }>;
 
 const CHECKOUT_MAIN: FileMap = {
   "README.md": README,
@@ -274,6 +305,11 @@ const CHECKOUT_MAIN: FileMap = {
   "src/lib/stripe.ts": STRIPE_TS,
   "tests/pricing.test.ts": TEST_TS,
   "assets/receipt.png": { binary: 48_213 },
+  "assets/dot.png": { binary: 208, url: DOT_PNG },
+  "assets/logo.svg": LOGO_SVG,
+  "data/orders.csv": ORDERS_CSV,
+  "data/regions.tsv": REGIONS_TSV,
+  "data/prices.json": PRICES_JSON,
 };
 
 const CHECKOUT_FEATURE: FileMap = {
@@ -737,6 +773,7 @@ export function createDemoApi({
           file: { contents: "" },
           isBinary: true,
           size: value.binary,
+          url: value.url,
         };
       return { path, file: { contents: value }, size: new Blob([value]).size };
     },
