@@ -368,10 +368,9 @@ function FileViewInner({ className, render }: ArtifactsFileViewProps) {
             description={labels.binaryFileHint}
           />
         ) : (
-          <div
+          <section
             // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
             tabIndex={0}
-            role="region"
             aria-label={labels.contentsOf(name)}
             className="overflow-auto py-2.5 focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset"
           >
@@ -380,7 +379,7 @@ function FileViewInner({ className, render }: ArtifactsFileViewProps) {
             ) : (
               <ArtifactsPlainCode lines={lines} />
             )}
-          </div>
+          </section>
         )}
       </>
     ));

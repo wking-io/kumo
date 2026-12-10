@@ -807,8 +807,7 @@ export function ArtifactsLoading({
 }) {
   const labels = useLabels();
   return (
-    <div
-      role="status"
+    <output
       className={cn(
         "flex flex-col items-center gap-2 px-5 py-9 text-sm text-kumo-subtle",
         className,
@@ -816,7 +815,7 @@ export function ArtifactsLoading({
     >
       <Loader />
       <span>{label ?? labels.loading}</span>
-    </div>
+    </output>
   );
 }
 ArtifactsLoading.displayName = "Artifacts.Loading";
