@@ -109,13 +109,23 @@ export interface ArtifactsFilesState {
   path: string;
 }
 
-export type ArtifactsFilesProps = PartProps<ArtifactsFilesState>;
+export interface ArtifactsFilesProps extends PartProps<ArtifactsFilesState> {
+  /**
+   * Under the empty repository's text. `RepoContent` puts Clone here below
+   * `sm`, where the header keeps Clone in its action sheet.
+   */
+  emptyActions?: ReactNode;
+}
 
 /**
  * The open folder: its head commit, its entries, then its README. Reads
  * `tree`, `commits` (for the head commit) and `readme`.
  */
-export function ArtifactsFiles({ className, render }: ArtifactsFilesProps) {
+export function ArtifactsFiles({
+  emptyActions,
+  className,
+  render,
+}: ArtifactsFilesProps) {
   const { location, props, labels } = useArtifacts();
   const { tree, commits } = props;
   const [showAll, setShowAll] = useState<string | null>(null);
@@ -138,6 +148,7 @@ export function ArtifactsFiles({ className, render }: ArtifactsFilesProps) {
         icon={<TerminalIcon size={32} />}
         title={labels.emptyRepository}
         description={labels.emptyRepositoryHint}
+        contents={emptyActions}
       />
     );
   } else {
@@ -249,7 +260,8 @@ function ReadmeSection() {
 
 /**
  * @internal The current ref's latest commit as one row: author, message, hash and
- * time. The whole row opens the commit. Reads `commits`.
+ * time (below `sm`: avatar, message and time). The whole row opens the
+ * commit. Reads `commits`.
  */
 export function ArtifactsHeadCommit() {
   const { location, props, labels } = useArtifacts();
@@ -259,7 +271,8 @@ export function ArtifactsHeadCommit() {
     // The message link stretches over the row, so the whole row opens
     // the commit while only the message reacts on hover.
     <div className={cn(ROW_CLASSES, "relative text-xs")}>
-      <ArtifactsAuthorLabel person={head.author} />
+      {/* Phones keep the avatar: the message gets the room. */}
+      <ArtifactsAuthorLabel person={head.author} nameClassName="max-sm:hidden" />
       <ArtifactsLink
         to={{
           repo: location.repo,
@@ -330,8 +343,8 @@ function FileViewSkeleton() {
         <ArtifactsFileTreeButton />
         <ArtifactsSkeletonText size="xs" width={100} className="w-24" />
         <span className="flex-1" />
-        <ArtifactsSkeletonShape className="size-6.5 rounded-md" />
-        <ArtifactsSkeletonShape className="size-6.5 rounded-md" />
+        <ArtifactsSkeletonShape className="size-6.5 rounded-md max-sm:hidden" />
+        <ArtifactsSkeletonShape className="size-6.5 rounded-md max-sm:hidden" />
       </div>
       <div className="grid py-2.5 font-mono text-xs leading-5">
         {Array.from({ length: 12 }, (_, index) => (
@@ -463,10 +476,11 @@ export function ArtifactsPlainCode({
 }
 
 /** A file can be downloaded from its raw URL, or as its text. Binary text is empty, so not then. */
-const canDownload = (data: ArtifactsFile) =>
+export const canDownload = (data: ArtifactsFile) =>
   Boolean(data.url) || !data.isBinary;
 
-function download(data: ArtifactsFile) {
+/** @internal Saves a file from its raw URL, or its text. */
+export function downloadFile(data: ArtifactsFile) {
   const name = baseName(data.path);
   const url =
     data.url ??
@@ -480,7 +494,13 @@ function download(data: ArtifactsFile) {
   if (!data.url) URL.revokeObjectURL(url);
 }
 
-function CopyPathButton({ path }: { path: string }) {
+function CopyPathButton({
+  path,
+  className,
+}: {
+  path: string;
+  className?: string;
+}) {
   const labels = useLabels();
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -491,6 +511,7 @@ function CopyPathButton({ path }: { path: string }) {
       size="sm"
       shape="square"
       variant="ghost"
+      className={className}
       icon={copied ? <CheckIcon /> : <CopyIcon />}
       aria-label={label}
       title={label}
@@ -604,7 +625,13 @@ function FileViewInner({
     (data && (
       <>
         {staleError(resource, labels.openFileFailed(name))}
-        <div className={SECTION_TITLE_CLASSES}>
+        <div
+          className={cn(
+            SECTION_TITLE_CLASSES,
+            // On phones the file button names the README, and it shows as Preview only.
+            asReadme && "max-sm:hidden",
+          )}
+        >
           <ArtifactsFileTreeButton />
           {asReadme && (
             // Nothing else names it: the path bar shows the folder.
@@ -613,8 +640,7 @@ function FileViewInner({
               {name}
             </span>
           )}
-          {/* Below `sm` the bar keeps to one line: the size goes first. */}
-          <span className="font-normal max-sm:hidden">
+          <span className="font-normal">
             {kind === "text" || kind === "markdown"
               ? `${labels.lines(data.lineCount ?? lines.length)} · `
               : ""}
@@ -634,16 +660,18 @@ function FileViewInner({
               ]}
             />
           )}
-          <CopyPathButton path={path} />
+          {/* Phones have them in the header's action sheet. */}
+          <CopyPathButton path={path} className="max-sm:hidden" />
           {canDownload(data) && (
             <Button
               size="sm"
               shape="square"
               variant="ghost"
+              className="max-sm:hidden"
               icon={<DownloadSimpleIcon />}
               aria-label={labels.download}
               title={labels.download}
-              onClick={() => download(data)}
+              onClick={() => downloadFile(data)}
             />
           )}
         </div>

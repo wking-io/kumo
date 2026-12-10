@@ -606,17 +606,19 @@ const [location, setLocation] = useState<ArtifactsLocation | null>({ repo: "docs
 | `CreateRepo` | Empty or import form; with several namespaces, a Namespace field | `mode`, `pending` |
 | `RepoBrowser` | Header (`back={false}` hides the crumbs), tabs, path bar, then `RepoContent` | `repo`, `tab` |
 | `RepoContent` | The current view: files, a file, Find a file, history, a commit, tokens. With `paths`, a folder opens beside the tree: its README as the open file under the latest commit, or its entries when it has none | |
-| `RepoHeader` | `namespace / repo` crumbs (the namespace goes back to its list, with a caret that switches namespace when there are several; the name switches repository with `repos`) with the ⋮ menu and Clone at the right of their row (Clone moves into the menu below `sm`), then the full-width name and description; `actions` replaces the menu and Clone | `repo` |
-| `RepoMenu` | ⋮ menu with Fork (with `onForkRepo`) and Delete (with `onDeleteRepo`), each opening a dialog | |
+| `RepoHeader` | `namespace / repo` crumbs (the namespace goes back to its list, with a caret that switches namespace when there are several; the name switches repository with `repos`) with the ⋮ menu and Clone at the right of their row, then the full-width name and description. Below `sm`: a back arrow, the name and ⋮ on one row, and the description on one line, only on folders. `actions` replaces the menu and Clone | `repo` |
+| `RepoMenu` | ⋮ menu with Fork (with `onForkRepo`) and Delete (with `onDeleteRepo`), each opening a dialog. Below `sm` it opens a bottom sheet: Clone, Fork, Tokens, then Copy path and Download for the open file, then Delete | |
 | `ForkButton`, `DeleteButton` | Fork and Delete as buttons that open the same dialogs; take `variant`, `size`, `className`, `label` | |
-| `CloneButton` | Clone popover: Git, CLI, Set up with agent; takes `variant`, `size`, `className`, `label` | |
+| `CloneButton` | Clone popover (a bottom sheet below `sm`): Git, CLI, Set up with agent; takes `variant`, `size`, `className`, `label` | |
 | `RepoTabs` | Files, Commits (with `commits`), Tokens (with `tokens`) | `tab` |
-| `PathBar` | `RefPicker`, `Breadcrumbs` below the root, and Find a file (with `paths`): a ghost button that grows into the search field | `tab` |
+| `PathBar` | `RefPicker`, `Breadcrumbs` below the root, and Find a file (with `paths`): a ghost button that grows into the search field. Below `sm`: `BranchSheet` and `FileSheet` | `tab` |
 | `RefPicker` | Search branches and tags, or type any ref or hash | |
+| `BranchSheet` | Below `sm`, in place of `RefPicker`: a button naming the branch that opens a bottom sheet of branches and tags with their short hashes. The keyboard stays down until you tap the field | |
+| `FileSheet` | Below `sm`, in place of the breadcrumbs, `FileTree` and Find a file: a button naming the open file that opens a bottom sheet with Find a file, recent files and the open folder. Needs `paths` | |
 | `Files` | Last commit, folder entries, README: a folder without `paths`, or one with no README | `status`, `path` |
 | `FileView` | One file, Preview and Code for Markdown, Copy path, Download. `readme` shows the open folder's README instead | `status`, `kind`, `preview` |
 | `Finder` | The matches for what is typed in the path bar's search | `status`, `query` |
-| `FileTree` | Every file at the ref as a tree, beside the folder or file from `lg` (below, a Files button in the file bar opens it); `current` marks the file showing. Needs `paths` | `file` |
+| `FileTree` | Every file at the ref as a tree, beside the folder or file from `lg` (from `sm` to `lg`, a Files button in the file bar opens it; phones use `FileSheet`); `current` marks the file showing. Needs `paths` | `file` |
 | `Commits` | History with avatars, Load more | `status` |
 | `CommitView` | Message, author, parent, touched files with `commit` (no diff) | `status`, `hasFiles` |
 | `Tokens` | Tokens with scope and state, Revoke | `status`, `showInactive` |

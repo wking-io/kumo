@@ -71,6 +71,8 @@ export interface ArtifactsLabels {
   // Clone menu
   clone: string;
   cloneTitle: (repo: string) => string;
+  /** Under Clone in the phone action sheet. */
+  cloneHint: string;
   howToClone: string;
   cloneGit: string;
   cloneCli: string;
@@ -109,6 +111,14 @@ export interface ArtifactsLabels {
   findRef: string;
   noRefMatches: string;
   refsFailed: string;
+  /** Phones: the branch button's name, and the sheet it opens. */
+  refButton: (ref: string) => string;
+  switchBranch: string;
+  defaultBranch: string;
+  /** Phones: the file button's name, which also shows the open path. */
+  filesButton: (path: string) => string;
+  fileSheetDescription: (ref: string, count: number) => string;
+  recentFiles: string;
   // Files
   listFilesFailed: string;
   openFolderFailed: (path: string) => string;
@@ -265,6 +275,7 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   // Clone menu
   clone: "Clone",
   cloneTitle: (repo: string) => `Clone ${repo}`,
+  cloneHint: "Git, CLI or set up with an agent",
   howToClone: "How to clone",
   cloneGit: "Git",
   cloneCli: "CLI",
@@ -326,6 +337,13 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   findRef: "Find a branch, tag or commit",
   noRefMatches: "No branches or tags match",
   refsFailed: "Couldn't load branches and tags.",
+  refButton: (ref: string) => `Branch or tag: ${ref}`,
+  switchBranch: "Switch branch",
+  defaultBranch: "Default",
+  filesButton: (path: string) => `Files: ${path}`,
+  fileSheetDescription: (ref: string, count: number) =>
+    `${ref} · ${count.toLocaleString("en-US")} file${count === 1 ? "" : "s"}`,
+  recentFiles: "Recent",
 
   // Files
   listFilesFailed: "Couldn't list the files",

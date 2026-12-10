@@ -21,7 +21,7 @@ import {
   WarningCircleIcon,
   XIcon,
 } from "@phosphor-icons/react";
-import { Banner, Empty, Loader, SkeletonLine, cn, useLinkComponent } from "@cloudflare/kumo";
+import { Banner, Empty, InputGroup, Loader, SkeletonLine, cn, useLinkComponent } from "@cloudflare/kumo";
 import {
   ARTIFACTS_DEFAULT_LABELS,
   type ArtifactsLabels,
@@ -771,6 +771,8 @@ export interface ArtifactsContextValue {
   need: (name: ArtifactsDataName) => () => void;
   /** @internal Set by `navigate`; the next view to show takes focus. */
   arrival: { current: boolean };
+  /** @internal Files opened in this repository, newest first, for the phone file sheet. */
+  recentFiles: string[];
 }
 
 const ArtifactsContext = createContext<ArtifactsContextValue | null>(null);
@@ -824,6 +826,11 @@ export function ArtifactsProvider({
   >({});
   const [generation, setGeneration] = useState(0);
   const arrival = useRef(false);
+  const [recent, setRecent] = useState({
+    seen: "",
+    repo: "",
+    files: [] as string[],
+  });
 
   const namespaceKey = JSON.stringify(props.namespace ?? null);
   const namespaces = useMemo(
@@ -891,6 +898,18 @@ export function ArtifactsProvider({
     current && !isCreateLocation(current)
       ? resolveLocation(withNamespace(current) as ArtifactsRepoLocation)
       : null;
+  // Each file opened goes to the front of the repository's recent files.
+  const recentRepo = location ? `${location.namespace ?? ""}/${location.repo}` : "";
+  const seen = `${recentRepo}\n${location?.file ?? ""}`;
+  if (seen !== recent.seen) {
+    const kept = recent.repo === recentRepo ? recent.files : [];
+    const file = location?.file;
+    setRecent({
+      seen,
+      repo: recentRepo,
+      files: file ? [file, ...kept.filter((f) => f !== file)].slice(0, 5) : kept,
+    });
+  }
   const has: Record<ArtifactsDataName, boolean> = {
     repos: props.repos !== undefined,
     repo: props.repo !== undefined,
@@ -1055,6 +1074,7 @@ export function ArtifactsProvider({
     refresh,
     need,
     arrival,
+    recentFiles: recent.files,
   };
 
   return (
@@ -1501,6 +1521,70 @@ export const ROW_CLASSES =
 /** Hover and focus for rows that are links or buttons. */
 export const INTERACTIVE_ROW_CLASSES =
   "cursor-pointer hover:bg-kumo-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-brand";
+
+/**
+ * A row in a phone sheet: 48px at least, so a thumb hits it. Put it on
+ * full-width links and buttons inside `LayerDialog.Body` (`-mx-4` undoes its
+ * padding).
+ */
+export const SHEET_ROW_CLASSES =
+  "-mx-4 flex min-h-12 w-[calc(100%+2rem)] min-w-0 cursor-pointer items-center gap-3 px-4 py-1.5 text-left text-base text-kumo-default no-underline hover:bg-kumo-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-brand data-current:bg-kumo-tint data-current:font-medium data-shown:bg-kumo-tint data-shown:font-medium";
+
+/** A titled group of rows in a phone sheet; renders nothing when empty. */
+export function ArtifactsSheetGroup({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode[];
+}) {
+  if (children.length === 0) return null;
+  return (
+    <>
+      <p className="m-0 pt-3 pb-1 text-xs font-medium text-kumo-subtle">
+        {title}
+      </p>
+      <ul className="m-0 list-none p-0">{children}</ul>
+    </>
+  );
+}
+
+/** The search field on top of a phone sheet: it stays put as the list scrolls under it. */
+export function ArtifactsSheetSearch({
+  value,
+  onValueChange,
+  label,
+  placeholder,
+  onKeyDown,
+}: {
+  value: string;
+  onValueChange: (value: string) => void;
+  label: string;
+  placeholder: string;
+  onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
+}) {
+  return (
+    <div className="sticky top-0 z-10 -mx-4 bg-kumo-base px-4 pb-2">
+      <InputGroup size="lg">
+        <InputGroup.Addon>
+          <MagnifyingGlassIcon />
+        </InputGroup.Addon>
+        <InputGroup.Input
+          type="search"
+          aria-label={label}
+          placeholder={placeholder}
+          spellCheck={false}
+          autoCapitalize="none"
+          autoCorrect="off"
+          enterKeyHint="go"
+          value={value}
+          onChange={(event) => onValueChange(event.target.value)}
+          onKeyDown={onKeyDown}
+        />
+      </InputGroup>
+    </div>
+  );
+}
 
 /** The explorer's morph: 200 ms on its emphasized curve, none with reduced motion. */
 export const ARTIFACTS_MORPH_CLASSES =

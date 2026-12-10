@@ -6,17 +6,23 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
+  CaretDownIcon,
   CaretRightIcon,
   FileIcon,
   FolderIcon,
   TreeViewIcon,
 } from "@phosphor-icons/react";
 import { Button } from "../../components/button";
+import { LayerDialog } from "../../components/layer-dialog";
 import { Popover } from "../../components/popover";
 import { cn } from "../../utils/cn";
 import {
   ArtifactsLink,
+  ArtifactsSheetGroup,
+  ArtifactsSheetSearch,
   ArtifactsSkeletonText,
+  resourceState,
+  SHEET_ROW_CLASSES,
   SKELETON_WIDTHS,
   onRowKeyDown,
   renderPart,
@@ -24,6 +30,14 @@ import {
   useNeed,
   type PartProps,
 } from "./artifacts-context";
+import {
+  baseName,
+  findPaths,
+  findReadme,
+  joinPath,
+  parentPath,
+  refLabel,
+} from "./artifacts-utils";
 
 interface TreeFolder {
   folders: Map<string, TreeFolder>;
@@ -247,8 +261,9 @@ export function ArtifactsFileTree({
 ArtifactsFileTree.displayName = "Artifacts.FileTree";
 
 /**
- * Below `lg`, where the tree has no column: a button in the file bar that
- * opens it in a popover. Picking a file closes it.
+ * From `sm` to `lg`, where the tree has no column: a button in the file bar
+ * that opens it in a popover. Picking a file closes it. Phones use the path
+ * bar's file button instead.
  */
 export function ArtifactsFileTreeButton() {
   const { location, props, labels } = useArtifacts();
@@ -268,7 +283,7 @@ export function ArtifactsFileTreeButton() {
             size="sm"
             shape="square"
             variant="ghost"
-            className="lg:hidden"
+            className="max-sm:hidden lg:hidden"
             icon={<TreeViewIcon />}
             aria-label={labels.files}
             title={labels.files}
@@ -283,5 +298,270 @@ export function ArtifactsFileTreeButton() {
         </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>
+  );
+}
+
+// =============================================================================
+// FileSheet: changing file on a phone
+// =============================================================================
+
+/**
+ * Below `sm`, in place of the breadcrumbs, the tree and Find a file: one
+ * button naming what is open (its folder muted, the name bold) that opens a
+ * Kumo `LayerDialog` sheet. The sheet has Find a file on top, the files
+ * opened recently, then the open folder's entries; folders drill in, and
+ * picking a file closes it. Reads `paths`; without it, renders nothing.
+ */
+export function ArtifactsFileSheet({ className }: { className?: string }) {
+  const { location, props, labels } = useArtifacts();
+  const [open, setOpen] = useState(false);
+  // Picking a file sends focus into it, so closing must not pull it back.
+  const picked = useRef(false);
+  const place = location ? `${location.ref}\n${location.file ?? location.path}` : "";
+  const [shown, setShown] = useState(place);
+  if (place !== shown) {
+    setShown(place);
+    setOpen(false);
+  }
+  if (!location || !props.has.paths) return null;
+  // A folder shows its README as the open file, so the button names that.
+  const readme = location.file ? undefined : findReadme(props.tree?.data);
+  const file =
+    location.file ?? (readme && joinPath(location.path, readme.name));
+  const path = file ?? location.path;
+  const folder = parentPath(path);
+  const name = baseName(path) || location.repo;
+  const ref =
+    location.ref ||
+    props.refs?.data?.defaultBranch ||
+    props.repo?.data?.default_branch ||
+    "main";
+  const count = props.paths?.data?.length;
+
+  return (
+    <>
+      <Button
+        variant="secondary"
+        size="lg"
+        icon={file ? <FileIcon /> : <FolderIcon />}
+        className={cn("min-w-0 justify-start px-3", className)}
+        aria-label={labels.filesButton(path || location.repo)}
+        aria-haspopup="dialog"
+        onClick={() => {
+          picked.current = false;
+          setOpen(true);
+        }}
+      >
+        <span className="flex min-w-0 flex-1 items-baseline">
+          {/* The folder gives way first, so the name stays readable. */}
+          {folder && (
+            <span className="min-w-0 shrink-[999] truncate text-kumo-subtle">
+              {folder}/
+            </span>
+          )}
+          <span className="min-w-0 truncate font-medium">{name}</span>
+        </span>
+        <CaretDownIcon className="size-4 shrink-0 text-kumo-subtle" />
+      </Button>
+      <LayerDialog open={open} onOpenChange={setOpen}>
+        <LayerDialog.Content finalFocus={() => !picked.current}>
+          <LayerDialog.Title>{labels.files}</LayerDialog.Title>
+          {count !== undefined && (
+            <LayerDialog.Description>
+              {labels.fileSheetDescription(refLabel(ref), count)}
+            </LayerDialog.Description>
+          )}
+          <LayerDialog.Body>
+            <FileSheetBody
+              start={location.file ? parentPath(location.file) : location.path}
+              current={file}
+              onPick={() => {
+                picked.current = true;
+                setOpen(false);
+              }}
+            />
+          </LayerDialog.Body>
+        </LayerDialog.Content>
+      </LayerDialog>
+    </>
+  );
+}
+ArtifactsFileSheet.displayName = "Artifacts.FileSheet";
+
+/** Mounted while the sheet is open, so `paths` loads on first open and the sheet starts fresh each time. */
+function FileSheetBody({
+  start,
+  current,
+  onPick,
+}: {
+  /** The folder to list first: the open file's. */
+  start: string;
+  current: string | undefined;
+  onPick: () => void;
+}) {
+  const { location, props, labels, recentFiles } = useArtifacts();
+  useNeed("paths");
+  const paths = props.paths?.data;
+  const tree = useMemo(() => buildTree(paths ?? []), [paths]);
+  const [dir, setDir] = useState(start);
+  const [query, setQuery] = useState("");
+  const rows = useRef<HTMLDivElement>(null);
+  const moved = useRef(false);
+  useEffect(() => {
+    // The folder row tapped is gone: focus the new folder's first row.
+    if (!moved.current) return;
+    moved.current = false;
+    rows.current?.querySelector<HTMLElement>("[data-artifacts-row]")?.focus();
+  }, [dir]);
+  if (!location) return null;
+
+  const pending = resourceState(props.paths, {
+    title: labels.readFileListFailed,
+    loadingLabel: labels.readingFileList,
+    skeleton: (
+      <div className="grid gap-4 py-3">
+        {SKELETON_WIDTHS.slice(0, 6).map((width, index) => (
+          <ArtifactsSkeletonText key={index} width={width / 2} delay={index * 0.08} />
+        ))}
+      </div>
+    ),
+  });
+
+  const go = (next: string) => {
+    moved.current = true;
+    setDir(next);
+  };
+  // The folder to list; one missing from `paths` falls back to the root.
+  let folder = tree;
+  let base = "";
+  for (const part of dir ? dir.split("/") : []) {
+    const next = folder.folders.get(part);
+    if (!next) {
+      folder = tree;
+      base = "";
+      break;
+    }
+    folder = next;
+    base = joinPath(base, part);
+  }
+  const crumbs = base ? base.split("/") : [];
+
+  const fileRow = (path: string, folderPath?: string) => (
+    <li key={path}>
+      <ArtifactsLink
+        to={{ repo: location.repo, ref: location.ref, file: path }}
+        onClick={onPick}
+        data-artifacts-row=""
+        data-shown={path === current ? "" : undefined}
+        onKeyDown={onRowKeyDown}
+        className={SHEET_ROW_CLASSES}
+      >
+        <FileIcon className="size-5 shrink-0 text-kumo-subtle" />
+        <span className="grid min-w-0 flex-1">
+          <span className="truncate">{baseName(path)}</span>
+          {folderPath && (
+            <span className="truncate text-sm font-normal text-kumo-subtle">
+              {folderPath}
+            </span>
+          )}
+        </span>
+      </ArtifactsLink>
+    </li>
+  );
+
+  const searching = query.trim() !== "";
+  const found = searching ? findPaths(paths ?? [], query) : [];
+  const recent = recentFiles.filter((path) => path !== current).slice(0, 3);
+  const folders = [...folder.folders.keys()].sort(byName);
+  const files = [...folder.files].sort(byName);
+  const extra = folders.length + files.length - MAX_TREE_ENTRIES;
+
+  return (
+    <>
+      <ArtifactsSheetSearch
+        value={query}
+        onValueChange={setQuery}
+        label={labels.findFileByName}
+        placeholder={labels.findFile}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            rows.current?.querySelector<HTMLElement>("[data-artifacts-row]")?.click();
+          }
+        }}
+      />
+      {pending ?? (
+        <div ref={rows} data-artifacts-rows="">
+          {searching ? (
+            found.length === 0 ? (
+              <p className="m-0 py-6 text-center text-sm text-kumo-subtle">
+                {labels.noFileMatches(query.trim())}
+              </p>
+            ) : (
+              <ul className="m-0 list-none p-0">
+                {found.map((path) => fileRow(path, parentPath(path)))}
+              </ul>
+            )
+          ) : (
+            <>
+              <ArtifactsSheetGroup title={labels.recentFiles}>
+                {recent.map((path) => fileRow(path, parentPath(path)))}
+              </ArtifactsSheetGroup>
+              <nav
+                aria-label={labels.path}
+                className="flex flex-wrap items-center gap-x-1 pt-3 pb-1 text-xs font-medium text-kumo-subtle"
+              >
+                {[location.repo, ...crumbs].map((part, index) => {
+                  const target = crumbs.slice(0, index).join("/");
+                  const last = index === crumbs.length;
+                  return (
+                    <span key={target} className="flex items-center gap-x-1">
+                      {index > 0 && <span aria-hidden>/</span>}
+                      {last ? (
+                        <span aria-current="location" className="text-kumo-default">
+                          {part}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="-my-1.5 cursor-pointer py-1.5 text-kumo-link hover:underline focus-visible:underline focus-visible:outline-none"
+                          onClick={() => go(target)}
+                        >
+                          {part}
+                        </button>
+                      )}
+                    </span>
+                  );
+                })}
+              </nav>
+              <ul className="m-0 list-none p-0">
+                {folders.slice(0, MAX_TREE_ENTRIES).map((entry) => (
+                  <li key={`d:${entry}`}>
+                    <button
+                      type="button"
+                      data-artifacts-row=""
+                      onKeyDown={onRowKeyDown}
+                      className={SHEET_ROW_CLASSES}
+                      onClick={() => go(joinPath(base, entry))}
+                    >
+                      <FolderIcon weight="fill" className="size-5 shrink-0 text-kumo-brand" />
+                      <span className="min-w-0 flex-1 truncate">{entry}</span>
+                      <CaretRightIcon className="size-4 shrink-0 text-kumo-subtle" />
+                    </button>
+                  </li>
+                ))}
+                {files
+                  .slice(0, Math.max(0, MAX_TREE_ENTRIES - folders.length))
+                  .map((entry) => fileRow(joinPath(base, entry)))}
+              </ul>
+              {extra > 0 && (
+                <p className="m-0 py-2 text-xs text-kumo-subtle">
+                  {labels.moreEntries(extra)}
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </>
   );
 }

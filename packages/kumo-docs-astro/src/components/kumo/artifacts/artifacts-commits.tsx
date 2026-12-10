@@ -102,10 +102,13 @@ export function ArtifactsAuthorLabel({
   person,
   size,
   className,
+  nameClassName,
 }: {
   person: ArtifactsPerson;
   size?: number;
   className?: string;
+  /** On the name and agent badge, to hide them where only the avatar fits. */
+  nameClassName?: string;
 }) {
   const { props, labels } = useArtifacts();
   const author = props.getAuthor?.(person);
@@ -120,13 +123,16 @@ export function ArtifactsAuthorLabel({
     >
       <ArtifactsAvatar person={person} size={size} />
       <span
-        className="truncate font-medium text-kumo-default"
+        className={cn("truncate font-medium text-kumo-default", nameClassName)}
         title={person.email}
       >
         {author?.name ?? person.name}
       </span>
       {author?.agent && (
-        <Badge variant="outline" className={STATIC_BADGE_CLASSES}>
+        <Badge
+          variant="outline"
+          className={cn(STATIC_BADGE_CLASSES, nameClassName)}
+        >
           {labels.agent}
         </Badge>
       )}
@@ -245,9 +251,12 @@ function CommitRowSkeleton(index: number) {
         size="xs"
         width={100}
         delay={delay}
-        className="w-14 shrink-0"
+        className="w-14 shrink-0 max-sm:hidden"
       />
-      <ArtifactsSkeletonShape className="size-6.5 rounded-md" delay={delay} />
+      <ArtifactsSkeletonShape
+        className="size-6.5 rounded-md max-sm:hidden"
+        delay={delay}
+      />
     </div>
   );
 }
@@ -268,7 +277,8 @@ function CommitRow({ commit }: { commit: ArtifactsCommit }) {
           }}
           data-artifacts-row=""
           onKeyDown={onRowKeyDown}
-          className="max-w-full justify-self-start truncate font-medium text-kumo-default hover:underline focus-visible:underline focus-visible:outline-none"
+          // Phones wrap the message to two lines instead of cutting it short.
+          className="max-w-full justify-self-start truncate font-medium text-kumo-default hover:underline focus-visible:underline focus-visible:outline-none max-sm:line-clamp-2 max-sm:whitespace-normal"
         >
           {subject(commit.message, labels.noMessage)}
         </ArtifactsLink>
@@ -279,8 +289,9 @@ function CommitRow({ commit }: { commit: ArtifactsCommit }) {
           </span>
         </span>
       </span>
+      {/* Phones give the author the room; the commit view has both. */}
       <span
-        className="shrink-0 font-mono text-xs text-kumo-subtle"
+        className="shrink-0 font-mono text-xs text-kumo-subtle max-sm:hidden"
         title={commit.hash}
       >
         {short}
@@ -289,11 +300,14 @@ function CommitRow({ commit }: { commit: ArtifactsCommit }) {
         to={{ repo: location.repo, ref: commit.hash }}
         aria-label={labels.browseFilesAt(short)}
         title={labels.browseFilesAt(short)}
-        className={buttonVariants({
-          size: "sm",
-          shape: "square",
-          variant: "ghost",
-        })}
+        className={cn(
+          buttonVariants({
+            size: "sm",
+            shape: "square",
+            variant: "ghost",
+          }),
+          "max-sm:hidden",
+        )}
       >
         <CodeIcon aria-hidden />
       </ArtifactsLink>

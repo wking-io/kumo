@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import {
   LinkProvider,
   type LinkComponentProps,
@@ -337,6 +337,60 @@ describe("Artifacts", () => {
       namespace: "",
       repo: "site",
     });
+  });
+
+  it("on phones, changes file from a sheet that names the open file", async () => {
+    renderBlock({
+      defaultLocation: { repo: "site" },
+      paths: { data: ["src/index.ts", "README.md"] },
+    });
+    const button = screen.getByRole("button", { name: "Files: README.md" });
+
+    fireEvent.click(button);
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(within(sheet).getByRole("button", { name: "src" }));
+    fireEvent.click(within(sheet).getByText("index.ts"));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      screen.getByRole("button", { name: "Files: src/index.ts" }),
+    ).toBeTruthy();
+  });
+
+  it("on phones, opens the ⋮ menu as a sheet with Clone and the open file's actions", async () => {
+    // Narrower than `sm`, for the menu and for LayerDialog's own media query.
+    vi.spyOn(window, "matchMedia").mockReturnValue({
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    } as unknown as MediaQueryList);
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    renderBlock({
+      repo: { data: { name: "site", remote: "https://example.com/site.git" } },
+      defaultLocation: { repo: "site", file: "README.md" },
+      onDeleteRepo: vi.fn(),
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Repository actions" }));
+    const sheet = await screen.findByRole("dialog", { name: "site" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(
+      within(sheet)
+        .getAllByRole("button")
+        .map((item) => item.textContent),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("Clone"),
+        expect.stringContaining("Copy path"),
+        "Delete repository",
+      ]),
+    );
+    fireEvent.click(within(sheet).getByRole("button", { name: /^Clone/ }));
+    expect(
+      await screen.findByRole("dialog", { name: "Clone site" }),
+    ).toBeTruthy();
   });
 
   it("lists several namespaces together, filters by namespace, and switches repo across them", async () => {
