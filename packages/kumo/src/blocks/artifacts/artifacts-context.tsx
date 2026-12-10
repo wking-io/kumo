@@ -19,7 +19,7 @@ import {
 import { WarningCircleIcon } from "@phosphor-icons/react";
 import { Banner } from "../../components/banner";
 import { Empty } from "../../components/empty";
-import { Loader } from "../../components/loader";
+import { Loader, SkeletonLine } from "../../components/loader";
 import { cn } from "../../utils/cn";
 import { useLinkComponent } from "../../utils/link-provider";
 import {
@@ -1153,6 +1153,112 @@ export function ArtifactsLoading({
 }
 ArtifactsLoading.displayName = "Artifacts.Loading";
 
+// =============================================================================
+// Skeletons: each view's loading look, sized like its real rows
+// =============================================================================
+
+const TEXT_SIZE = { xs: "text-xs", sm: "text-sm", base: "text-base" } as const;
+
+/** Widths (percent) that repeat down a skeleton list, so rows don't all match. */
+export const SKELETON_WIDTHS = [62, 45, 74, 52, 68, 38, 57, 70] as const;
+
+/**
+ * Kumo's `SkeletonLine` with a fixed width and shimmer timing: its random
+ * defaults would differ between the server and the browser.
+ */
+export function ArtifactsSkeletonShape({
+  className,
+  width = 100,
+  delay = 0,
+}: {
+  /** Size and shape, such as `size-4 rounded-full`. */
+  className?: string;
+  /** Percent of its box. */
+  width?: number;
+  /** Seconds before the shimmer starts. */
+  delay?: number;
+}) {
+  return (
+    <SkeletonLine
+      className={cn("shrink-0", className)}
+      minWidth={width}
+      maxWidth={width}
+      minDuration={1.5}
+      maxDuration={1.5}
+      minDelay={delay}
+      maxDelay={delay}
+    />
+  );
+}
+
+/**
+ * A bar exactly one line of `size` text tall (`1lh`), so a skeleton row is
+ * as tall as the row it stands in for.
+ */
+export function ArtifactsSkeletonText({
+  size = "sm",
+  width,
+  delay,
+  className,
+}: {
+  size?: keyof typeof TEXT_SIZE;
+  /** Percent of the box; size the box with `className`. */
+  width: number;
+  delay?: number;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex h-[1lh] min-w-0 items-center",
+        TEXT_SIZE[size],
+        className,
+      )}
+    >
+      <ArtifactsSkeletonShape width={width} delay={delay} />
+    </div>
+  );
+}
+
+/**
+ * Wraps a view's skeleton: hidden from screen readers, which hear the
+ * loading label instead.
+ */
+export function ArtifactsSkeleton({
+  label,
+  className,
+  children,
+}: {
+  label?: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  const labels = useLabels();
+  return (
+    <div className={className} aria-busy="true" data-artifacts-skeleton="">
+      <output className="sr-only">{label ?? labels.loading}</output>
+      <div aria-hidden>{children}</div>
+    </div>
+  );
+}
+
+/** `count` skeleton rows from `row(index)`, in the same list the real rows use. */
+export function ArtifactsSkeletonRows({
+  count,
+  row,
+}: {
+  count: number;
+  row: (index: number) => ReactNode;
+}) {
+  return (
+    <ul className={LIST_CLASSES}>
+      {Array.from({ length: count }, (_, index) => (
+        <li key={index}>{row(index)}</li>
+      ))}
+    </ul>
+  );
+}
+
 export interface ArtifactsErrorProps {
   /** What failed, as the user would say it. */
   title?: string;
@@ -1227,10 +1333,13 @@ export function resourceState<T>(
   {
     title,
     loadingLabel,
+    skeleton,
     configured = true,
   }: {
     title: string;
     loadingLabel?: string;
+    /** The view's skeleton, shown while loading instead of a spinner. */
+    skeleton?: ReactNode;
     /** False when the root was not given this data: say so instead of spinning. */
     configured?: boolean;
   },
@@ -1244,6 +1353,11 @@ export function resourceState<T>(
         error={resource.error}
         onRetry={resource.refetch}
       />
+    );
+  }
+  if (skeleton) {
+    return (
+      <ArtifactsSkeleton label={loadingLabel}>{skeleton}</ArtifactsSkeleton>
     );
   }
   return <ArtifactsLoading label={loadingLabel} />;

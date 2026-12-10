@@ -9,7 +9,12 @@ import {
 } from "@phosphor-icons/react";
 import { Badge } from "../../components/badge";
 import { Banner } from "../../components/banner";
-import { Button, buttonVariants } from "../../components/button";
+import {
+  Button,
+  LinkButton,
+  type ButtonProps,
+  type LinkButtonProps,
+} from "../../components/button";
 import { Checkbox } from "../../components/checkbox";
 import { Input } from "../../components/input";
 import { InputGroup } from "../../components/input-group";
@@ -19,7 +24,11 @@ import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
   ArtifactsLink,
-  ArtifactsLoading,
+  ArtifactsSkeleton,
+  ArtifactsSkeletonRows,
+  ArtifactsSkeletonShape,
+  ArtifactsSkeletonText,
+  SKELETON_WIDTHS,
   INTERACTIVE_ROW_CLASSES,
   LIST_CLASSES,
   onRowKeyDown,
@@ -99,7 +108,9 @@ export function ArtifactsRepoList({
       onRetry={repos.refetch}
     />
   ) : !items ? (
-    <ArtifactsLoading />
+    <ArtifactsSkeleton>
+      <ArtifactsSkeletonRows count={6} row={RepoRowSkeleton} />
+    </ArtifactsSkeleton>
   ) : items.length === 0 ? (
     <ArtifactsEmpty
       icon={<BookBookmarkIcon size={32} />}
@@ -144,8 +155,14 @@ export function ArtifactsRepoList({
               {total > 0 && <Badge variant="secondary">{total}</Badge>}
             </h2>
             <span className="flex-1" />
-            {(items?.length ?? 0) > 0 && (
-              <InputGroup size="sm" className="w-full sm:w-64">
+            {/* Shown (disabled) while loading, so it doesn't pop in. */}
+            {(!items || items.length > 0) && (
+              // Shrinks before it wraps, so New repository stays on the title's line.
+              <InputGroup
+                size="sm"
+                disabled={!items}
+                className="w-full sm:w-auto sm:max-w-64 sm:flex-[1_1_10rem]"
+              >
                 <InputGroup.Addon align="start">
                   <MagnifyingGlassIcon className="size-3.5 text-kumo-subtle" />
                 </InputGroup.Addon>
@@ -165,9 +182,25 @@ export function ArtifactsRepoList({
             {onCreateRepo && (
               <ArtifactsLink
                 to={{ view: "create" }}
-                className={buttonVariants({ variant: "primary", size: "sm" })}
+                // A Kumo primary Button, or a LinkButton when the root has `getHref`.
+                render={({ className: _link, ...link }) =>
+                  link.href === undefined ? (
+                    <Button
+                      {...(link as ButtonProps)}
+                      variant="primary"
+                      size="sm"
+                      icon={PlusIcon}
+                    />
+                  ) : (
+                    <LinkButton
+                      {...(link as LinkButtonProps)}
+                      variant="primary"
+                      size="sm"
+                      icon={PlusIcon}
+                    />
+                  )
+                }
               >
-                <PlusIcon />
                 {labels.newRepository}
               </ArtifactsLink>
             )}
@@ -198,6 +231,28 @@ export function ArtifactsRepoList({
 }
 ArtifactsRepoList.displayName = "Artifacts.RepoList";
 
+/** RepoRow's loading look: the same row, with bars for the name, description and pushed time. */
+function RepoRowSkeleton(index: number) {
+  const width = SKELETON_WIDTHS[index % SKELETON_WIDTHS.length];
+  const delay = index * 0.08;
+  return (
+    <div className={ROW_CLASSES}>
+      <ArtifactsSkeletonShape className="size-4 rounded-sm" delay={delay} />
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <ArtifactsSkeletonText width={width / 2} delay={delay} />
+        <ArtifactsSkeletonText size="xs" width={width} delay={delay} />
+      </span>
+      <ArtifactsSkeletonText
+        size="xs"
+        width={100}
+        delay={delay}
+        className="w-20 shrink-0"
+      />
+      <ArtifactsSkeletonShape className="size-3.5 rounded-sm" delay={delay} />
+    </div>
+  );
+}
+
 function RepoRow({ repo }: { repo: ArtifactsRepo }) {
   const { labels } = useArtifacts();
   return (
@@ -209,7 +264,8 @@ function RepoRow({ repo }: { repo: ArtifactsRepo }) {
     >
       <BookBookmarkIcon className="size-4 shrink-0 text-kumo-subtle" />
       <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="flex min-w-0 items-center gap-2">
+        {/* One line tall, so a row with badges is as tall as one without. */}
+        <span className="flex h-lh min-w-0 items-center gap-2">
           <span className="truncate font-medium">{repo.name}</span>
           {repo.read_only && (
             <Badge variant="outline">

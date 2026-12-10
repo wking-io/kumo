@@ -4,7 +4,11 @@ import { Badge, Button } from "@cloudflare/kumo";
 import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
+  ArtifactsSkeletonRows,
+  ArtifactsSkeletonShape,
+  ArtifactsSkeletonText,
   LIST_CLASSES,
+  SKELETON_WIDTHS,
   renderPart,
   resourceState,
   ROW_CLASSES,
@@ -23,6 +27,37 @@ const STATE_BADGE = {
   expired: "neutral",
   revoked: "error",
 } as const;
+
+/** A token row's loading look: scope and state, dates, id, Revoke. */
+function TokenRowSkeleton(index: number) {
+  const delay = index * 0.08;
+  return (
+    <div className={ROW_CLASSES}>
+      <ArtifactsSkeletonShape className="size-4 rounded-sm" delay={delay} />
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className="flex items-center gap-2">
+          <ArtifactsSkeletonText width={100} delay={delay} className="w-24" />
+          <ArtifactsSkeletonShape
+            className="h-5 w-12 rounded-full"
+            delay={delay}
+          />
+        </span>
+        <ArtifactsSkeletonText
+          size="xs"
+          width={SKELETON_WIDTHS[index]}
+          delay={delay}
+        />
+      </span>
+      <ArtifactsSkeletonText
+        size="xs"
+        width={100}
+        delay={delay}
+        className="hidden w-28 shrink-0 sm:flex"
+      />
+      <ArtifactsSkeletonShape className="h-6.5 w-16 rounded-md" delay={delay} />
+    </div>
+  );
+}
 
 export interface ArtifactsTokensState {
   status: ArtifactsStatus;
@@ -65,6 +100,7 @@ export function ArtifactsTokens({ className, render }: ArtifactsTokensProps) {
 
   let body = resourceState(tokens, {
     title: labels.loadTokensFailed,
+    skeleton: <ArtifactsSkeletonRows count={3} row={TokenRowSkeleton} />,
     configured: props.has.tokens,
   });
   if (!body && tokens?.data) {

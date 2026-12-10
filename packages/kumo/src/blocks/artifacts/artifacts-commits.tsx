@@ -7,7 +7,11 @@ import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
   ArtifactsLink,
+  ArtifactsSkeletonRows,
+  ArtifactsSkeletonShape,
+  ArtifactsSkeletonText,
   LIST_CLASSES,
+  SKELETON_WIDTHS,
   onRowKeyDown,
   renderPart,
   resourceState,
@@ -109,7 +113,9 @@ export function ArtifactsAuthorLabel({
   return (
     <span
       className={cn(
-        "inline-flex min-w-0 items-center gap-1.5 align-middle",
+        // One line tall: the avatar and agent badge centre on the line
+        // instead of making agent rows taller than the rest.
+        "inline-flex h-lh min-w-0 items-center gap-1.5 align-middle",
         className,
       )}
     >
@@ -155,7 +161,10 @@ export function ArtifactsCommits({ className, render }: ArtifactsCommitsProps) {
       onRetry={commits.refetch}
     />
   ) : (
-    (resourceState(commits, { title: labels.loadCommitsFailed }) ??
+    (resourceState(commits, {
+      title: labels.loadCommitsFailed,
+      skeleton: <ArtifactsSkeletonRows count={8} row={CommitRowSkeleton} />,
+    }) ??
     (items?.length === 0 ? (
       <ArtifactsEmpty
         icon={<GitCommitIcon size={32} />}
@@ -208,6 +217,38 @@ export function ArtifactsCommits({ className, render }: ArtifactsCommitsProps) {
 }
 ArtifactsCommits.displayName = "Artifacts.Commits";
 
+/** CommitRow's loading look: subject, author and time, hash, Browse files. */
+function CommitRowSkeleton(index: number) {
+  const width = SKELETON_WIDTHS[index % SKELETON_WIDTHS.length];
+  const delay = index * 0.08;
+  return (
+    <div className={ROW_CLASSES}>
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <ArtifactsSkeletonText width={width} delay={delay} />
+        <span className="flex min-w-0 items-center gap-1 text-xs">
+          <ArtifactsSkeletonShape
+            className="size-4 rounded-full"
+            delay={delay}
+          />
+          <ArtifactsSkeletonText
+            size="xs"
+            width={100}
+            delay={delay}
+            className="w-40 max-w-full"
+          />
+        </span>
+      </span>
+      <ArtifactsSkeletonText
+        size="xs"
+        width={100}
+        delay={delay}
+        className="w-14 shrink-0"
+      />
+      <ArtifactsSkeletonShape className="size-6.5 rounded-md" delay={delay} />
+    </div>
+  );
+}
+
 function CommitRow({ commit }: { commit: ArtifactsCommit }) {
   const { location, labels } = useArtifacts();
   if (!location) return null;
@@ -254,6 +295,48 @@ function CommitRow({ commit }: { commit: ArtifactsCommit }) {
         <CodeIcon aria-hidden />
       </ArtifactsLink>
     </div>
+  );
+}
+
+/** CommitView's loading look: subject, author line, then the files section. */
+function CommitViewSkeleton() {
+  return (
+    <>
+      <div className="grid gap-1.5 border-b border-kumo-hairline px-4 pt-1.5 pb-3.5">
+        <ArtifactsSkeletonText
+          size="base"
+          width={100}
+          className="w-80 max-w-full"
+        />
+        <span className="flex h-lh items-center gap-1 text-xs">
+          <ArtifactsSkeletonShape className="size-[18px] rounded-full" />
+          <ArtifactsSkeletonText
+            size="xs"
+            width={100}
+            className="w-56 max-w-full"
+          />
+        </span>
+      </div>
+      <div className="flex min-h-10 items-center border-b border-kumo-hairline bg-kumo-elevated px-4 text-xs">
+        <ArtifactsSkeletonText size="xs" width={100} className="w-24" />
+      </div>
+      <ArtifactsSkeletonRows
+        count={3}
+        row={(index) => (
+          <div className={ROW_CLASSES}>
+            <ArtifactsSkeletonShape
+              className="h-5 w-16 rounded-full"
+              delay={index * 0.08}
+            />
+            <ArtifactsSkeletonText
+              width={SKELETON_WIDTHS[index] / 2}
+              delay={index * 0.08}
+              className="flex-1"
+            />
+          </div>
+        )}
+      />
+    </>
   );
 }
 
@@ -332,7 +415,10 @@ export function ArtifactsCommitView({
   );
 
   let body: ReactNode = resource ? (
-    resourceState(resource, { title: labels.loadCommitFailed })
+    resourceState(resource, {
+      title: labels.loadCommitFailed,
+      skeleton: <CommitViewSkeleton />,
+    })
   ) : (
     <ArtifactsEmpty
       icon={<GitCommitIcon size={32} />}

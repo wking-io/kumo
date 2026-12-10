@@ -41,6 +41,7 @@ import { useLinkComponent } from "../../utils/link-provider";
 import {
   ArtifactsErrorBanner,
   ArtifactsLink,
+  ArtifactsSkeletonText,
   renderPart,
   useArtifacts,
   useLabels,
@@ -221,6 +222,13 @@ export function ArtifactsRepoHeader({
                 </Badge>
               )}
             </h2>
+            {!info && !props.repo?.error && props.has.repo && (
+              <ArtifactsSkeletonText
+                size="xs"
+                width={100}
+                className="w-56 max-w-full"
+              />
+            )}
             {info && (info.description || info.source) && (
               <p className="m-0 truncate text-xs text-kumo-subtle">
                 {info.description}

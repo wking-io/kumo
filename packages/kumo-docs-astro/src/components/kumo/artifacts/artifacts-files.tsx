@@ -21,12 +21,17 @@ import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
   ArtifactsLink,
+  ArtifactsSkeleton,
+  ArtifactsSkeletonRows,
+  ArtifactsSkeletonShape,
+  ArtifactsSkeletonText,
   INTERACTIVE_ROW_CLASSES,
   LIST_CLASSES,
   onRowKeyDown,
   renderPart,
   resourceState,
   ROW_CLASSES,
+  SKELETON_WIDTHS,
   staleError,
   statusOf,
   useArrivalFocus,
@@ -137,7 +142,11 @@ export function ArtifactsFiles({ className, render }: ArtifactsFilesProps) {
       entries.length > MAX_ENTRIES && showAll !== path
         ? entries.slice(0, MAX_ENTRIES)
         : entries;
-    body = resourceState(tree, { title, configured: props.has.tree }) ?? (
+    body = resourceState(tree, {
+      title,
+      configured: props.has.tree,
+      skeleton: <FilesSkeleton head={props.has.commits} />,
+    }) ?? (
       <>
         {staleError(tree, title)}
         {head && (
@@ -192,6 +201,24 @@ export function ArtifactsFiles({ className, render }: ArtifactsFilesProps) {
             onRetry={readme.refetch}
           />
         )}
+        {readmeEntry && !readme?.data && !readme?.error && (
+          <ArtifactsSkeleton>
+            <div className={cn(SECTION_TITLE_CLASSES, "border-t")}>
+              <FileTextIcon className="size-3.5" />
+              {readmeEntry.name}
+            </div>
+            <div className="grid gap-2 px-6 py-5 text-sm">
+              <ArtifactsSkeletonText size="base" width={40} />
+              {SKELETON_WIDTHS.slice(0, 4).map((width, index) => (
+                <ArtifactsSkeletonText
+                  key={index}
+                  width={width + 25}
+                  delay={index * 0.08}
+                />
+              ))}
+            </div>
+          </ArtifactsSkeleton>
+        )}
         {readmeEntry && readme?.data && (
           <section aria-label={readmeEntry.name}>
             <div className={cn(SECTION_TITLE_CLASSES, "border-t")}>
@@ -223,6 +250,75 @@ export function ArtifactsFiles({ className, render }: ArtifactsFilesProps) {
   });
 }
 ArtifactsFiles.displayName = "Artifacts.Files";
+
+/** The folder's loading look: the head-commit row (with `commits`), then entries. */
+function FilesSkeleton({ head }: { head: boolean }) {
+  return (
+    <>
+      {head && (
+        <div className={cn(ROW_CLASSES, "text-xs")}>
+          {/* One line tall, like the real author label. */}
+          <span className="flex h-lh shrink-0 items-center gap-1.5">
+            <ArtifactsSkeletonShape className="size-[18px] rounded-full" />
+            <ArtifactsSkeletonText size="xs" width={100} className="w-24" />
+          </span>
+          <ArtifactsSkeletonText size="xs" width={60} className="flex-1" />
+          <ArtifactsSkeletonText
+            size="xs"
+            width={100}
+            className="w-16 shrink-0"
+          />
+        </div>
+      )}
+      <ArtifactsSkeletonRows
+        count={6}
+        row={(index) => (
+          <div className={ROW_CLASSES}>
+            <ArtifactsSkeletonShape
+              className="size-4 rounded-sm"
+              delay={index * 0.08}
+            />
+            <ArtifactsSkeletonText
+              width={SKELETON_WIDTHS[index] / 2.5}
+              delay={index * 0.08}
+              className="flex-1"
+            />
+          </div>
+        )}
+      />
+    </>
+  );
+}
+
+/** The file view's loading look: the size bar with Copy path and Download, then code lines. */
+function FileViewSkeleton() {
+  return (
+    <>
+      <div className={SECTION_TITLE_CLASSES}>
+        <ArtifactsSkeletonText size="xs" width={100} className="w-24" />
+        <span className="flex-1" />
+        <ArtifactsSkeletonShape className="size-6.5 rounded-md" />
+        <ArtifactsSkeletonShape className="h-6.5 w-24 rounded-md" />
+      </div>
+      <div className="grid py-2.5 font-mono text-xs leading-5">
+        {Array.from({ length: 12 }, (_, index) => (
+          <div key={index} className="flex h-5 items-center gap-4 px-4">
+            <ArtifactsSkeletonShape className="h-2 w-3" delay={index * 0.05} />
+            <div className="flex-1">
+              {index % 4 !== 3 && (
+                <ArtifactsSkeletonShape
+                  className="h-2"
+                  width={SKELETON_WIDTHS[index % 8] * 0.8}
+                  delay={index * 0.05}
+                />
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
 
 function EntryRow({
   entry,
@@ -443,6 +539,7 @@ function FileViewInner({ className, render }: ArtifactsFileViewProps) {
     resourceState(resource, {
       title: labels.openFileFailed(name),
       configured: props.has.file,
+      skeleton: <FileViewSkeleton />,
     }) ??
     (data && (
       <>
@@ -603,6 +700,11 @@ export function ArtifactsFinder({ className, render }: ArtifactsFinderProps) {
     resourceState(paths, {
       title: labels.readFileListFailed,
       loadingLabel: labels.readingFileList,
+      skeleton: (
+        <div className="flex justify-center px-4 py-6 text-sm">
+          <ArtifactsSkeletonText width={100} className="w-48" />
+        </div>
+      ),
     }) ??
     (query.trim() === "" ? (
       <p className="m-0 px-4 py-6 text-center text-sm text-kumo-subtle">
