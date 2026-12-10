@@ -9,8 +9,11 @@ import {
   renderPart,
   resourceState,
   ROW_CLASSES,
+  staleError,
   statusOf,
+  useArrivalFocus,
   useArtifacts,
+  useNeed,
   type ArtifactsStatus,
   type PartProps,
 } from "./artifacts-context";
@@ -42,7 +45,9 @@ export function ArtifactsTokens({ className, render }: ArtifactsTokensProps) {
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string>();
   const [showInactive, setShowInactive] = useState(false);
+  useNeed("tokens");
   const status = statusOf(tokens, (list) => list.length === 0);
+  const focus = useArrivalFocus(status !== "loading" || !props.has.tokens);
 
   const revoke = async (id: string) => {
     if (!onRevokeToken) return;
@@ -59,7 +64,10 @@ export function ArtifactsTokens({ className, render }: ArtifactsTokensProps) {
     }
   };
 
-  let body = resourceState(tokens, { title: labels.loadTokensFailed });
+  let body = resourceState(tokens, {
+    title: labels.loadTokensFailed,
+    configured: props.has.tokens,
+  });
   if (!body && tokens?.data) {
     const all = tokens.data;
     const newestFirst = [...all].sort((a, b) =>
@@ -85,6 +93,7 @@ export function ArtifactsTokens({ className, render }: ArtifactsTokensProps) {
     );
     body = (
       <>
+        {staleError(tokens, labels.loadTokensFailed)}
         {failure && (
           <ArtifactsErrorBanner
             title={labels.revokeFailed}
@@ -112,7 +121,10 @@ export function ArtifactsTokens({ className, render }: ArtifactsTokensProps) {
                         {labels.tokenState[token.state]}
                       </Badge>
                     </span>
-                    <span className="truncate text-xs text-kumo-subtle">
+                    <span
+                      className="truncate text-xs text-kumo-subtle"
+                      suppressHydrationWarning
+                    >
                       {labels.created(
                         labels.timeAgo(Date.parse(token.created_at)),
                       )}{" "}
@@ -173,6 +185,8 @@ export function ArtifactsTokens({ className, render }: ArtifactsTokensProps) {
     className,
     state: { status, showInactive },
     props: {
+      ...focus,
+      className: "outline-none",
       "data-artifacts-part": "tokens",
       "data-status": status,
       children: body,

@@ -13,7 +13,9 @@ import {
   resourceState,
   ROW_CLASSES,
   statusOf,
+  useArrivalFocus,
   useArtifacts,
+  useNeed,
   type ArtifactsStatus,
   type PartProps,
 } from "./artifacts-context";
@@ -21,7 +23,9 @@ import { FOOTER_CLASSES } from "./artifacts-repo-list";
 import type {
   ArtifactsChangedFile,
   ArtifactsCommit,
+  ArtifactsCommitDetail,
   ArtifactsPerson,
+  ArtifactsResource,
 } from "./artifacts-types";
 import { messageBody, shortHash, subject, toMillis } from "./artifacts-utils";
 
@@ -40,16 +44,20 @@ function initialsOf(name: string) {
 export function ArtifactsAvatar({
   person,
   size = 18,
+  className,
 }: {
   person: ArtifactsPerson;
   /** Pixels. Default 18. */
   size?: number;
+  className?: string;
 }) {
   const { props } = useArtifacts();
   const author = props.getAuthor?.(person);
   const [broken, setBroken] = useState(false);
-  const base =
-    "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full ring-1 ring-kumo-line";
+  const base = cn(
+    "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full ring-1 ring-kumo-line",
+    className,
+  );
   const style = { width: size, height: size };
   if (author?.agent) {
     return (
@@ -76,8 +84,9 @@ export function ArtifactsAvatar({
   return (
     <span
       aria-hidden
-      className={cn(base, "bg-kumo-tint font-semibold text-kumo-subtle")}
-      style={{ ...style, fontSize: Math.round(size * 0.45) }}
+      className={cn(base, "bg-kumo-tint font-semibold text-kumo-default")}
+      // Never under 10px, so the initials stay readable.
+      style={{ ...style, fontSize: Math.max(10, Math.round(size * 0.45)) }}
     >
       {initialsOf(author?.name ?? person.name)}
     </span>
@@ -89,14 +98,21 @@ ArtifactsAvatar.displayName = "Artifacts.Avatar";
 export function ArtifactsAuthorLabel({
   person,
   size,
+  className,
 }: {
   person: ArtifactsPerson;
   size?: number;
+  className?: string;
 }) {
   const { props, labels } = useArtifacts();
   const author = props.getAuthor?.(person);
   return (
-    <span className="inline-flex min-w-0 items-center gap-1.5 align-middle">
+    <span
+      className={cn(
+        "inline-flex min-w-0 items-center gap-1.5 align-middle",
+        className,
+      )}
+    >
       <ArtifactsAvatar person={person} size={size} />
       <span
         className="truncate font-medium text-kumo-default"
@@ -124,61 +140,66 @@ export type ArtifactsCommitsProps = PartProps<ArtifactsCommitsState>;
 export function ArtifactsCommits({ className, render }: ArtifactsCommitsProps) {
   const { location, props, labels } = useArtifacts();
   const commits = props.commits;
+  useNeed("commits");
+  const status = statusOf(commits, (data) => data.items.length === 0);
+  const focus = useArrivalFocus(status !== "loading" || !props.has.commits);
   if (!location) return null;
   const items = commits?.data?.items;
-  const status = statusOf(commits, (data) => data.items.length === 0);
 
-  const body: ReactNode =
-    commits?.error && !items?.length ? (
-      <ArtifactsErrorBanner
-        title={labels.loadCommitsFailed}
-        error={commits.error}
-        onRetry={commits.refetch}
+  const body: ReactNode = !props.has.commits ? (
+    resourceState(undefined, { title: "", configured: false })
+  ) : commits?.error && !items?.length ? (
+    <ArtifactsErrorBanner
+      title={labels.loadCommitsFailed}
+      error={commits.error}
+      onRetry={commits.refetch}
+    />
+  ) : (
+    (resourceState(commits, { title: labels.loadCommitsFailed }) ??
+    (items?.length === 0 ? (
+      <ArtifactsEmpty
+        icon={<GitCommitIcon size={32} />}
+        title={labels.noCommits}
+        description={labels.noCommitsHint}
       />
     ) : (
-      (resourceState(commits, { title: labels.loadCommitsFailed }) ??
-      (items?.length === 0 ? (
-        <ArtifactsEmpty
-          icon={<GitCommitIcon size={32} />}
-          title={labels.noCommits}
-          description={labels.noCommitsHint}
-        />
-      ) : (
-        <>
-          <ul className={LIST_CLASSES} data-artifacts-rows="">
-            {items?.map((commit) => (
-              <li key={commit.hash}>
-                <CommitRow commit={commit} />
-              </li>
-            ))}
-          </ul>
-          {commits?.error && (
-            <ArtifactsErrorBanner
-              title={labels.loadMoreCommitsFailed}
-              error={commits.error}
-              onRetry={commits.loadMore ?? commits.refetch}
-            />
-          )}
-          {commits?.data?.hasMore && commits.loadMore && (
-            <div className={FOOTER_CLASSES}>
-              <Button
-                size="sm"
-                loading={commits.isFetching}
-                onClick={commits.loadMore}
-              >
-                {labels.loadMore}
-              </Button>
-            </div>
-          )}
-        </>
-      )))
-    );
+      <>
+        <ul className={LIST_CLASSES} data-artifacts-rows="">
+          {items?.map((commit) => (
+            <li key={commit.hash}>
+              <CommitRow commit={commit} />
+            </li>
+          ))}
+        </ul>
+        {commits?.error && (
+          <ArtifactsErrorBanner
+            title={labels.loadMoreCommitsFailed}
+            error={commits.error}
+            onRetry={commits.loadMore ?? commits.refetch}
+          />
+        )}
+        {commits?.data?.hasMore && commits.loadMore && (
+          <div className={FOOTER_CLASSES}>
+            <Button
+              size="sm"
+              loading={commits.isFetching}
+              onClick={commits.loadMore}
+            >
+              {labels.loadMore}
+            </Button>
+          </div>
+        )}
+      </>
+    )))
+  );
 
   return renderPart("div", {
     render,
     className,
     state: { status },
     props: {
+      ...focus,
+      className: "outline-none",
       "data-artifacts-part": "commits",
       "data-status": status,
       children: body,
@@ -205,11 +226,11 @@ function CommitRow({ commit }: { commit: ArtifactsCommit }) {
           onKeyDown={onRowKeyDown}
           className="max-w-full justify-self-start truncate font-medium text-kumo-default hover:underline focus-visible:underline focus-visible:outline-none"
         >
-          {subject(commit.message)}
+          {subject(commit.message, labels.noMessage)}
         </ArtifactsLink>
         <span className="flex min-w-0 items-center gap-1 text-xs text-kumo-subtle">
           <ArtifactsAuthorLabel person={commit.author} size={16} />
-          <span className="shrink-0">
+          <span className="shrink-0" suppressHydrationWarning>
             {labels.committed(labels.timeAgo(toMillis(commit.committedAt)))}
           </span>
         </span>
@@ -224,7 +245,11 @@ function CommitRow({ commit }: { commit: ArtifactsCommit }) {
         to={{ repo: location.repo, ref: commit.hash }}
         aria-label={labels.browseFilesAt(short)}
         title={labels.browseFilesAt(short)}
-        className={buttonVariants({ size: "sm", shape: "square", variant: "ghost" })}
+        className={buttonVariants({
+          size: "sm",
+          shape: "square",
+          variant: "ghost",
+        })}
       >
         <CodeIcon aria-hidden />
       </ArtifactsLink>
@@ -261,10 +286,23 @@ export function ArtifactsCommitView({
   render,
 }: ArtifactsCommitViewProps) {
   const { location, props, labels } = useArtifacts();
-  const resource = props.commit;
+  // Without a `commit` prop, show the commit from the loaded history,
+  // without its files.
+  const listed = props.commits?.data?.items.find(
+    (item) => item.hash === location?.commit,
+  );
+  const resource: ArtifactsResource<ArtifactsCommitDetail> | undefined = props
+    .has.commit
+    ? props.commit
+    : listed
+      ? { data: { commit: listed } }
+      : props.commits?.isLoading
+        ? { isLoading: true }
+        : undefined;
+  const status = statusOf(resource);
+  const focus = useArrivalFocus(status !== "loading" || !resource);
   if (!location?.commit) return null;
   const detail = resource?.data;
-  const status = statusOf(resource);
   const hash = detail?.commit.hash ?? location.commit;
   const back = {
     repo: location.repo,
@@ -293,19 +331,29 @@ export function ArtifactsCommitView({
     </div>
   );
 
-  let body: ReactNode = resourceState(resource, {
-    title: labels.loadCommitFailed,
-  });
+  let body: ReactNode = resource ? (
+    resourceState(resource, { title: labels.loadCommitFailed })
+  ) : (
+    <ArtifactsEmpty
+      icon={<GitCommitIcon size={32} />}
+      title={labels.commitNotLoaded}
+      description={labels.commitNotLoadedHint}
+    />
+  );
   if (!body && detail) {
-    const { commit, files, truncated } = detail;
+    const { commit, files, truncated, omittedFiles, parentMissing } = detail;
     const text = messageBody(commit.message);
     const parent = detail.parent?.hash ?? commit.parents?.[0];
     const committed = toMillis(commit.committedAt);
     body = (
       <>
         <div className="grid gap-1.5 border-b border-kumo-hairline px-4 pt-1.5 pb-3.5">
-          <h3 className="m-0 text-base font-semibold break-words text-kumo-default">
-            {subject(commit.message)}
+          <h3
+            className="m-0 text-base font-semibold break-words text-kumo-default outline-none"
+            tabIndex={-1}
+            data-artifacts-focus=""
+          >
+            {subject(commit.message, labels.noMessage)}
           </h3>
           {text && (
             <pre className="m-0 font-sans text-sm break-words whitespace-pre-wrap text-kumo-subtle">
@@ -317,11 +365,14 @@ export function ArtifactsCommitView({
             <time
               dateTime={new Date(committed).toISOString()}
               title={new Date(committed).toLocaleString()}
+              suppressHydrationWarning
             >
               {labels.committed(labels.timeAgo(committed))}
             </time>
             <span aria-hidden>·</span>
-            {parent ? (
+            {parentMissing ? (
+              <span>{labels.parentMissing}</span>
+            ) : parent ? (
               <span>
                 {labels.parent}{" "}
                 <ArtifactsLink
@@ -362,9 +413,11 @@ export function ArtifactsCommitView({
                 ))}
               </ul>
             )}
-            {truncated && (
+            {(truncated || Boolean(omittedFiles)) && (
               <p className="m-0 border-t border-kumo-hairline px-4 py-3 text-sm text-kumo-subtle">
-                {labels.tooManyFiles}
+                {omittedFiles
+                  ? labels.omittedFiles(omittedFiles)
+                  : labels.tooManyFiles}
               </p>
             )}
           </section>
@@ -378,6 +431,8 @@ export function ArtifactsCommitView({
     className,
     state: { status, hasFiles: Boolean(detail?.files) },
     props: {
+      ...focus,
+      className: "outline-none",
       "data-artifacts-part": "commit-view",
       "data-status": status,
       children: (

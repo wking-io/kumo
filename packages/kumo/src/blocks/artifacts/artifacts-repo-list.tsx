@@ -9,7 +9,7 @@ import {
 } from "@phosphor-icons/react";
 import { Badge } from "../../components/badge";
 import { Banner } from "../../components/banner";
-import { Button } from "../../components/button";
+import { Button, buttonVariants } from "../../components/button";
 import { Checkbox } from "../../components/checkbox";
 import { Input } from "../../components/input";
 import { InputGroup } from "../../components/input-group";
@@ -24,9 +24,12 @@ import {
   LIST_CLASSES,
   onRowKeyDown,
   renderPart,
+  resourceState,
   ROW_CLASSES,
   statusOf,
+  useArrivalFocus,
   useArtifacts,
+  useNeed,
   type ArtifactsStatus,
   type PartProps,
 } from "./artifacts-context";
@@ -63,12 +66,15 @@ export function ArtifactsRepoList({
   className,
   render,
 }: ArtifactsRepoListProps) {
-  const { props, labels, setCreating } = useArtifacts();
+  const { props, labels } = useArtifacts();
   const { repos, onCreateRepo } = props;
   const [filter, setFilter] = useState("");
+  useNeed("repos");
   const items = repos?.data?.items;
   const hasMore = repos?.data?.hasMore ?? false;
-  const total = repos?.data?.totalCount ?? items?.length ?? 0;
+  // Without a total, a count of the first page would understate it.
+  const total =
+    repos?.data?.totalCount ?? (hasMore ? undefined : items?.length) ?? 0;
   const query = filter.trim().toLowerCase();
 
   const visible = useMemo(() => {
@@ -82,46 +88,50 @@ export function ArtifactsRepoList({
 
   const status = statusOf(repos, (data) => data.items.length === 0);
   const state = { status, filtered: query !== "" };
+  const focus = useArrivalFocus(status !== "loading" || !props.has.repos);
 
-  const body =
-    repos?.error && !items?.length ? (
-      <ArtifactsErrorBanner
-        title={labels.loadRepositoriesFailed}
-        error={repos.error}
-        onRetry={repos.refetch}
-      />
-    ) : !items ? (
-      <ArtifactsLoading />
-    ) : items.length === 0 ? (
-      <ArtifactsEmpty
-        icon={<BookBookmarkIcon size={32} />}
-        title={labels.noRepositories}
-        description={
-          onCreateRepo
-            ? labels.noRepositoriesCanCreate
-            : labels.noRepositoriesHint
-        }
-      />
-    ) : visible.length === 0 ? (
-      <ArtifactsEmpty
-        icon={<MagnifyingGlassIcon size={32} />}
-        title={labels.noRepositoryMatches(filter.trim())}
-      />
-    ) : (
-      <ul className={LIST_CLASSES} data-artifacts-rows="">
-        {visible.map((repo) => (
-          <li key={`${repo.namespace ?? ""}/${repo.name}`}>
-            <RepoRow repo={repo} />
-          </li>
-        ))}
-      </ul>
-    );
+  const body = !props.has.repos ? (
+    resourceState(undefined, { title: "", configured: false })
+  ) : repos?.error && !items?.length ? (
+    <ArtifactsErrorBanner
+      title={labels.loadRepositoriesFailed}
+      error={repos.error}
+      onRetry={repos.refetch}
+    />
+  ) : !items ? (
+    <ArtifactsLoading />
+  ) : items.length === 0 ? (
+    <ArtifactsEmpty
+      icon={<BookBookmarkIcon size={32} />}
+      title={labels.noRepositories}
+      description={
+        onCreateRepo
+          ? labels.noRepositoriesCanCreate
+          : labels.noRepositoriesHint
+      }
+    />
+  ) : visible.length === 0 ? (
+    <ArtifactsEmpty
+      icon={<MagnifyingGlassIcon size={32} />}
+      title={labels.noRepositoryMatches(filter.trim())}
+    />
+  ) : (
+    <ul className={LIST_CLASSES} data-artifacts-rows="">
+      {visible.map((repo) => (
+        <li key={`${repo.namespace ?? ""}/${repo.name}`}>
+          <RepoRow repo={repo} />
+        </li>
+      ))}
+    </ul>
+  );
 
   return renderPart(LayerCard, {
     render,
     className,
     state,
     props: {
+      ...focus,
+      className: "outline-none",
       "data-artifacts-part": "repo-list",
       "data-status": status,
       children: (
@@ -153,14 +163,13 @@ export function ArtifactsRepoList({
               </InputGroup>
             )}
             {onCreateRepo && (
-              <Button
-                variant="primary"
-                size="sm"
-                icon={<PlusIcon />}
-                onClick={() => setCreating(true)}
+              <ArtifactsLink
+                to={{ view: "create" }}
+                className={buttonVariants({ variant: "primary", size: "sm" })}
               >
+                <PlusIcon />
                 {labels.newRepository}
-              </Button>
+              </ArtifactsLink>
             )}
           </div>
           {repos?.error && (items?.length ?? 0) > 0 && (
@@ -223,7 +232,10 @@ function RepoRow({ repo }: { repo: ArtifactsRepo }) {
           </span>
         )}
       </span>
-      <span className="shrink-0 text-xs whitespace-nowrap text-kumo-subtle">
+      <span
+        className="shrink-0 text-xs whitespace-nowrap text-kumo-subtle"
+        suppressHydrationWarning
+      >
         {repo.last_push_at
           ? labels.pushed(labels.timeAgo(toMillis(repo.last_push_at)))
           : labels.noPushes}
@@ -237,7 +249,8 @@ function RepoRow({ repo }: { repo: ArtifactsRepo }) {
 // CreateRepo
 // =============================================================================
 
-const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+/** Repository names: a letter or digit, then letters, digits, `.`, `_` or `-`. */
+export const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 export interface ArtifactsCreateRepoState {
   mode: "empty" | "import";
@@ -254,9 +267,14 @@ export function ArtifactsCreateRepo({
   className,
   render,
 }: ArtifactsCreateRepoProps) {
-  const { props, labels, navigate, setCreating } = useArtifacts();
+  const { props, labels, navigate, setCreating, creating } = useArtifacts();
   const { onCreateRepo, allowImport = true } = props;
-  const [mode, setMode] = useState<"empty" | "import">("empty");
+  const start =
+    props.location?.view === "create" ? props.location.mode : undefined;
+  const [mode, setMode] = useState<"empty" | "import">(
+    start === "import" && allowImport ? "import" : "empty",
+  );
+  const focus = useArrivalFocus(creating);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [url, setUrl] = useState("");
@@ -301,7 +319,7 @@ export function ArtifactsCreateRepo({
       setError(
         cause instanceof Error && cause.message
           ? cause.message
-          : "Something went wrong.",
+          : labels.somethingWentWrong,
       );
       setPending(false);
     }
@@ -312,6 +330,8 @@ export function ArtifactsCreateRepo({
     className,
     state: { mode, pending },
     props: {
+      ...focus,
+      className: "outline-none",
       "data-artifacts-part": "create-repo",
       children: (
         <>
@@ -331,8 +351,17 @@ export function ArtifactsCreateRepo({
                   setMode(next === "import" ? "import" : "empty")
                 }
                 tabs={[
-                  { value: "empty", label: labels.startEmpty },
-                  { value: "import", label: labels.startImport },
+                  // Settle the request before switching what it creates.
+                  {
+                    value: "empty",
+                    label: labels.startEmpty,
+                    disabled: pending,
+                  },
+                  {
+                    value: "import",
+                    label: labels.startImport,
+                    disabled: pending,
+                  },
                 ]}
               />
             )}
@@ -360,6 +389,7 @@ export function ArtifactsCreateRepo({
             )}
             <Input
               label={labels.name}
+              data-artifacts-focus=""
               required
               autoComplete="off"
               spellCheck={false}
@@ -389,7 +419,12 @@ export function ArtifactsCreateRepo({
               />
             )}
             <div className="flex justify-end gap-2">
-              <Button type="button" onClick={() => setCreating(false)}>
+              {/* The request can't be undone once sent, so Cancel waits for it. */}
+              <Button
+                type="button"
+                disabled={pending}
+                onClick={() => setCreating(false)}
+              >
                 {labels.cancel}
               </Button>
               <Button

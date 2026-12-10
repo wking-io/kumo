@@ -7,6 +7,7 @@ import {
 } from "../../utils/link-provider";
 import {
   Artifacts,
+  defaultCloneCommands,
   formatLocation,
   parseLocation,
   type ArtifactsLocation,
@@ -62,9 +63,19 @@ function Harness() {
   );
 }
 
+const file = {
+  data: { path: "README.md", file: { contents: "# Site" } },
+};
+
 function renderBlock(props: Partial<ArtifactsProps> = {}) {
   return render(
-    <Artifacts repos={repos} tree={tree} commits={commits} {...props} />,
+    <Artifacts
+      repos={repos}
+      tree={tree}
+      commits={commits}
+      file={file}
+      {...props}
+    />,
   );
 }
 
@@ -143,15 +154,18 @@ describe("Artifacts", () => {
   });
 
   it("calls a loader for the place it shows, and retries it after an error", async () => {
-    const file = vi
+    const loadFile = vi
       .fn()
       .mockRejectedValueOnce(new Error("Network down"))
       .mockResolvedValue({ path: "README.md", file: { contents: "# Hello" } });
 
-    renderBlock({ defaultLocation: { repo: "site", file: "README.md" }, file });
+    renderBlock({
+      defaultLocation: { repo: "site", file: "README.md" },
+      file: loadFile,
+    });
 
     expect(screen.getByText("Loading…")).toBeTruthy();
-    expect(file).toHaveBeenCalledWith(
+    expect(loadFile).toHaveBeenCalledWith(
       { repo: "site", ref: "", path: "README.md" },
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
@@ -159,7 +173,7 @@ describe("Artifacts", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { name: "Hello" })).toBeTruthy();
-    expect(file).toHaveBeenCalledTimes(2);
+    expect(loadFile).toHaveBeenCalledTimes(2);
   });
 
   it("shows a resource's error with Try again, and its empty state", () => {
@@ -250,5 +264,90 @@ describe("Artifacts", () => {
       commit: null,
     });
     expect(parseLocation("")).toBeNull();
+  });
+
+  it("hides what it has no data for, instead of spinning", () => {
+    render(
+      <Artifacts
+        tree={tree}
+        commits={commits}
+        location={{ repo: "site", tab: "commits", commit: "a".repeat(40) }}
+      />,
+    );
+    // No `paths`: no Find a file. No `tokens`: no Tokens tab.
+    expect(screen.queryByRole("button", { name: "Find a file" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /Tokens/ })).toBeNull();
+    // No `commit`: the commit comes from the loaded history.
+    expect(screen.getByRole("heading", { name: "Add the site" })).toBeTruthy();
+  });
+
+  it("offers Download only when there are bytes to save", () => {
+    const { rerender } = renderBlock({
+      location: { repo: "site", file: "logo.png" },
+      file: {
+        data: { path: "logo.png", isBinary: true, file: { contents: "" } },
+      },
+    });
+    expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
+    rerender(
+      <Artifacts
+        tree={tree}
+        location={{ repo: "site", file: "logo.png" }}
+        file={{
+          data: {
+            path: "logo.png",
+            isBinary: true,
+            url: "https://example.com/logo.png",
+            file: { contents: "" },
+          },
+        }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
+  });
+
+  it("caps long files in the default viewer", () => {
+    const contents = Array.from({ length: 6000 }, (_, i) => `line ${i}`).join(
+      "\n",
+    );
+    renderBlock({
+      location: { repo: "site", file: "big.txt" },
+      file: { data: { path: "big.txt", file: { contents } } },
+    });
+    expect(screen.queryByText("line 5999")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+    expect(screen.getByText("line 5999")).toBeTruthy();
+  });
+
+  it("moves focus into the view it opens", async () => {
+    renderBlock();
+    fireEvent.click(screen.getByRole("button", { name: /site/ }));
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toMatch(/src/),
+    );
+  });
+
+  it("keeps the create form in the location", () => {
+    const location = { view: "create" as const, mode: "import" as const };
+    expect(formatLocation(location)).toBe("view=create&mode=import");
+    expect(parseLocation("?view=create&mode=import")).toEqual(location);
+  });
+
+  it("never puts the token in a clone command", () => {
+    const commands = defaultCloneCommands({
+      repo: { name: "site" },
+      remote: "https://x.artifacts.cloudflare.net/git/site.git",
+      token: {
+        plaintext: "art_secret",
+        scope: "read",
+        expires_at: "2026-01-01T00:00:00Z",
+      },
+    });
+    for (const command of Object.values(commands)) {
+      expect(command).not.toContain("art_secret");
+    }
+    expect(commands.git).toContain(
+      "http.https://x.artifacts.cloudflare.net/.extraHeader",
+    );
   });
 });

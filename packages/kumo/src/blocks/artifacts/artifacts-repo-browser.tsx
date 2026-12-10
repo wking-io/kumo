@@ -34,8 +34,9 @@ import { Input } from "../../components/input";
 import { LayerCard } from "../../components/layer-card";
 import { Loader } from "../../components/loader";
 import { Popover } from "../../components/popover";
-import { Select } from "../../components/select";
+import { Combobox } from "../../components/combobox";
 import { Tabs } from "../../components/tabs";
+import { cn } from "../../utils/cn";
 import { useLinkComponent } from "../../utils/link-provider";
 import {
   ArtifactsErrorBanner,
@@ -51,7 +52,11 @@ import {
   ArtifactsFileView,
   ArtifactsFinder,
 } from "./artifacts-files";
-import { HEADER_CLASSES, TITLE_CLASSES } from "./artifacts-repo-list";
+import {
+  HEADER_CLASSES,
+  NAME_PATTERN,
+  TITLE_CLASSES,
+} from "./artifacts-repo-list";
 import { ArtifactsTokens } from "./artifacts-tokens";
 import type {
   ArtifactsNewToken,
@@ -59,15 +64,13 @@ import type {
   ArtifactsTab,
   ArtifactsTokenScope,
 } from "./artifacts-types";
-import { defaultCloneCommands, refLabel } from "./artifacts-utils";
+import { defaultCloneCommands, httpsRemote, refLabel } from "./artifacts-utils";
 
 const BAR_CLASSES =
   "flex min-h-11 flex-wrap items-center gap-2 border-b border-kumo-hairline px-4 py-1.5";
 
-function errorText(cause: unknown) {
-  return cause instanceof Error && cause.message
-    ? cause.message
-    : "Something went wrong.";
+function errorText(cause: unknown, fallback: string) {
+  return cause instanceof Error && cause.message ? cause.message : fallback;
 }
 
 // =============================================================================
@@ -79,35 +82,43 @@ export interface ArtifactsRepoBrowserState {
   tab: ArtifactsTab;
 }
 
-export type ArtifactsRepoBrowserProps = PartProps<ArtifactsRepoBrowserState>;
+export interface ArtifactsRepoBrowserProps extends PartProps<ArtifactsRepoBrowserState> {
+  /**
+   * Show the back arrow to the repository list. Default `true`; pass
+   * `false` to embed one repository on its own.
+   */
+  back?: boolean;
+}
 
 /**
- * One repository: header, tabs, the path bar, then files, a file, the
- * finder, commits, one commit or tokens. Compose the parts yourself for
- * another layout.
+ * The view for the current place in a repository: Files, a file, the
+ * finder, Commits, one commit, or Tokens. Use it in your own layout instead
+ * of copying the switch.
+ */
+export function ArtifactsRepoContent() {
+  const { location, finderOpen } = useArtifacts();
+  if (!location) return null;
+  if (location.tab === "tokens") return <ArtifactsTokens />;
+  if (location.tab === "commits") {
+    return location.commit ? <ArtifactsCommitView /> : <ArtifactsCommits />;
+  }
+  if (finderOpen) return <ArtifactsFinder />;
+  return location.file ? <ArtifactsFileView /> : <ArtifactsFiles />;
+}
+ArtifactsRepoContent.displayName = "Artifacts.RepoContent";
+
+/**
+ * One repository: header, tabs, the path bar, then `RepoContent`. Compose
+ * the parts yourself for another layout.
  */
 export function ArtifactsRepoBrowser({
+  back = true,
   className,
   render,
 }: ArtifactsRepoBrowserProps) {
-  const { location, props, labels, finderOpen } = useArtifacts();
+  const { location, props, labels } = useArtifacts();
   if (!location) return null;
   const { repo } = props;
-
-  const content =
-    location.tab === "tokens" ? (
-      <ArtifactsTokens />
-    ) : location.tab === "commits" && location.commit ? (
-      <ArtifactsCommitView />
-    ) : location.tab === "commits" ? (
-      <ArtifactsCommits />
-    ) : finderOpen ? (
-      <ArtifactsFinder />
-    ) : location.file ? (
-      <ArtifactsFileView />
-    ) : (
-      <ArtifactsFiles />
-    );
 
   return renderPart(LayerCard, {
     render,
@@ -123,20 +134,22 @@ export function ArtifactsRepoBrowser({
             error={repo.error}
             onRetry={repo.refetch}
             actions={
-              <ArtifactsLink
-                to={null}
-                className={buttonVariants({ size: "sm", variant: "ghost" })}
-              >
-                {labels.backToRepositories}
-              </ArtifactsLink>
+              back ? (
+                <ArtifactsLink
+                  to={null}
+                  className={buttonVariants({ size: "sm", variant: "ghost" })}
+                >
+                  {labels.backToRepositories}
+                </ArtifactsLink>
+              ) : undefined
             }
           />
         ) : (
           <>
-            <ArtifactsRepoHeader />
+            <ArtifactsRepoHeader back={back} />
             <ArtifactsRepoTabs />
             <ArtifactsPathBar />
-            {content}
+            <ArtifactsRepoContent />
           </>
         ),
     },
@@ -242,7 +255,14 @@ export type ArtifactsActionButtonProps = Pick<
 };
 
 /** Fork, in a popover that asks for the new name. Calls `onForkRepo`, then opens the fork. */
-export function ArtifactsForkButton({
+export function ArtifactsForkButton(props: ArtifactsActionButtonProps) {
+  const { location } = useArtifacts();
+  // A fresh form per repository, so its name starts as `<repo>-fork`.
+  return <ForkButton key={location?.repo ?? ""} {...props} />;
+}
+ArtifactsForkButton.displayName = "Artifacts.ForkButton";
+
+function ForkButton({
   variant,
   size = "sm",
   className,
@@ -257,9 +277,14 @@ export function ArtifactsForkButton({
   if (!props.onForkRepo || !location) return null;
   const onForkRepo = props.onForkRepo;
 
+  const nameError =
+    name.trim() && !NAME_PATTERN.test(name.trim())
+      ? labels.nameRule
+      : undefined;
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!name.trim() || pending) return;
+    if (!NAME_PATTERN.test(name.trim()) || pending) return;
     setPending(true);
     setError(undefined);
     try {
@@ -268,7 +293,7 @@ export function ArtifactsForkButton({
       props.repos?.refetch?.();
       navigate({ repo: fork.name });
     } catch (cause) {
-      setError(errorText(cause));
+      setError(errorText(cause, labels.somethingWentWrong));
     } finally {
       setPending(false);
     }
@@ -302,6 +327,7 @@ export function ArtifactsForkButton({
             required
             spellCheck={false}
             value={name}
+            error={nameError}
             onChange={(event) => setName(event.target.value)}
           />
           {error && (
@@ -317,7 +343,7 @@ export function ArtifactsForkButton({
               variant="primary"
               size="sm"
               loading={pending}
-              disabled={!name.trim()}
+              disabled={!NAME_PATTERN.test(name.trim())}
             >
               {labels.forkRepository}
             </Button>
@@ -327,7 +353,6 @@ export function ArtifactsForkButton({
     </Popover.Root>
   );
 }
-ArtifactsForkButton.displayName = "Artifacts.ForkButton";
 
 /** Delete, in a popover that asks to confirm. Calls `onDeleteRepo`, then goes back to the list. */
 export function ArtifactsDeleteButton({
@@ -353,7 +378,7 @@ export function ArtifactsDeleteButton({
       props.repos?.refetch?.();
       navigate(null);
     } catch (cause) {
-      setError(errorText(cause));
+      setError(errorText(cause, labels.somethingWentWrong));
       setPending(false);
     }
   };
@@ -477,7 +502,7 @@ function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
   const [token, setToken] = useState<ArtifactsNewToken>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
-  const remote = repo.remote;
+  const remote = httpsRemote(repo.remote);
 
   if (!remote) {
     return (
@@ -490,6 +515,7 @@ function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
   }
 
   const input = { repo, remote, namespace, token };
+  // The default commands never hold the token: they read $ARTIFACTS_TOKEN.
   const commands = {
     ...defaultCloneCommands(input),
     ...getCloneCommands?.(input),
@@ -502,7 +528,7 @@ function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
     try {
       setToken(await onCreateToken(scope));
     } catch (cause) {
-      setError(errorText(cause));
+      setError(errorText(cause, labels.somethingWentWrong));
     } finally {
       setPending(false);
     }
@@ -532,53 +558,54 @@ function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
             </span>
             <ClipboardText text={remote} size="sm" />
           </div>
-          {onCreateToken && !token ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {allowWriteTokens && (
-                <Tabs
-                  variant="segmented"
-                  size="sm"
-                  aria-label={labels.tokenAccess}
-                  value={scope}
-                  onValueChange={(next) =>
-                    setScope(next === "write" ? "write" : "read")
-                  }
-                  tabs={[
-                    { value: "read", label: labels.readOnlyToken },
-                    { value: "write", label: labels.readWriteToken },
-                  ]}
-                />
-              )}
-              <span className="flex-1" />
-              <Button
-                variant="primary"
-                size="sm"
-                loading={pending}
-                onClick={generate}
-              >
-                {labels.getCloneCommand}
-              </Button>
-            </div>
-          ) : (
-            <div className="grid gap-1">
-              <span className="text-xs font-medium text-kumo-default">
-                {token
-                  ? labels.cloneWithToken(token.scope)
-                  : labels.cloneHeading}
-              </span>
-              <CopyBlock text={commands.git} label={labels.copyCommand} />
-              <span className="text-xs text-kumo-subtle">
-                {token
-                  ? labels.tokenShownOnce(
-                      new Date(token.expires_at).toLocaleTimeString([], {
-                        hour: "numeric",
-                        minute: "2-digit",
-                      }),
-                    )
-                  : labels.tokenFromEnv}
-              </span>
-            </div>
-          )}
+          <div className="grid gap-1">
+            <span className="text-xs font-medium text-kumo-default">
+              {labels.cloneHeading}
+            </span>
+            <CopyBlock text={commands.git} label={labels.copyCommand} />
+            <span className="text-xs text-kumo-subtle">
+              {labels.tokenFromEnv}
+            </span>
+          </div>
+          {onCreateToken &&
+            (token ? (
+              <div className="grid gap-1">
+                <span className="text-xs font-medium text-kumo-default">
+                  {labels.tokenHeading(token.scope)}
+                </span>
+                <ClipboardText text={token.plaintext} size="sm" />
+                <span className="text-xs text-kumo-subtle">
+                  {labels.tokenShownOnce(
+                    new Date(token.expires_at).toLocaleTimeString([], {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    }),
+                  )}
+                </span>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                {allowWriteTokens && (
+                  <Tabs
+                    variant="segmented"
+                    size="sm"
+                    aria-label={labels.tokenAccess}
+                    value={scope}
+                    onValueChange={(next) =>
+                      setScope(next === "write" ? "write" : "read")
+                    }
+                    tabs={[
+                      { value: "read", label: labels.readOnlyToken },
+                      { value: "write", label: labels.readWriteToken },
+                    ]}
+                  />
+                )}
+                <span className="flex-1" />
+                <Button size="sm" loading={pending} onClick={generate}>
+                  {labels.getCloneCommand}
+                </Button>
+              </div>
+            ))}
           {error && (
             <Banner
               variant="error"
@@ -642,7 +669,8 @@ export function ArtifactsCloneButton({
           {labels.cloneTitle(location.repo)}
         </Popover.Title>
         {repo?.data ? (
-          <ClonePanel repo={repo.data} />
+          // Keyed by repo, so a token minted for one never shows for the next.
+          <ClonePanel key={repo.data.name} repo={repo.data} />
         ) : repo?.error ? (
           <Banner variant="error" description={repo.error.message} />
         ) : (
@@ -658,8 +686,18 @@ ArtifactsCloneButton.displayName = "Artifacts.CloneButton";
 // RepoTabs: Files, Commits, Tokens
 // =============================================================================
 
-/** Files, Commits and (when the root has `tokens`) Tokens, as Kumo underline tabs. */
-export function ArtifactsRepoTabs({ className }: { className?: string }) {
+export interface ArtifactsRepoTabsState {
+  tab: ArtifactsTab;
+}
+
+/**
+ * Files, Commits (when the root has `commits`) and Tokens (when it has
+ * `tokens`), as Kumo underline tabs. With `getHref` each tab is a link.
+ */
+export function ArtifactsRepoTabs({
+  className,
+  render,
+}: PartProps<ArtifactsRepoTabsState>) {
   const { location, navigate, hrefFor, props, labels } = useArtifacts();
   const LinkComponent = useLinkComponent();
   if (!location) return null;
@@ -668,13 +706,19 @@ export function ArtifactsRepoTabs({ className }: { className?: string }) {
     value: ArtifactsTab;
     label: string;
     icon: typeof FolderIcon;
-  }[] = [
-    { value: "files", label: labels.files, icon: FolderIcon },
-    { value: "commits", label: labels.commits, icon: GitCommitIcon },
-  ];
-  if (props.hasTokens) {
+  }[] = [{ value: "files", label: labels.files, icon: FolderIcon }];
+  if (props.has.commits) {
+    items.push({
+      value: "commits",
+      label: labels.commits,
+      icon: GitCommitIcon,
+    });
+  }
+  if (props.has.tokens) {
     items.push({ value: "tokens", label: labels.tokens, icon: LockSimpleIcon });
   }
+  const routerOwnsClicks =
+    props.location !== undefined && props.onLocationChange === undefined;
 
   const target = (tab: ArtifactsTab) => ({
     repo: location.repo,
@@ -682,50 +726,60 @@ export function ArtifactsRepoTabs({ className }: { className?: string }) {
     tab,
   });
 
-  return (
-    <Tabs
-      variant="underline"
-      aria-label={labels.repositoryTabs}
-      className={className}
-      listClassName="px-3"
-      value={location.tab}
-      onValueChange={(tab) => {
-        if (tab !== location.tab) navigate(target(tab as ArtifactsTab));
-      }}
-      tabs={items.map(({ value, label, icon: Icon }) => {
-        const href = hrefFor(target(value));
-        return {
-          value,
-          label: (
-            <span className="inline-flex items-center gap-1.5">
-              <Icon className="size-3.5" />
-              {label}
-            </span>
-          ),
-          ...(href !== undefined && {
-            nativeButton: false,
-            render: (tabProps: HTMLAttributes<HTMLAnchorElement>) => (
-              <LinkComponent
-                {...tabProps}
-                href={href}
-                onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-                  const modified =
-                    event.button !== 0 ||
-                    event.metaKey ||
-                    event.ctrlKey ||
-                    event.shiftKey ||
-                    event.altKey;
-                  if (modified) return;
-                  event.preventDefault();
-                  tabProps.onClick?.(event);
-                }}
-              />
-            ),
-          }),
-        };
-      })}
-    />
-  );
+  return renderPart("div", {
+    render,
+    className,
+    state: { tab: location.tab },
+    props: {
+      "data-artifacts-part": "repo-tabs",
+      children: (
+        <Tabs
+          variant="underline"
+          aria-label={labels.repositoryTabs}
+          listClassName="px-3"
+          value={location.tab}
+          onValueChange={(tab) => {
+            // Focus stays on the tab, as tabs do.
+            if (tab !== location.tab) {
+              navigate(target(tab as ArtifactsTab), { focus: false });
+            }
+          }}
+          tabs={items.map(({ value, label, icon: Icon }) => {
+            const href = hrefFor(target(value));
+            return {
+              value,
+              label: (
+                <span className="inline-flex items-center gap-1.5">
+                  <Icon className="size-3.5" />
+                  {label}
+                </span>
+              ),
+              ...(href !== undefined && {
+                nativeButton: false,
+                render: (tabProps: HTMLAttributes<HTMLAnchorElement>) => (
+                  <LinkComponent
+                    {...tabProps}
+                    href={href}
+                    onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+                      const modified =
+                        event.button !== 0 ||
+                        event.metaKey ||
+                        event.ctrlKey ||
+                        event.shiftKey ||
+                        event.altKey;
+                      if (modified || routerOwnsClicks) return;
+                      event.preventDefault();
+                      tabProps.onClick?.(event);
+                    }}
+                  />
+                ),
+              }),
+            };
+          })}
+        />
+      ),
+    },
+  });
 }
 ArtifactsRepoTabs.displayName = "Artifacts.RepoTabs";
 
@@ -737,14 +791,18 @@ const CRUMB_LINK =
   "flex shrink-0 items-center gap-1 whitespace-nowrap text-kumo-subtle no-underline hover:text-kumo-default";
 
 /** The path as Kumo breadcrumbs, from the repository root. */
-export function ArtifactsBreadcrumbs() {
+export function ArtifactsBreadcrumbs({ className }: { className?: string }) {
   const { location, labels } = useArtifacts();
   if (!location) return null;
   const crumbs = (location.file ?? location.path).split("/").filter(Boolean);
   const root = { repo: location.repo, ref: location.ref };
 
   return (
-    <Breadcrumbs size="sm" aria-label={labels.path} className="min-w-0 flex-1">
+    <Breadcrumbs
+      size="sm"
+      aria-label={labels.path}
+      className={cn("min-w-0 flex-[1_1_12rem]", className)}
+    >
       {crumbs.length === 0 ? (
         <Breadcrumbs.Current>{location.repo}</Breadcrumbs.Current>
       ) : (
@@ -775,102 +833,172 @@ export function ArtifactsBreadcrumbs() {
 }
 ArtifactsBreadcrumbs.displayName = "Artifacts.Breadcrumbs";
 
+interface RefGroup {
+  value: string;
+  items: string[];
+}
+
 /**
- * Branch and tag picker, as a Kumo `Select`. Shows the default branch when
- * `location.ref` is empty, and a commit hash short when browsing a commit.
+ * Branch and tag picker, as a Kumo `Combobox`: search the branches and
+ * tags, or type any branch, tag or commit hash and press Enter. Shows the
+ * default branch when `location.ref` is empty.
  */
 export function ArtifactsRefPicker({ className }: { className?: string }) {
   const { location, props, labels, navigate } = useArtifacts();
+  const [query, setQuery] = useState("");
   if (!location) return null;
   const refs = props.refs?.data;
+  const refsError = props.refs?.error;
   const defaultBranch =
     refs?.defaultBranch ?? props.repo?.data?.default_branch ?? "main";
   const current = location.ref || defaultBranch;
   const branches = refs?.branches.length
-    ? refs.branches
-    : [{ name: defaultBranch, hash: "" }];
-  const tags = refs?.tags ?? [];
-  const known = [...branches, ...tags].some((ref) => ref.name === current);
+    ? refs.branches.map((ref) => ref.name)
+    : [defaultBranch];
+  const tags = refs?.tags.map((ref) => ref.name) ?? [];
+  const known = new Set([...branches, ...tags]);
+  const typed = query.trim();
+
+  const groups: RefGroup[] = [{ value: labels.branches, items: branches }];
+  if (tags.length > 0) groups.push({ value: labels.tags, items: tags });
+  if (!known.has(current)) {
+    groups.push({ value: labels.commitRef, items: [current] });
+  }
+  // Anything typed can be opened: a commit hash, or a ref not listed.
+  if (typed && !known.has(typed) && typed !== current) {
+    groups.push({ value: labels.goTo, items: [typed] });
+  }
+
+  const open = (next: string) => {
+    if (!next || next === current) return;
+    navigate(
+      {
+        repo: location.repo,
+        tab: location.tab,
+        ref: next === defaultBranch ? "" : next,
+      },
+      { focus: false },
+    );
+  };
 
   return (
-    <Select
-      aria-label={labels.branchOrTag}
-      size="sm"
-      className={className ?? "w-44"}
-      value={current}
-      loading={props.refs?.isLoading && !refs}
-      onValueChange={(next) => {
-        if (typeof next !== "string" || next === current) return;
-        navigate({
-          repo: location.repo,
-          tab: location.tab,
-          ref: next === defaultBranch ? "" : next,
-        });
-      }}
-      renderValue={(value) => (
-        <span className="flex min-w-0 items-center gap-1.5">
-          <GitBranchIcon className="size-3.5 shrink-0 text-kumo-subtle" />
-          <span className="truncate font-mono text-xs">{refLabel(value)}</span>
-        </span>
-      )}
-    >
-      <Select.Group>
-        <Select.GroupLabel>{labels.branches}</Select.GroupLabel>
-        {branches.map((branch) => (
-          <Select.Option key={`b:${branch.name}`} value={branch.name}>
-            <span className="font-mono text-xs">{branch.name}</span>
-          </Select.Option>
-        ))}
-      </Select.Group>
-      {tags.length > 0 && (
-        <Select.Group>
-          <Select.GroupLabel>{labels.tags}</Select.GroupLabel>
-          {tags.map((tag) => (
-            <Select.Option key={`t:${tag.name}`} value={tag.name}>
-              <span className="font-mono text-xs">{tag.name}</span>
-            </Select.Option>
-          ))}
-        </Select.Group>
-      )}
-      {!known && (
-        <Select.Group>
-          <Select.GroupLabel>{labels.commitRef}</Select.GroupLabel>
-          <Select.Option value={current}>
-            <span className="font-mono text-xs">{refLabel(current)}</span>
-          </Select.Option>
-        </Select.Group>
-      )}
-    </Select>
+    <div className={cn("w-44 min-w-0", className)}>
+      <Combobox
+        items={groups}
+        value={current}
+        size="sm"
+        inputValue={query}
+        onInputValueChange={(next: string) => setQuery(next)}
+        onValueChange={(next) => {
+          if (typeof next === "string") open(next);
+          setQuery("");
+        }}
+        itemToStringLabel={(value: unknown) => refLabel(String(value))}
+      >
+        <Combobox.TriggerValue
+          className="w-full"
+          aria-label={labels.branchOrTag}
+        >
+          {(value: unknown) => (
+            <span className="flex min-w-0 items-center gap-1.5">
+              <GitBranchIcon className="size-3.5 shrink-0 text-kumo-subtle" />
+              <span className="truncate font-mono text-xs">
+                {refLabel(typeof value === "string" ? value : current)}
+              </span>
+            </span>
+          )}
+        </Combobox.TriggerValue>
+        <Combobox.Content className="w-72" align="end">
+          <Combobox.Input
+            placeholder={labels.findRef}
+            aria-label={labels.findRef}
+            spellCheck={false}
+          />
+          {refsError && (
+            <div className="px-2 pb-2">
+              <Banner
+                variant="error"
+                description={labels.refsFailed}
+                action={
+                  props.refs?.refetch ? (
+                    <Banner.Action
+                      variant="secondary"
+                      onClick={props.refs.refetch}
+                    >
+                      {labels.tryAgain}
+                    </Banner.Action>
+                  ) : undefined
+                }
+              />
+            </div>
+          )}
+          <Combobox.Empty>{labels.noRefMatches}</Combobox.Empty>
+          <Combobox.List>
+            {(group: RefGroup) => (
+              <Combobox.Group key={group.value} items={group.items}>
+                <Combobox.GroupLabel>{group.value}</Combobox.GroupLabel>
+                <Combobox.Collection>
+                  {(name: string) => (
+                    <Combobox.Item key={`${group.value}:${name}`} value={name}>
+                      <span className="truncate font-mono text-xs">
+                        {group.value === labels.goTo
+                          ? labels.goToRef(refLabel(name))
+                          : refLabel(name)}
+                      </span>
+                    </Combobox.Item>
+                  )}
+                </Combobox.Collection>
+              </Combobox.Group>
+            )}
+          </Combobox.List>
+        </Combobox.Content>
+      </Combobox>
+    </div>
   );
 }
 ArtifactsRefPicker.displayName = "Artifacts.RefPicker";
 
-/** Under the tabs: breadcrumbs and Find a file on the files tab, and the ref picker. */
-export function ArtifactsPathBar({ className }: { className?: string }) {
-  const { location, labels, finderOpen, setFinderOpen } = useArtifacts();
+/**
+ * Under the tabs: breadcrumbs and Find a file (when the root has `paths`)
+ * on the files tab, and the ref picker.
+ */
+export function ArtifactsPathBar({
+  className,
+  render,
+}: PartProps<{ tab: ArtifactsTab }>) {
+  const { location, labels, finderOpen, setFinderOpen, props } = useArtifacts();
   if (!location || location.tab === "tokens") return null;
   const files = location.tab === "files";
 
-  return (
-    <div
-      className={`${BAR_CLASSES} ${className ?? ""}`}
-      data-artifacts-part="path-bar"
-    >
-      {files ? <ArtifactsBreadcrumbs /> : <span className="flex-1" />}
-      {files && (
-        <Button
-          size="sm"
-          shape="square"
-          variant={finderOpen ? "secondary" : "ghost"}
-          icon={<MagnifyingGlassIcon />}
-          aria-label={labels.findFile}
-          title={labels.findFile}
-          aria-pressed={finderOpen}
-          onClick={() => setFinderOpen(!finderOpen)}
-        />
-      )}
-      <ArtifactsRefPicker />
-    </div>
-  );
+  return renderPart("div", {
+    render,
+    className,
+    baseClassName: BAR_CLASSES,
+    state: { tab: location.tab },
+    props: {
+      "data-artifacts-part": "path-bar",
+      children: (
+        <>
+          {files ? <ArtifactsBreadcrumbs /> : <span className="flex-1" />}
+          <span className="ml-auto flex items-center gap-2">
+            {files && props.has.paths && (
+              <Button
+                size="sm"
+                shape="square"
+                variant={finderOpen ? "secondary" : "ghost"}
+                icon={<MagnifyingGlassIcon />}
+                aria-label={labels.findFile}
+                title={labels.findFile}
+                aria-pressed={finderOpen}
+                data-artifacts-finder-trigger=""
+                onClick={() => setFinderOpen(!finderOpen)}
+              />
+            )}
+            <ArtifactsRefPicker />
+          </span>
+        </>
+      ),
+    },
+  });
 }
 ArtifactsPathBar.displayName = "Artifacts.PathBar";
