@@ -172,7 +172,7 @@ describe("Artifacts", () => {
 
     expect(screen.getByText("Loading…")).toBeTruthy();
     expect(loadFile).toHaveBeenCalledWith(
-      { repo: "site", ref: "", path: "README.md" },
+      { namespace: "", repo: "site", ref: "", path: "README.md" },
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(await screen.findByText("Network down")).toBeTruthy();
@@ -333,7 +333,65 @@ describe("Artifacts", () => {
     await waitFor(() =>
       expect(onLocationChange).toHaveBeenCalledWith(null, { replace: false }),
     );
-    expect(onDeleteRepo).toHaveBeenCalledWith("site");
+    expect(onDeleteRepo).toHaveBeenCalledWith("site", {
+      namespace: "",
+      repo: "site",
+    });
+  });
+
+  it("switches between several namespaces, and lists them all together", async () => {
+    const loadRepos = vi.fn(
+      async ({ namespaces }: { namespaces: string[] }) => ({
+        items: namespaces.map((namespace) => ({
+          name: `${namespace}-site`,
+          namespace,
+          last_push_at: null,
+        })),
+        hasMore: false,
+      }),
+    );
+    const onLocationChange = vi.fn();
+    render(
+      <Artifacts
+        namespace={["acme", "beta"]}
+        repos={loadRepos}
+        onLocationChange={onLocationChange}
+      />,
+    );
+    expect(loadRepos).toHaveBeenCalledWith(
+      { namespaces: ["acme", "beta"], offset: 0 },
+      expect.anything(),
+    );
+    // Across namespaces, each row says which one it is in.
+    expect(
+      (await screen.findByText("acme-site")).closest("[data-artifacts-row]")
+        ?.textContent,
+    ).toMatch(/^acme \/ acme-site/);
+
+    fireEvent.click(screen.getByRole("button", { name: /All namespaces/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "beta" }));
+    expect(onLocationChange).toHaveBeenLastCalledWith(
+      { view: "list", namespace: "beta" },
+      { replace: false },
+    );
+    fireEvent.click(await screen.findByText("beta-site"));
+    expect(onLocationChange).toHaveBeenLastCalledWith(
+      { namespace: "beta", repo: "beta-site" },
+      { replace: false },
+    );
+    // The crumb goes back to beta's list.
+    fireEvent.click(screen.getByTitle("Back to repositories"));
+    expect(onLocationChange).toHaveBeenLastCalledWith(
+      { view: "list", namespace: "beta" },
+      { replace: false },
+    );
+    expect(formatLocation({ namespace: "beta", repo: "site" })).toBe(
+      "ns=beta&repo=site",
+    );
+    expect(parseLocation("#ns=beta")).toEqual({
+      view: "list",
+      namespace: "beta",
+    });
   });
 
   it("switches files from the tree, keeping focus there", async () => {

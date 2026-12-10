@@ -49,6 +49,10 @@ export interface ArtifactsLabels {
   // Repository header and actions
   switchRepository: string;
   allRepositories: string;
+  /** With several namespaces. */
+  switchNamespace: string;
+  allNamespaces: string;
+  namespace: string;
   repositoryCrumbs: string;
   backToRepositories: string;
   openFailed: (repo: string) => string;
@@ -240,6 +244,9 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   // Repository header and actions
   switchRepository: "Switch repository",
   allRepositories: "All repositories",
+  switchNamespace: "Switch namespace",
+  allNamespaces: "All namespaces",
+  namespace: "Namespace",
   repositoryCrumbs: "Repository",
   backToRepositories: "Back to repositories",
   openFailed: (repo: string) => `Couldn't open ${repo}`,

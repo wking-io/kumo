@@ -29,11 +29,7 @@ import {
 } from "./artifacts-mock";
 
 /** Every data prop and action, wired to the made-up API. */
-function demoProps(
-  api: DemoApi,
-  location: ArtifactsLocation | null,
-): Partial<ArtifactsProps> {
-  const repo = location?.repo ?? "";
+function demoProps(api: DemoApi): Partial<ArtifactsProps> {
   return {
     repos: api.repos,
     repo: api.repo,
@@ -46,10 +42,13 @@ function demoProps(
     commit: api.commit,
     tokens: api.tokens,
     onCreateRepo: api.createRepo,
-    onForkRepo: (name) => api.forkRepo(repo, name),
-    onDeleteRepo: api.deleteRepo,
-    onCreateToken: (scope) => api.createToken(repo, scope),
-    onRevokeToken: (id) => api.revokeToken(repo, id),
+    onForkRepo: (name, source) =>
+      api.forkRepo(source.repo, name, source.namespace),
+    onDeleteRepo: (name, target) => api.deleteRepo(name, target.namespace),
+    onCreateToken: (scope, target) =>
+      api.createToken(target.repo, scope, target.namespace),
+    onRevokeToken: (id, target) =>
+      api.revokeToken(target.repo, id, target.namespace),
     allowImport: true,
     allowWriteTokens: true,
     getAuthor: demoGetAuthor,
@@ -64,34 +63,23 @@ const MODES: Record<DemoMode, string> = {
 };
 
 /**
- * The whole block on made-up data. Pick a namespace, or make the API slow
- * or failing to see the loading and error states.
+ * The whole block on made-up data, across two namespaces: switch them from
+ * the crumbs. Make the API slow or failing to see the loading and error states.
  */
 export function ArtifactsHeroDemo() {
-  const [namespace, setNamespace] = useState<string>(DEMO_NAMESPACES[0]);
   const [mode, setMode] = useState<DemoMode>("normal");
   const [location, setLocation] = useState<ArtifactsLocation | null>({
+    namespace: DEMO_NAMESPACES[0],
     repo: "agent-checkout-app",
   });
   const api = useMemo(
-    () => createDemoApi({ namespace, mode }),
-    [namespace, mode],
+    () => createDemoApi({ namespace: DEMO_NAMESPACES[0], mode }),
+    [mode],
   );
 
   return (
     <div className="flex w-full flex-col gap-3">
       <div className="flex flex-wrap items-end gap-3">
-        <Select
-          label="Namespace"
-          size="sm"
-          className="w-48"
-          value={namespace}
-          onValueChange={(value) => {
-            setNamespace(value ?? DEMO_NAMESPACES[0]);
-            setLocation(null);
-          }}
-          items={Object.fromEntries(DEMO_NAMESPACES.map((ns) => [ns, ns]))}
-        />
         <Select
           label="Demo API"
           size="sm"
@@ -103,10 +91,9 @@ export function ArtifactsHeroDemo() {
       </div>
       {/* A new API means new loaders: key the root so it loads again. */}
       <Artifacts
-        key={`${namespace}:${mode}`}
-        {...demoProps(api, location)}
-        title={`Repositories in ${namespace}`}
-        namespace={namespace}
+        key={mode}
+        {...demoProps(api)}
+        namespace={DEMO_NAMESPACES}
         location={location}
         onLocationChange={setLocation}
         className="min-h-[560px]"
@@ -122,7 +109,7 @@ export function ArtifactsStateDemo() {
 
   return (
     <Artifacts
-      {...demoProps(api, location)}
+      {...demoProps(api)}
       namespace="acme-sites"
       location={location}
       onLocationChange={setLocation}
@@ -147,7 +134,7 @@ export function ArtifactsHashDemo() {
 
   return (
     <Artifacts
-      {...demoProps(api, location)}
+      {...demoProps(api)}
       namespace="acme-sites"
       location={location}
       getHref={(next) => `#${formatLocation(next)}`}
@@ -220,7 +207,7 @@ export function ArtifactsRouterLinkDemo() {
       </Text>
       <LinkProvider component={AppLink}>
         <Artifacts
-          {...demoProps(api, location)}
+          {...demoProps(api)}
           namespace="acme-sites"
           location={location}
           getHref={(next) => `/repos?${formatLocation(next)}`}
@@ -365,7 +352,7 @@ export function ArtifactsRenderersDemo() {
       ]}
     >
       <Artifacts
-        {...demoProps(api, location)}
+        {...demoProps(api)}
         location={location}
         onLocationChange={setLocation}
         renderCode={(input) => <HighlightedCode {...input} />}
@@ -422,7 +409,7 @@ export function ArtifactsComposedDemo() {
 
   return (
     <Artifacts.Root
-      {...demoProps(api, location)}
+      {...demoProps(api)}
       location={location}
       onLocationChange={setLocation}
       labels={FRENCH}
@@ -464,17 +451,21 @@ const isDemoMode = (value: string | null): value is DemoMode =>
 
 /**
  * The whole block on its own page, for one iframe of the viewport review.
- * `?mode=` and `?ns=` pick the demo API; the place lives in the URL fragment,
+ * `?mode=` picks the demo API and `?ns=` one namespace (default: both, with
+ * the switcher); the place lives in the URL fragment,
  * so each frame keeps its own and Back works inside it.
  */
 export function ArtifactsViewportFrame() {
   const params = new URLSearchParams(window.location.search);
   const mode = params.get("mode");
-  const namespace = params.get("ns") ?? DEMO_NAMESPACES[0];
+  const only = params.get("ns");
   const api = useMemo(
     () =>
-      createDemoApi({ namespace, mode: isDemoMode(mode) ? mode : "normal" }),
-    [namespace, mode],
+      createDemoApi({
+        namespace: only ?? DEMO_NAMESPACES[0],
+        mode: isDemoMode(mode) ? mode : "normal",
+      }),
+    [only, mode],
   );
   const [location, setLocation] = useState(() =>
     parseLocation(window.location.hash),
@@ -488,8 +479,8 @@ export function ArtifactsViewportFrame() {
   return (
     <main className="min-h-screen p-3 sm:p-6">
       <Artifacts
-        {...demoProps(api, location)}
-        namespace={namespace}
+        {...demoProps(api)}
+        namespace={only ?? DEMO_NAMESPACES}
         location={location}
         getHref={(next) => `#${formatLocation(next)}`}
         onLocationChange={(next, { replace }) => {

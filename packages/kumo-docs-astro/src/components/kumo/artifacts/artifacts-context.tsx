@@ -46,6 +46,8 @@ import type {
   ArtifactsTokenScope,
   ArtifactsToken,
   ArtifactsTreeEntry,
+  ArtifactsRepoTarget,
+  ArtifactsRepoLocation,
 } from "./artifacts-types";
 import {
   findReadme,
@@ -53,6 +55,7 @@ import {
   isCreateLocation,
   joinPath,
   resolveLocation,
+  isListLocation,
   sameLocation,
   type ArtifactsResolvedLocation,
 } from "./artifacts-utils";
@@ -61,8 +64,20 @@ import {
 // Data: a resource or a loader
 // =============================================================================
 
+/** What the repository list loader gets: the namespaces to list. */
+export interface ArtifactsReposArgs {
+  /**
+   * One namespace, or with several on the root and "All namespaces" picked,
+   * all of them (an SDK `listReposAcross` fits). Empty when the root has no
+   * `namespace`.
+   */
+  namespaces: string[];
+}
+
 /** What a loader for one repository gets. */
 export interface ArtifactsRepoArgs {
+  /** The repository's namespace; `""` when the root has none. */
+  namespace: string;
   repo: string;
 }
 /** What a loader for a ref of a repository gets. `ref` is `""` for the default branch. */
@@ -118,11 +133,10 @@ const toError = (cause: unknown): ArtifactsError =>
   cause instanceof Error ? cause : { message: String(cause) };
 
 /**
- * A loader's cache key: its arguments plus the data scope (the root's
- * `namespace`), so switching namespace never shows the last one's data.
+ * A loader's cache key: its arguments, which hold the namespace, so
+ * switching namespace never shows the last one's data.
  */
-const loaderKey = (scope: string, args: unknown) =>
-  JSON.stringify([scope, args]);
+const loaderKey = (args: unknown) => JSON.stringify(args);
 
 /**
  * A data prop as a resource. A loader runs when `args` is not `null` and its
@@ -133,13 +147,12 @@ const loaderKey = (scope: string, args: unknown) =>
 function useData<T, Args>(
   source: ArtifactsData<T, Args> | undefined,
   args: Args | null,
-  scope: string,
   generation: number,
 ): ArtifactsResource<T> | undefined {
   const loader = typeof source === "function" ? source : undefined;
   const latest = useRef(loader);
   latest.current = loader;
-  const key = loader && args ? loaderKey(scope, args) : null;
+  const key = loader && args ? loaderKey(args) : null;
   const [state, setState] = useState<LoadState<T>>({
     key: null,
     fetching: false,
@@ -224,7 +237,6 @@ function mergeItems<T>(before: T[], after: T[], getKey: (item: T) => string) {
 function useListData<T, Args>(
   source: ArtifactsListData<T, Args> | undefined,
   args: Args | null,
-  scope: string,
   generation: number,
   { getKey, pin }: ListOptions<T>,
 ): ArtifactsListResource<T> | undefined {
@@ -233,7 +245,7 @@ function useListData<T, Args>(
   latest.current = loader;
   const options = useRef({ getKey, pin });
   options.current = { getKey, pin };
-  const key = loader && args ? loaderKey(scope, args) : null;
+  const key = loader && args ? loaderKey(args) : null;
   const [state, setState] = useState<ListState<T>>({
     key: null,
     fetching: false,
@@ -495,7 +507,7 @@ export interface ArtifactsProps {
   // is hidden.
 
   /** The repository list. An SDK `useRepos()` result fits; pass `loadMore` for paging. */
-  repos?: ArtifactsListData<ArtifactsRepo, Record<string, never>>;
+  repos?: ArtifactsListData<ArtifactsRepo, ArtifactsReposArgs>;
   /** The open repository. An SDK `useRepo()` result fits. */
   repo?: ArtifactsData<ArtifactsRepo, ArtifactsRepoArgs>;
   /** Its branches and tags, for the ref picker. An SDK `useRefs()` result fits. */
@@ -554,32 +566,42 @@ export interface ArtifactsProps {
   onCreateRepo?: (input: ArtifactsCreateRepoInput) => Promise<{ name: string }>;
   /** Offer Import in the create form. Default `true`. */
   allowImport?: boolean;
-  /** Shows Fork. Resolve with the fork to open it. */
-  onForkRepo?: (name: string) => Promise<{ name: string }>;
+  /** Shows Fork. `name` is the new repo's, in the source's namespace. Resolve with the fork to open it. */
+  onForkRepo?: (
+    name: string,
+    source: ArtifactsRepoTarget,
+  ) => Promise<{ name: string }>;
   /** Shows Delete. Resolve once the repository is gone; the block goes back to the list. */
-  onDeleteRepo?: (repo: string) => Promise<void>;
+  onDeleteRepo?: (repo: string, target: ArtifactsRepoTarget) => Promise<void>;
   /**
    * Shows "Get clone command" in the clone menu. Mint the token on your
    * server, after checking the user may use the repo. Without it, the
    * commands read `$ARTIFACTS_TOKEN`.
    */
-  onCreateToken?: (scope: ArtifactsTokenScope) => Promise<ArtifactsNewToken>;
+  onCreateToken?: (
+    scope: ArtifactsTokenScope,
+    target: ArtifactsRepoTarget,
+  ) => Promise<ArtifactsNewToken>;
   /** Offer read-write tokens in the clone menu. Default `false`. */
   allowWriteTokens?: boolean;
   /** Shows Revoke on active tokens. */
-  onRevokeToken?: (id: string) => Promise<void>;
+  onRevokeToken?: (id: string, target: ArtifactsRepoTarget) => Promise<void>;
 
   // --- Presentation ---------------------------------------------------------
 
-  /** The repository list's title. Default `labels.repositories`. */
+  /** The repository list's title. Default `labels.repositories`. With several namespaces, the title is the namespace switcher instead. */
   title?: string;
   /** Replaces any of the block's copy, to translate or reword it. See `ARTIFACTS_DEFAULT_LABELS`. */
   labels?: Partial<ArtifactsLabels>;
   /**
-   * The namespace: shown in the CLI and agent clone commands, and part of
-   * every loader's cache key, so a new namespace loads afresh.
+   * The namespace, or the namespaces the user may see. One shows that
+   * namespace's repositories. Several add a namespace switcher with "All
+   * namespaces": the list merges them (rows show their namespace), locations
+   * carry `namespace`, and the create form asks where. Loaders get the
+   * namespace in their arguments; it is also in the CLI and agent clone
+   * commands.
    */
-  namespace?: string;
+  namespace?: string | readonly string[];
   /** Replaces the clone menu's commands. Return only the ones to change. */
   getCloneCommands?: (
     input: ArtifactsCloneInput,
@@ -722,6 +744,17 @@ export interface ArtifactsContextValue {
   ) => void;
   /** The href for a place, when the root has `getHref`. */
   hrefFor: (next: ArtifactsLocation | null) => string | undefined;
+  /** The root's namespaces: none, one, or several (then there is a switcher). */
+  namespaces: string[];
+  /**
+   * The namespace on screen: the open repository's or list's. `null` for
+   * "All namespaces", with several. With one, always that one.
+   */
+  namespace: string | null;
+  /** The open repository, for actions: `{ namespace, repo }`. */
+  target: ArtifactsRepoTarget | null;
+  /** Where "back to the list" goes: the current namespace's list. */
+  listLocation: ArtifactsLocation | null;
   /** Whether the create form is showing (`location` is `{ view: "create" }`). */
   creating: boolean;
   /** Opens the create form, or goes back to the list. */
@@ -796,6 +829,33 @@ export function ArtifactsProvider({
   const [generation, setGeneration] = useState(0);
   const arrival = useRef(false);
 
+  const namespaceKey = JSON.stringify(props.namespace ?? null);
+  const namespaces = useMemo(
+    () =>
+      typeof props.namespace === "string"
+        ? [props.namespace]
+        : [...(props.namespace ?? [])],
+    // The array is read through its JSON, so an inline one is fine.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [namespaceKey],
+  );
+  const several = namespaces.length > 1;
+  // With several, the place says which; a repo link without one is the first's.
+  const active: string | null = several
+    ? (current?.namespace ??
+      (current && !isCreateLocation(current) ? namespaces[0] : null))
+    : (namespaces[0] ?? null);
+  const listLocation: ArtifactsLocation | null =
+    several && active ? { view: "list", namespace: active } : null;
+  /** A link inside the current namespace keeps it, with several. */
+  const withNamespace = useCallback(
+    (next: ArtifactsLocation | null): ArtifactsLocation | null =>
+      several && next && !next.namespace && active && !isListLocation(next)
+        ? { ...next, namespace: active }
+        : next,
+    [several, active],
+  );
+
   const [finderQuery, setFinderQuery] = useState("");
   const setFinderOpen = useCallback(
     (open: boolean) => {
@@ -814,15 +874,16 @@ export function ArtifactsProvider({
       arrival.current = options?.focus ?? true;
       // Going anywhere closes the finder, as in the reference.
       if (finderOpen) setFinderOpen(false);
-      onLocationChange?.(next, { replace: options?.replace ?? false });
-      setCurrent(next);
+      const to = withNamespace(next);
+      onLocationChange?.(to, { replace: options?.replace ?? false });
+      setCurrent(to);
     },
-    [onLocationChange, setCurrent, finderOpen, setFinderOpen],
+    [onLocationChange, setCurrent, finderOpen, setFinderOpen, withNamespace],
   );
 
   const hrefFor = useCallback(
-    (next: ArtifactsLocation | null) => getHref?.(next),
-    [getHref],
+    (next: ArtifactsLocation | null) => getHref?.(withNamespace(next)),
+    [getHref, withNamespace],
   );
 
   const need = useCallback((name: ArtifactsDataName) => {
@@ -833,7 +894,9 @@ export function ArtifactsProvider({
 
   const creating = isCreateLocation(current);
   const location =
-    current && !isCreateLocation(current) ? resolveLocation(current) : null;
+    current && !isCreateLocation(current) && !isListLocation(current)
+      ? resolveLocation(withNamespace(current) as ArtifactsRepoLocation)
+      : null;
   const has: Record<ArtifactsDataName, boolean> = {
     repos: props.repos !== undefined,
     repo: props.repo !== undefined,
@@ -846,28 +909,36 @@ export function ArtifactsProvider({
     commit: props.commit !== undefined,
     tokens: props.tokens !== undefined,
   };
-  const scope = props.namespace ?? "";
-  const repoArgs = location ? { repo: location.repo } : null;
-  const refArgs = location ? { repo: location.repo, ref: location.ref } : null;
+  const repoNamespace = location?.namespace ?? active ?? "";
+  const repoArgs = location
+    ? { namespace: repoNamespace, repo: location.repo }
+    : null;
+  const refArgs = location ? { ...repoArgs!, ref: location.ref } : null;
+  // The list's namespaces: the one on screen, or all of them.
+  const listNamespaces = location
+    ? [repoNamespace].filter(Boolean)
+    : active
+      ? [active]
+      : namespaces;
   const onFiles = location?.tab === "files";
 
   // Each loader runs for the default layout's view that shows its data, or
   // for any part that asked with `need`.
   const repos = useListData(
     props.repos,
-    !current || wants("repos") ? {} : null,
-    scope,
+    (!location && !creating) || wants("repos")
+      ? { namespaces: listNamespaces }
+      : null,
     generation,
     { getKey: (repo) => `${repo.namespace ?? ""}/${repo.name}` },
   );
-  const repo = useData(props.repo, repoArgs, scope, generation);
-  const refs = useData(props.refs, repoArgs, scope, generation);
+  const repo = useData(props.repo, repoArgs, generation);
+  const refs = useData(props.refs, repoArgs, generation);
   const commits = useListData(
     props.commits,
     location && (location.tab !== "tokens" || wants("commits"))
       ? refArgs
       : null,
-    scope,
     generation,
     {
       getKey: (commit) => commit.hash,
@@ -878,32 +949,28 @@ export function ArtifactsProvider({
     location && ((onFiles && !location.file) || wants("tree"))
       ? { ...refArgs!, path: location.path }
       : null;
-  const tree = useData(props.tree, treeArgs, scope, generation);
+  const tree = useData(props.tree, treeArgs, generation);
   const readmeEntry = findReadme(tree?.data);
   const readme = useData(
     props.readme ?? (typeof props.file === "function" ? props.file : undefined),
     treeArgs && readmeEntry
       ? { ...treeArgs, path: joinPath(treeArgs.path, readmeEntry.name) }
       : null,
-    scope,
     generation,
   );
   const file = useData(
     props.file,
     location?.file ? { ...refArgs!, path: location.file } : null,
-    scope,
     generation,
   );
   const paths = useData(
     props.paths,
     location && ((onFiles && finderOpen) || wants("paths")) ? refArgs : null,
-    scope,
     generation,
   );
   const commit = useData(
     props.commit,
-    location?.commit ? { repo: location.repo, hash: location.commit } : null,
-    scope,
+    location?.commit ? { ...repoArgs!, hash: location.commit } : null,
     generation,
   );
   const tokenSource = useData(
@@ -911,7 +978,6 @@ export function ArtifactsProvider({
     location && (location.tab === "tokens" || wants("tokens"))
       ? repoArgs
       : null,
-    scope,
     generation,
   );
   // An SDK `useTokens()` page or a plain array.
@@ -991,8 +1057,12 @@ export function ArtifactsProvider({
     location,
     navigate,
     hrefFor,
+    namespaces,
+    namespace: location ? repoNamespace || null : active,
+    target: repoArgs,
+    listLocation,
     creating,
-    setCreating: (open) => navigate(open ? { view: "create" } : null),
+    setCreating: (open) => navigate(open ? { view: "create" } : listLocation),
     finderOpen: finderOpen && has.paths && location !== null,
     setFinderOpen,
     finderQuery,

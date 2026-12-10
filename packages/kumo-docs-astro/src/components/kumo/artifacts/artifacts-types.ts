@@ -195,13 +195,29 @@ export type ArtifactsTab = "files" | "commits" | "tokens";
  * (`ArtifactsRepoLocation`), the create form (`{ view: "create" }`), or
  * `null` for the repository list.
  */
-export type ArtifactsLocation = ArtifactsRepoLocation | ArtifactsCreateLocation;
+export type ArtifactsLocation =
+  | ArtifactsRepoLocation
+  | ArtifactsCreateLocation
+  | ArtifactsListLocation;
+
+/**
+ * With several namespaces: one namespace's repositories. `null` is the list
+ * of every namespace (or, with one namespace, its list).
+ */
+export interface ArtifactsListLocation {
+  view: "list";
+  namespace: string;
+  /** Always empty, so `location?.repo` reads without narrowing. */
+  repo?: undefined;
+}
 
 /** The create form, as a place you can link to. */
 export interface ArtifactsCreateLocation {
   view: "create";
   /** Start on Import instead of Empty. */
   mode?: "empty" | "import";
+  /** With several namespaces: the one to create in. */
+  namespace?: string;
   /** Always empty, so `location?.repo` reads without narrowing. */
   repo?: undefined;
 }
@@ -210,6 +226,8 @@ export interface ArtifactsCreateLocation {
 export interface ArtifactsRepoLocation {
   /** Leave it out; it tells a repository from the create form. */
   view?: "repo";
+  /** With several namespaces: the repository's namespace. Filled in from the current one when left out. */
+  namespace?: string;
   repo: string;
   /** Default `"files"`. */
   tab?: ArtifactsTab;
@@ -227,12 +245,20 @@ export interface ArtifactsRepoLocation {
 export interface ArtifactsCreateRepoInput {
   /** `"import"` copies an existing HTTPS git remote. */
   mode: "empty" | "import";
+  /** Where to create it: the root's namespace, or the one picked in the form. */
+  namespace: string;
   name: string;
   description?: string;
   /** Import only. */
   url?: string;
   /** Import only. The remote's default branch when left out. */
   branch?: string;
+}
+
+/** The repository an action is about, for roots with several namespaces. */
+export interface ArtifactsRepoTarget {
+  namespace: string;
+  repo: string;
 }
 
 /** How the block shows a commit author. */

@@ -165,8 +165,9 @@ import { Artifacts } from "./components/kumo/artifacts/artifacts";
       files over 1 MB ask first. Folders show 1,000 entries, then "Show all".
     </li>
     <li>
-      Loaders are keyed by <code>namespace</code> too, so a new namespace
-      reloads everything.
+      Every repository loader gets <code>namespace</code> in its arguments,
+      and <code>repos</code> gets <code>namespaces</code>, so a new namespace
+      loads afresh.
     </li>
   </ul>
 
@@ -346,59 +347,66 @@ const filePaths = (nodes: ArtifactTreeNode[]): string[] =>
     node.type === "tree" ? filePaths(node.children ?? []) : node.type === "blob" ? [node.path] : [],
   );
 
-export function useArtifactsBlockProps(namespace: string, open?: string): Partial<ArtifactsProps> {
+export function useArtifactsBlockProps(namespace: string | string[]): Partial<ArtifactsProps> {
   const client = useArtifactsClient();
+  const key = JSON.stringify(namespace);
   return useMemo(() => {
-    const repo = (name: string) => client.repo(namespace, name);
+    // Every loader gets the namespace it is reading.
+    const repo = (ns: string, name: string) => client.repo(ns, name);
     // The block passes "" for the default branch; file reads want a name.
-    const refName = async (name: string, ref: string, signal: AbortSignal) =>
-      ref || (await repo(name).refs({ signal })).defaultBranch || "main";
+    const refName = async (ns: string, name: string, ref: string, signal: AbortSignal) =>
+      ref || (await repo(ns, name).refs({ signal })).defaultBranch || "main";
     // Folders are read by tree hash: start at the ref's commit and walk the path.
-    const rootTree = async (name: string, ref: string, signal: AbortSignal) =>
-      (await repo(name).commits({ ref: ref || undefined, limit: 1 }, { signal })).items[0]?.treeHash;
+    const rootTree = async (ns: string, name: string, ref: string, signal: AbortSignal) =>
+      (await repo(ns, name).commits({ ref: ref || undefined, limit: 1 }, { signal })).items[0]?.treeHash;
 
     return {
       namespace,
-      repos: ({ cursor }, { signal }) => client.listRepos(namespace, { cursor, limit: 50 }, { signal }),
-      repo: ({ repo: name }, { signal }) => repo(name).get({ signal }),
-      refs: ({ repo: name }, { signal }) => repo(name).refs({ signal }),
-      tree: async ({ repo: name, ref, path }, { signal }) => {
-        let hash = await rootTree(name, ref, signal);
+      // One namespace, or "All namespaces" with several: its rows carry `namespace`.
+      repos: ({ namespaces, cursor }, { signal }) =>
+        namespaces.length === 1
+          ? client.listRepos(namespaces[0], { cursor, limit: 50 }, { signal })
+          : client.listReposAcross(namespaces, { cursor, limit: 50 }, { signal }),
+      repo: ({ namespace: ns, repo: name }, { signal }) => repo(ns, name).get({ signal }),
+      refs: ({ namespace: ns, repo: name }, { signal }) => repo(ns, name).refs({ signal }),
+      tree: async ({ namespace: ns, repo: name, ref, path }, { signal }) => {
+        let hash = await rootTree(ns, name, ref, signal);
         if (!hash) return [];
         for (const part of path.split("/").filter(Boolean)) {
-          const entries = await repo(name).tree(hash, { signal });
+          const entries = await repo(ns, name).tree(hash, { signal });
           const folder = entries.find((e) => e.name === part && e.type === "tree");
           if (!folder) throw new Error(`There is no folder ${path}.`);
           hash = folder.hash;
         }
-        return repo(name).tree(hash, { signal });
+        return repo(ns, name).tree(hash, { signal });
       },
       // Also reads READMEs. `url` lets Download and image previews use the raw bytes.
-      file: async ({ repo: name, ref, path }, { signal }) => {
-        const at = await refName(name, ref, signal);
-        const result = await repo(name).file({ ref: at, path }, { signal });
-        return { ...result, url: repo(name).rawUrl({ ref: at, path }) ?? undefined };
+      file: async ({ namespace: ns, repo: name, ref, path }, { signal }) => {
+        const at = await refName(ns, name, ref, signal);
+        const result = await repo(ns, name).file({ ref: at, path }, { signal });
+        return { ...result, url: repo(ns, name).rawUrl({ ref: at, path }) ?? undefined };
       },
-      paths: async ({ repo: name, ref }, { signal }) => {
-        const hash = await rootTree(name, ref, signal);
-        return hash ? filePaths(await repo(name).fileTree(hash, { signal })) : [];
+      paths: async ({ namespace: ns, repo: name, ref }, { signal }) => {
+        const hash = await rootTree(ns, name, ref, signal);
+        return hash ? filePaths(await repo(ns, name).fileTree(hash, { signal })) : [];
       },
-      commits: ({ repo: name, ref, offset }, { signal }) =>
-        repo(name).commits({ ref: ref || undefined, offset, limit: 30 }, { signal }),
+      commits: ({ namespace: ns, repo: name, ref, offset }, { signal }) =>
+        repo(ns, name).commits({ ref: ref || undefined, offset, limit: 30 }, { signal }),
       // The commit page lists touched files only: skip file contents.
-      commit: async ({ repo: name, hash }, { signal }) => {
-        const diff = await repo(name).commitDiff(hash, { maxFiles: 300, maxBlobBytes: 0, signal });
+      commit: async ({ namespace: ns, repo: name, hash }, { signal }) => {
+        const diff = await repo(ns, name).commitDiff(hash, { maxFiles: 300, maxBlobBytes: 0, signal });
         return { ...diff, files: diff.files.map(({ path, oldPath, status }) => ({ path, oldPath, status })) };
       },
       onCreateRepo: (input) =>
         input.mode === "import"
-          ? repo(input.name).import({ url: input.url ?? "", branch: input.branch })
-          : client.createRepo(namespace, { name: input.name, description: input.description }),
+          ? repo(input.namespace, input.name).import({ url: input.url ?? "", branch: input.branch })
+          : client.createRepo(input.namespace, { name: input.name, description: input.description }),
       allowImport: true,
-      onDeleteRepo: async (name) => void (await repo(name).delete()),
-      ...(open && { onForkRepo: (name: string) => repo(open).fork({ name }) }),
+      onForkRepo: (name, source) => repo(source.namespace, source.repo).fork({ name }),
+      onDeleteRepo: async (name, { namespace: ns }) => void (await repo(ns, name).delete()),
     };
-  }, [client, namespace, open]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` stands for `namespace`.
+  }, [client, key]);
 }
 ```
 
@@ -407,15 +415,15 @@ import { useState } from "react";
 import { ArtifactsProvider } from "@cloudflare/artifacts-sdk/react";
 import { Artifacts, type ArtifactsLocation } from "./components/kumo/artifacts/artifacts";
 
-function Browser({ namespace }: { namespace: string }) {
+function Browser({ namespaces }: { namespaces: string[] }) {
   const [location, setLocation] = useState<ArtifactsLocation | null>(null);
-  const data = useArtifactsBlockProps(namespace, location?.repo);
+  const data = useArtifactsBlockProps(namespaces);
   return <Artifacts {...data} location={location} onLocationChange={setLocation} />;
 }
 
-// A new namespace starts a new browser at its repository list.
+// One namespace, no switcher. Several: a switcher with "All namespaces".
 <ArtifactsProvider config={{ baseUrl: "/api/artifacts" }}>
-  <Browser key={namespace} namespace={namespace} />
+  <Browser namespaces={["acme-agents", "acme-sites"]} />
 </ArtifactsProvider>
 ```
 
@@ -465,6 +473,37 @@ function Browser({ namespace }: { namespace: string }) {
     open repository still loads. A part of your own can do the same with
     <code> useNeed("repos")</code>.
   </p>
+
+### Several namespaces
+
+  <p>
+    Pass <code>namespace</code> a list to let people switch. One name shows
+    that namespace and no switcher. Several add a switcher to the list's
+    title and the header's crumbs, with <strong>All namespaces</strong>
+    first: the list merges them, and each row shows its namespace.
+  </p>
+  <ul>
+    <li>
+      <code>repos</code> gets <code>{"{ namespaces }"}</code>: one name, or
+      all of them for All namespaces. Rows should carry <code>namespace</code>
+      (SDK <code>listReposAcross</code> rows do), so they open in the right
+      one.
+    </li>
+    <li>
+      Every repository loader and action gets the namespace:
+      <code> {"{ namespace, repo }"}</code> in loader arguments,
+      <code> input.namespace</code> in <code>onCreateRepo</code> (the form
+      asks), and a <code>{"{ namespace, repo }"}</code> target as the last
+      argument of <code>onForkRepo</code>, <code>onDeleteRepo</code>,
+      <code> onCreateToken</code> and <code>onRevokeToken</code>.
+    </li>
+    <li>
+      Locations carry <code>namespace</code>, and{" "}
+      <code>{"{ view: \"list\", namespace }"}</code> is one namespace's list
+      (<code>null</code> stays All namespaces). In a URL it is{" "}
+      <code>ns=</code>: <code>ns=acme-sites&amp;repo=blog</code>.
+    </li>
+  </ul>
 
 ### One repository
 
@@ -562,11 +601,11 @@ const [location, setLocation] = useState<ArtifactsLocation | null>({ repo: "docs
 | Part | What it shows | State (`className` fn, `data-*`) |
 | --- | --- | --- |
 | `Artifacts` / `Artifacts.Root` | Context, and the default layout when it has no children | `view`, `tab` |
-| `RepoList` | Repositories, filter, New repository, Load more | `status`, `filtered` |
-| `CreateRepo` | Empty or import form | `mode`, `pending` |
+| `RepoList` | Repositories, filter, New repository, Load more. With several namespaces the title switches namespace, and "All namespaces" rows show theirs | `status`, `filtered` |
+| `CreateRepo` | Empty or import form; with several namespaces, a Namespace field | `mode`, `pending` |
 | `RepoBrowser` | Header (`back={false}` hides the crumbs), tabs, path bar, then `RepoContent` | `repo`, `tab` |
 | `RepoContent` | The current view: files, a file, Find a file, history, a commit, tokens | |
-| `RepoHeader` | `namespace / repo` crumbs (the namespace goes back to the list, the name switches repository with `repos`), then the name and description, the ⋮ menu and Clone (in the menu below `sm`); `actions` replaces those two | `repo` |
+| `RepoHeader` | `namespace / repo` crumbs (the namespace goes back to its list, with a caret that switches namespace when there are several; the name switches repository with `repos`), then the name and description, the ⋮ menu and Clone (in the menu below `sm`); `actions` replaces those two | `repo` |
 | `RepoMenu` | ⋮ menu with Fork (with `onForkRepo`) and Delete (with `onDeleteRepo`), each opening a dialog | |
 | `ForkButton`, `DeleteButton` | Fork and Delete as buttons that open the same dialogs; take `variant`, `size`, `className`, `label` | |
 | `CloneButton` | Clone popover: Git, CLI, Set up with agent; takes `variant`, `size`, `className`, `label` | |

@@ -74,7 +74,7 @@ export type ArtifactsTokensProps = PartProps<ArtifactsTokensState>;
  * Reads `tokens`. The block never shows a token's secret here.
  */
 export function ArtifactsTokens({ className, render }: ArtifactsTokensProps) {
-  const { props, labels } = useArtifacts();
+  const { props, labels, target } = useArtifacts();
   const { tokens, onRevokeToken } = props;
   const [confirming, setConfirming] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -85,11 +85,11 @@ export function ArtifactsTokens({ className, render }: ArtifactsTokensProps) {
   const focus = useArrivalFocus(status !== "loading" || !props.has.tokens);
 
   const revoke = async (id: string) => {
-    if (!onRevokeToken) return;
+    if (!onRevokeToken || !target) return;
     setPending(true);
     setFailure(undefined);
     try {
-      await onRevokeToken(id);
+      await onRevokeToken(id, target);
       setConfirming(null);
       tokens?.refetch?.();
     } catch (cause) {

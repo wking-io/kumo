@@ -1,12 +1,19 @@
-import { useMemo, useState, type FormEvent } from "react";
+import {
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import {
   BookBookmarkIcon,
   CaretRightIcon,
+  CaretUpDownIcon,
   GitForkIcon,
   MagnifyingGlassIcon,
   PlusIcon,
 } from "@phosphor-icons/react";
-import { Badge, Banner, Button, LinkButton, Input, LayerCard, Tabs, type ButtonProps, type LinkButtonProps } from "@cloudflare/kumo";
+import { Badge, Banner, Button, LinkButton, DropdownMenu, Input, Select, LayerCard, Tabs, cn, type ButtonProps, type LinkButtonProps } from "@cloudflare/kumo";
 import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
@@ -64,8 +71,9 @@ export function ArtifactsRepoList({
   className,
   render,
 }: ArtifactsRepoListProps) {
-  const { props, labels } = useArtifacts();
+  const { props, labels, namespaces, namespace } = useArtifacts();
   const { repos, onCreateRepo } = props;
+  const switching = namespaces.length > 1;
   const [filter, setFilter] = useState("");
   const [filtering, setFiltering] = useState(false);
   useNeed("repos");
@@ -139,9 +147,29 @@ export function ArtifactsRepoList({
         <>
           <div className={HEADER_CLASSES}>
             <h2 className={TITLE_CLASSES}>
-              <span className="truncate">
-                {title ?? props.title ?? labels.repositories}
-              </span>
+              {switching ? (
+                // With several namespaces the title says which, and switches.
+                <ArtifactsNamespaceSwitcher
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      // Pulled left so the text lines up with the rows.
+                      className="-ml-2 min-w-0 shrink text-base font-semibold"
+                      title={labels.switchNamespace}
+                    />
+                  }
+                >
+                  <span className="truncate">
+                    {namespace ?? labels.allNamespaces}
+                  </span>
+                  <CaretUpDownIcon className="size-3.5 shrink-0 text-kumo-subtle" />
+                </ArtifactsNamespaceSwitcher>
+              ) : (
+                <span className="truncate">
+                  {title ?? props.title ?? labels.repositories}
+                </span>
+              )}
               {total > 0 && <Badge variant="secondary">{total}</Badge>}
             </h2>
             <span className="flex-1" />
@@ -236,11 +264,54 @@ function RepoRowSkeleton(index: number) {
   );
 }
 
+/**
+ * A menu of the root's namespaces and "All namespaces", opened by `render`.
+ * Picking one opens its repository list.
+ */
+export function ArtifactsNamespaceSwitcher({
+  render,
+  children,
+}: {
+  render: ReactElement;
+  children: ReactNode;
+}) {
+  const { namespaces, namespace, location, labels, navigate } = useArtifacts();
+  // In a repository, its namespace is picked; "All" is only on the list.
+  const all = !location && namespace === null;
+  return (
+    <DropdownMenu>
+      <DropdownMenu.Trigger render={render}>{children}</DropdownMenu.Trigger>
+      <DropdownMenu.Content align="start">
+        <DropdownMenu.Item
+          selected={all}
+          onClick={() => {
+            if (!all) navigate(null);
+          }}
+        >
+          {labels.allNamespaces}
+        </DropdownMenu.Item>
+        <DropdownMenu.Separator />
+        {namespaces.map((name) => (
+          <DropdownMenu.Item
+            key={name}
+            selected={!all && name === namespace}
+            onClick={() => navigate({ view: "list", namespace: name })}
+          >
+            <span className="max-w-80 truncate">{name}</span>
+          </DropdownMenu.Item>
+        ))}
+      </DropdownMenu.Content>
+    </DropdownMenu>
+  );
+}
+
 function RepoRow({ repo }: { repo: ArtifactsRepo }) {
-  const { labels } = useArtifacts();
+  const { labels, namespaces, namespace } = useArtifacts();
+  // Across namespaces, each row says which one it is in.
+  const across = namespaces.length > 1 && namespace === null;
   return (
     <ArtifactsLink
-      to={{ repo: repo.name }}
+      to={{ namespace: repo.namespace, repo: repo.name }}
       data-artifacts-row=""
       onKeyDown={onRowKeyDown}
       className={`${ROW_CLASSES} ${INTERACTIVE_ROW_CLASSES}`}
@@ -248,9 +319,20 @@ function RepoRow({ repo }: { repo: ArtifactsRepo }) {
       <span className="grid min-w-0 flex-1 gap-0.5">
         {/* One line tall, so a row with badges is as tall as one without. */}
         <span className="flex h-lh min-w-0 items-center gap-2">
-          <span className="truncate font-medium">{repo.name}</span>
+          {/* The name wins the room; a long source badge truncates instead. */}
+          <span className="max-w-full shrink-0 truncate font-medium">
+            {across && repo.namespace && (
+              <span className="font-normal text-kumo-subtle">
+                {repo.namespace} /{" "}
+              </span>
+            )}
+            {repo.name}
+          </span>
           {repo.source && (
-            <Badge variant="outline" className={STATIC_BADGE_CLASSES}>
+            <Badge
+              variant="outline"
+              className={cn(STATIC_BADGE_CLASSES, "min-w-0 shrink")}
+            >
               <span title={labels.fromSource(repo.source)} className="truncate">
                 <GitForkIcon className="mr-1 inline size-3" />
                 {repo.source}
@@ -302,10 +384,15 @@ export function ArtifactsCreateRepo({
   className,
   render,
 }: ArtifactsCreateRepoProps) {
-  const { props, labels, navigate, setCreating, creating } = useArtifacts();
+  const { props, labels, navigate, setCreating, creating, namespaces } =
+    useArtifacts();
   const { onCreateRepo, allowImport = true } = props;
   const start =
     props.location?.view === "create" ? props.location.mode : undefined;
+  const [namespace, setNamespace] = useState(
+    (props.location?.view === "create" && props.location.namespace) ||
+      (namespaces[0] ?? ""),
+  );
   const [mode, setMode] = useState<"empty" | "import">(
     start === "import" && allowImport ? "import" : "empty",
   );
@@ -340,6 +427,7 @@ export function ArtifactsCreateRepo({
     try {
       const created = await onCreateRepo({
         mode,
+        namespace,
         name: trimmedName,
         description: description.trim() || undefined,
         ...(mode === "import"
@@ -347,7 +435,10 @@ export function ArtifactsCreateRepo({
           : {}),
       });
       props.repos?.refetch?.();
-      navigate({ repo: created.name });
+      navigate({
+        ...(namespaces.length > 1 && { namespace }),
+        repo: created.name,
+      });
     } catch (cause) {
       setError(
         cause instanceof Error && cause.message
@@ -397,6 +488,16 @@ export function ArtifactsCreateRepo({
             )}
           </div>
           <form className="grid gap-4 p-4" onSubmit={submit} noValidate>
+            {namespaces.length > 1 && (
+              <Select
+                label={labels.namespace}
+                className="w-full"
+                value={namespace}
+                disabled={pending}
+                onValueChange={(value) => setNamespace(String(value))}
+                items={namespaces.map((ns) => ({ label: ns, value: ns }))}
+              />
+            )}
             {mode === "import" && (
               <>
                 <Input

@@ -478,37 +478,42 @@ function touched(repo: DemoRepo, index: number): ArtifactsChangedFile[] {
   }));
 }
 
-/** Async loaders for one namespace, shaped for the Artifacts block's data props. */
-export function createDemoApi({ namespace, mode = "normal" }: DemoApiOptions) {
+/**
+ * Async loaders shaped for the Artifacts block's data props. Each reads the
+ * namespace from its arguments; `namespace` is the one to use when they have none.
+ */
+export function createDemoApi({ namespace: fallback, mode = "normal" }: DemoApiOptions) {
   const wait = (ms = 220) =>
     new Promise<void>((resolve) => setTimeout(resolve, mode === "slow" ? 2500 : ms + Math.random() * 180));
   const outage = () => {
     if (mode === "fails") throw new Error("503 Service Unavailable: the demo API is switched off.");
   };
-  const ns = () => store[namespace] ?? {};
-  const repoNamed = (name: string) => {
-    const repo = ns()[name];
+  const ns = (namespace?: string) => store[namespace || fallback] ?? {};
+  const repoNamed = (name: string, namespace?: string) => {
+    const repo = ns(namespace)[name];
     if (!repo) throw new Error(`404 Not Found: there is no repository named ${name}.`);
     if (repo.fails) throw new Error(repo.fails);
     return repo;
   };
   return {
-    repos: async ({ offset }: { offset: number }): Promise<ArtifactsPage<ArtifactsRepo>> => {
+    repos: async ({ namespaces, offset }: { namespaces: string[]; offset: number }): Promise<ArtifactsPage<ArtifactsRepo>> => {
       await wait();
       outage();
-      const all = Object.values(ns()).map((r) => r.info);
+      const all = (namespaces.length ? namespaces : [fallback]).flatMap((name) =>
+        Object.values(ns(name)).map((r) => r.info),
+      );
       const page = all.slice(offset, offset + 4);
       return { items: page, hasMore: offset + 4 < all.length, totalCount: all.length };
     },
-    repo: async ({ repo }: { repo: string }): Promise<ArtifactsRepo> => {
+    repo: async ({ namespace, repo }: { namespace: string; repo: string }): Promise<ArtifactsRepo> => {
       await wait(120);
       outage();
-      return repoNamed(repo).info;
+      return repoNamed(repo, namespace).info;
     },
-    refs: async ({ repo }: { repo: string }): Promise<ArtifactsRefs> => {
+    refs: async ({ namespace, repo }: { namespace: string; repo: string }): Promise<ArtifactsRefs> => {
       await wait(120);
       outage();
-      const found = repoNamed(repo);
+      const found = repoNamed(repo, namespace);
       const names = Object.keys(found.refs);
       const tags = found.tags ?? [];
       const hashFor = (name: string) => hashOf(`${repo}@${name}`);
@@ -518,86 +523,87 @@ export function createDemoApi({ namespace, mode = "normal" }: DemoApiOptions) {
         tags: tags.map((name) => ({ name, hash: hashFor(name) })),
       };
     },
-    tree: async ({ repo, ref, path }: { repo: string; ref: string; path: string }) => {
+    tree: async ({ namespace, repo, ref, path }: { namespace: string; repo: string; ref: string; path: string }) => {
       await wait();
       outage();
-      const files = filesAt(repoNamed(repo), ref);
+      const files = filesAt(repoNamed(repo, namespace), ref);
       const entries = treeAt(files, path);
       if (path && entries.length === 0) throw new Error(`404 Not Found: there is no folder ${path}.`);
       return entries;
     },
-    file: async ({ repo, ref, path }: { repo: string; ref: string; path: string }): Promise<ArtifactsFile> => {
+    file: async ({ namespace, repo, ref, path }: { namespace: string; repo: string; ref: string; path: string }): Promise<ArtifactsFile> => {
       await wait();
       outage();
-      const value = filesAt(repoNamed(repo), ref)[path];
+      const value = filesAt(repoNamed(repo, namespace), ref)[path];
       if (value === undefined) throw new Error(`404 Not Found: there is no file ${path}.`);
       if (typeof value !== "string") return { path, file: { contents: "" }, isBinary: true, size: value.binary };
       return { path, file: { contents: value }, size: new Blob([value]).size };
     },
-    paths: async ({ repo, ref }: { repo: string; ref: string }) => {
+    paths: async ({ namespace, repo, ref }: { namespace: string; repo: string; ref: string }) => {
       await wait(400);
       outage();
-      return Object.keys(filesAt(repoNamed(repo), ref)).toSorted();
+      return Object.keys(filesAt(repoNamed(repo, namespace), ref)).toSorted();
     },
-    commits: async ({ repo, offset }: { repo: string; ref: string; offset: number }) => {
+    commits: async ({ namespace, repo, offset }: { namespace: string; repo: string; ref: string; offset: number }) => {
       await wait();
       outage();
       if (mode === "older-fail" && offset > 0) {
         throw new Error("504 Gateway Timeout: older commits took too long.");
       }
-      const log = repoNamed(repo).commits;
+      const log = repoNamed(repo, namespace).commits;
       return { items: log.slice(offset, offset + 10), hasMore: offset + 10 < log.length };
     },
-    commit: async ({ repo, hash }: { repo: string; hash: string }): Promise<ArtifactsCommitDetail> => {
+    commit: async ({ namespace, repo, hash }: { namespace: string; repo: string; hash: string }): Promise<ArtifactsCommitDetail> => {
       await wait();
       outage();
-      const found = repoNamed(repo);
+      const found = repoNamed(repo, namespace);
       const index = found.commits.findIndex((c) => c.hash === hash);
       if (index < 0) throw new Error(`404 Not Found: no commit ${hash.slice(0, 7)}.`);
       return { commit: found.commits[index], files: touched(found, index) };
     },
-    tokens: async ({ repo }: { repo: string }) => {
+    tokens: async ({ namespace, repo }: { namespace: string; repo: string }) => {
       await wait();
       outage();
-      return repoNamed(repo).tokens;
+      return repoNamed(repo, namespace).tokens;
     },
 
     // Actions
     createRepo: async (input: ArtifactsCreateRepoInput) => {
       await wait(600);
-      if (ns()[input.name]) throw new Error(`409 Conflict: ${input.name} already exists.`);
+      const namespace = input.namespace || fallback;
+      if (ns(namespace)[input.name]) throw new Error(`409 Conflict: ${input.name} already exists.`);
       const files: FileMap =
         input.mode === "import"
           ? { "README.md": `# ${input.name}\n\nImported from ${input.url}.\n` }
           : {};
-      ns()[input.name] = {
+      ns(namespace)[input.name] = {
         ...simpleRepo(namespace, input.name, input.description ?? "", files, {
           source: input.url ?? null,
         }, input.mode === "import" ? 1 : 0),
       };
-      if (input.mode !== "import") ns()[input.name].info.last_push_at = null;
+      if (input.mode !== "import") ns(namespace)[input.name].info.last_push_at = null;
       return { name: input.name };
     },
-    forkRepo: async (source: string, name: string) => {
+    forkRepo: async (source: string, name: string, namespace = fallback) => {
       await wait(600);
-      if (ns()[name]) throw new Error(`409 Conflict: ${name} already exists.`);
-      const from = repoNamed(source);
-      ns()[name] = { ...from, info: { ...from.info, name, source: `${namespace}/${source}`, remote: remote(namespace, name) }, tokens: [] };
+      if (ns(namespace)[name]) throw new Error(`409 Conflict: ${name} already exists.`);
+      const from = repoNamed(source, namespace);
+      ns(namespace)[name] = { ...from, info: { ...from.info, name, source: `${namespace}/${source}`, remote: remote(namespace, name) }, tokens: [] };
       return { name };
     },
-    deleteRepo: async (name: string) => {
+    deleteRepo: async (name: string, namespace = fallback) => {
       await wait(600);
-      delete ns()[name];
+      delete ns(namespace)[name];
     },
     /** Demo only: a fake token, never a real one. */
-    createToken: async (repo: string, scope: "read" | "write"): Promise<ArtifactsNewToken> => {
+    createToken: async (repo: string, scope: "read" | "write", namespace = fallback): Promise<ArtifactsNewToken> => {
       await wait(400);
       const token: ArtifactsNewToken = {
         plaintext: `art_v2_demo_${hashOf(`${repo}${Date.now()}`).slice(0, 24)}`,
         scope,
         expires_at: new Date(Date.now() + 3_600_000).toISOString(),
       };
-      repoNamed(repo).tokens.unshift({
+      repoNamed(repo, namespace).tokens.unshift({
         id: `tok_${token.plaintext.slice(12, 24)}`,
         scope,
         state: "active",
@@ -606,9 +612,9 @@ export function createDemoApi({ namespace, mode = "normal" }: DemoApiOptions) {
       });
       return token;
     },
-    revokeToken: async (repo: string, id: string) => {
+    revokeToken: async (repo: string, id: string, namespace = fallback) => {
       await wait(300);
-      const token = repoNamed(repo).tokens.find((t) => t.id === id);
+      const token = repoNamed(repo, namespace).tokens.find((t) => t.id === id);
       if (token) token.state = "revoked";
     },
   };

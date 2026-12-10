@@ -40,12 +40,19 @@ import { ArtifactsTokens } from "./artifacts-tokens";
 
 /** The default layout, after the reference's `Artifacts`: the list, the create form, or one repository. */
 function DefaultLayout() {
-  const { location, creating } = useArtifacts();
+  const { location, creating, namespace } = useArtifacts();
   if (location) {
     // A fresh browser per repo, so nothing local leaks between repos.
-    return <ArtifactsRepoBrowser key={location.repo} />;
+    return (
+      <ArtifactsRepoBrowser key={`${location.namespace}/${location.repo}`} />
+    );
   }
-  return creating ? <ArtifactsCreateRepo /> : <ArtifactsRepoList />;
+  // Per namespace too: a filter typed for one doesn't carry to the next.
+  return creating ? (
+    <ArtifactsCreateRepo />
+  ) : (
+    <ArtifactsRepoList key={namespace ?? ""} />
+  );
 }
 
 function RootElement({
@@ -158,6 +165,7 @@ export type {
   ArtifactsPathArgs,
   ArtifactsCommitArgs,
   ArtifactsPageArgs,
+  ArtifactsReposArgs,
   ArtifactsNavigateDetails,
   ArtifactsRenderCodeInput,
   ArtifactsRenderMarkdownInput,
@@ -180,6 +188,7 @@ export {
   formatLocation,
   httpsRemote,
   isCreateLocation,
+  isListLocation,
   parseLocation,
   resolveLocation,
   sameLocation,

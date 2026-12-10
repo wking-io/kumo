@@ -58,6 +58,7 @@ import {
   ArtifactsFinder,
 } from "./artifacts-files";
 import {
+  ArtifactsNamespaceSwitcher,
   NAME_MAX_LENGTH,
   NAME_PATTERN,
   TITLE_CLASSES,
@@ -139,7 +140,7 @@ export function ArtifactsRepoBrowser({
   className,
   render,
 }: ArtifactsRepoBrowserProps) {
-  const { location, props, labels } = useArtifacts();
+  const { location, props, labels, listLocation } = useArtifacts();
   if (!location) return null;
   const { repo } = props;
 
@@ -161,7 +162,7 @@ export function ArtifactsRepoBrowser({
             actions={
               back ? (
                 <ArtifactsLink
-                  to={null}
+                  to={listLocation}
                   className={buttonVariants({ size: "sm", variant: "ghost" })}
                 >
                   {labels.backToRepositories}
@@ -224,7 +225,7 @@ function RepoSwitcher() {
 
 /** Mounted only while the menu is open, so the list loads on first open. */
 function RepoSwitcherItems({ current }: { current: string }) {
-  const { props, labels, navigate } = useArtifacts();
+  const { props, labels, navigate, listLocation } = useArtifacts();
   useNeed("repos");
   const repos = props.repos;
   const items = repos?.data?.items;
@@ -252,7 +253,7 @@ function RepoSwitcherItems({ current }: { current: string }) {
       {(items.length > shown.length || repos?.data?.hasMore) && (
         <>
           <DropdownMenu.Separator />
-          <DropdownMenu.Item onClick={() => navigate(null)}>
+          <DropdownMenu.Item onClick={() => navigate(listLocation)}>
             {labels.allRepositories}
           </DropdownMenu.Item>
         </>
@@ -290,7 +291,8 @@ export function ArtifactsRepoHeader({
   className,
   render,
 }: ArtifactsRepoHeaderProps) {
-  const { location, props, labels } = useArtifacts();
+  const { location, props, labels, namespace, namespaces, listLocation } =
+    useArtifacts();
   if (!location) return null;
   const info = props.repo?.data;
   const name = location.repo;
@@ -312,19 +314,37 @@ export function ArtifactsRepoHeader({
               // Pulled left so the ghost text lines up with the title below.
               className="-ml-2 flex min-w-0 items-center gap-0.5"
             >
-              <ArtifactsLink
-                to={null}
-                title={labels.backToRepositories}
-                className={cn(
-                  buttonVariants({ variant: "ghost", size: "sm" }),
-                  // The repository name gives way first.
-                  "max-w-[40%] shrink-0",
+              {/* The repository name gives way first. */}
+              <span className="flex max-w-[40%] min-w-0 shrink-0 items-center">
+                <ArtifactsLink
+                  to={listLocation}
+                  title={labels.backToRepositories}
+                  className={cn(
+                    buttonVariants({ variant: "ghost", size: "sm" }),
+                    "min-w-0",
+                  )}
+                >
+                  <span className="truncate">
+                    {namespace ?? labels.repositories}
+                  </span>
+                </ArtifactsLink>
+                {namespaces.length > 1 && (
+                  // Split, as in Vercel's crumbs: the name goes back, the caret switches.
+                  <ArtifactsNamespaceSwitcher
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        shape="square"
+                        aria-label={labels.switchNamespace}
+                        className="-ml-1 w-5 shrink-0"
+                      />
+                    }
+                  >
+                    <CaretUpDownIcon className="size-3.5 text-kumo-subtle" />
+                  </ArtifactsNamespaceSwitcher>
                 )}
-              >
-                <span className="truncate">
-                  {props.namespace ?? labels.repositories}
-                </span>
-              </ArtifactsLink>
+              </span>
               <span aria-hidden className="text-kumo-subtle select-none">
                 /
               </span>
@@ -565,7 +585,7 @@ function ForkForm({
   setPending: (pending: boolean) => void;
   close: () => void;
 }) {
-  const { location, props, labels, navigate } = useArtifacts();
+  const { location, props, labels, navigate, target } = useArtifacts();
   const source = location?.repo ?? "";
   const [name, setName] = useState(
     // Within the limit, still ending in `-fork`.
@@ -577,11 +597,11 @@ function ForkForm({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!valid || pending || !props.onForkRepo) return;
+    if (!valid || pending || !props.onForkRepo || !target) return;
     setPending(true);
     setError(undefined);
     try {
-      const fork = await props.onForkRepo(name.trim());
+      const fork = await props.onForkRepo(name.trim(), target);
       setPending(false);
       close();
       props.repos?.refetch?.();
@@ -628,21 +648,22 @@ function ForkForm({
 
 /** Asks to confirm, as Kumo's alert dialog: an outside click does not close it. */
 function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
-  const { location, props, labels, navigate } = useArtifacts();
+  const { location, props, labels, navigate, target, listLocation } =
+    useArtifacts();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const name = location?.repo ?? "";
 
   const remove = async () => {
-    if (!props.onDeleteRepo) return;
+    if (!props.onDeleteRepo || !target) return;
     setPending(true);
     setError(undefined);
     try {
-      await props.onDeleteRepo(name);
+      await props.onDeleteRepo(name, target);
       setPending(false);
       onOpenChange(false);
       props.repos?.refetch?.();
-      navigate(null);
+      navigate(listLocation);
     } catch (cause) {
       setError(errorText(cause, labels.somethingWentWrong));
       setPending(false);
@@ -732,9 +753,8 @@ function CopyBlock({ text, label }: { text: string; label: string }) {
 }
 
 function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
-  const { props, labels } = useArtifacts();
-  const { onCreateToken, allowWriteTokens, getCloneCommands, namespace } =
-    props;
+  const { props, labels, target, namespace } = useArtifacts();
+  const { onCreateToken, allowWriteTokens, getCloneCommands } = props;
   const [tab, setTab] = useState<CloneTab>("git");
   const [scope, setScope] = useState<ArtifactsTokenScope>("read");
   const [token, setToken] = useState<ArtifactsNewToken>();
@@ -752,7 +772,7 @@ function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
     );
   }
 
-  const input = { repo, remote, namespace, token };
+  const input = { repo, remote, namespace: namespace ?? undefined, token };
   // The default commands never hold the token: they read $ARTIFACTS_TOKEN.
   const commands = {
     ...defaultCloneCommands(input),
@@ -760,11 +780,11 @@ function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
   };
 
   const generate = async () => {
-    if (!onCreateToken) return;
+    if (!onCreateToken || !target) return;
     setPending(true);
     setError(undefined);
     try {
-      setToken(await onCreateToken(scope));
+      setToken(await onCreateToken(scope, target));
     } catch (cause) {
       setError(errorText(cause, labels.somethingWentWrong));
     } finally {
