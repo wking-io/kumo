@@ -341,6 +341,14 @@ const FRENCH: Partial<ArtifactsLabels> = {
   findFile: "Trouver un fichier",
   backToRepositories: "Retour aux dépôts",
   loadMore: "Charger plus",
+  browseFiles: "Parcourir les fichiers",
+  browseFilesAt: (hash) => `Parcourir les fichiers à ${hash}`,
+  allCommits: "Tous les commits",
+  agent: "agent",
+  noCommits: "Aucun commit",
+  filesChanged: (count, more) =>
+    `${count}${more ? "+" : ""} fichier${count > 1 ? "s" : ""} modifié${count > 1 ? "s" : ""}`,
+  fileStatus: { added: "Ajouté", modified: "Modifié", deleted: "Supprimé", renamed: "Renommé" },
   timeAgo: (ms) => {
     const minutes = Math.round((Date.now() - ms) / 60_000);
     if (minutes < 60) return `il y a ${minutes} min`;

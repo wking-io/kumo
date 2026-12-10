@@ -290,6 +290,8 @@ const MESSAGES: [keyof typeof PEOPLE, string][] = [
 
 function history(repo: string, count: number): ArtifactsCommit[] {
   const commits: ArtifactsCommit[] = [];
+  // Each repository last saw a push at a different time.
+  const start = parseInt(hashOf(repo).slice(0, 4), 16) % 200;
   for (let i = 0; i < count; i++) {
     const [who, message] = MESSAGES[i % MESSAGES.length];
     const hash = hashOf(`${repo}/${i}`);
@@ -299,7 +301,7 @@ function history(repo: string, count: number): ArtifactsCommit[] {
       author: PEOPLE[who],
       committer: PEOPLE[who],
       parents: i === count - 1 ? [] : [hashOf(`${repo}/${i + 1}`)],
-      committedAt: hoursAgo(1 + i * 7),
+      committedAt: hoursAgo(1 + start * 0.7 + i * 7),
     });
   }
   return commits;
