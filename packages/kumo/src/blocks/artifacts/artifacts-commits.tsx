@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { GitCommitIcon, RobotIcon } from "@phosphor-icons/react";
+import { CodeIcon, GitCommitIcon, RobotIcon } from "@phosphor-icons/react";
 import { Badge } from "../../components/badge";
 import { Button, buttonVariants } from "../../components/button";
 import { cn } from "../../utils/cn";
@@ -223,9 +223,10 @@ function CommitRow({ commit }: { commit: ArtifactsCommit }) {
       <ArtifactsLink
         to={{ repo: location.repo, ref: commit.hash }}
         aria-label={labels.browseFilesAt(short)}
-        className={buttonVariants({ size: "sm" })}
+        title={labels.browseFilesAt(short)}
+        className={buttonVariants({ size: "sm", shape: "square", variant: "ghost" })}
       >
-        {labels.browseFiles}
+        <CodeIcon aria-hidden />
       </ArtifactsLink>
     </div>
   );
