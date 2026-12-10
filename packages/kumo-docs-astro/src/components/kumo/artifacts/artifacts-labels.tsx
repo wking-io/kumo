@@ -140,6 +140,8 @@ export interface ArtifactsLabels {
   readFileListFailed: string;
   readingFileList: string;
   fileCount: (count: number) => string;
+  /** A folder too big for the file tree: how many entries it leaves out. */
+  moreEntries: (count: number) => string;
   noFileMatches: (query: string) => string;
   // Commits
   loadCommitsFailed: string;
@@ -359,6 +361,8 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   cancelSearch: "Cancel search",
   readFileListFailed: "Couldn't read the file list",
   readingFileList: "Reading the file list…",
+  moreEntries: (count: number) =>
+    `${count.toLocaleString("en-US")} more; use Find a file`,
   fileCount: (count: number) =>
     `${count} file${count === 1 ? "" : "s"}. Type part of a name.`,
   noFileMatches: (query: string) => `No file matches “${query}”`,

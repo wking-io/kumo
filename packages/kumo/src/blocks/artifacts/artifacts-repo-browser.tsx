@@ -18,7 +18,7 @@ import {
   GitCommitIcon,
   GitForkIcon,
   LockSimpleIcon,
-  TerminalWindowIcon,
+  TerminalIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
 import { Banner } from "../../components/banner";
@@ -62,6 +62,7 @@ import {
   NAME_PATTERN,
   TITLE_CLASSES,
 } from "./artifacts-repo-list";
+import { ArtifactsFileTree } from "./artifacts-file-tree";
 import { ArtifactsTokens } from "./artifacts-tokens";
 import type {
   ArtifactsNewToken,
@@ -101,14 +102,24 @@ export interface ArtifactsRepoBrowserProps extends PartProps<ArtifactsRepoBrowse
  * of copying the switch.
  */
 export function ArtifactsRepoContent() {
-  const { location, finderOpen } = useArtifacts();
+  const { location, finderOpen, props } = useArtifacts();
   if (!location) return null;
   if (location.tab === "tokens") return <ArtifactsTokens />;
   if (location.tab === "commits") {
     return location.commit ? <ArtifactsCommitView /> : <ArtifactsCommits />;
   }
   if (finderOpen) return <ArtifactsFinder />;
-  return location.file ? <ArtifactsFileView /> : <ArtifactsFiles />;
+  if (!location.file) return <ArtifactsFiles />;
+  if (!props.has.paths) return <ArtifactsFileView />;
+  // From `lg`, the tree sits beside the file; below, the file bar opens it.
+  return (
+    <div className="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <ArtifactsFileTree className="border-r border-kumo-hairline max-lg:hidden lg:sticky lg:top-0 lg:max-h-svh lg:self-start" />
+      <div className="min-w-0">
+        <ArtifactsFileView />
+      </div>
+    </div>
+  );
 }
 ArtifactsRepoContent.displayName = "Artifacts.RepoContent";
 
@@ -128,6 +139,8 @@ export function ArtifactsRepoBrowser({
   return renderPart(LayerCard, {
     render,
     className,
+    // Clip, not hide: the file tree sticks to the page as a long file scrolls.
+    baseClassName: "overflow-clip",
     state: { repo: location.repo, tab: location.tab },
     props: {
       "data-artifacts-part": "repo-browser",
@@ -339,7 +352,8 @@ export function ArtifactsRepoHeader({
               {actions ?? (
                 <>
                   <ArtifactsRepoMenu />
-                  <ArtifactsCloneButton />
+                  {/* Below `sm`, Clone is in the ⋮ menu. */}
+                  <ArtifactsCloneButton className="max-sm:hidden" />
                 </>
               )}
             </div>
@@ -418,12 +432,19 @@ export function ArtifactsDeleteButton({
 }
 ArtifactsDeleteButton.displayName = "Artifacts.DeleteButton";
 
-/** The header's ⋮ menu: Fork and Delete, each opening its dialog. Shows when the root has `onForkRepo` or `onDeleteRepo`. */
+/**
+ * The header's ⋮ menu: Fork and Delete (with `onForkRepo`, `onDeleteRepo`),
+ * and below `sm` Clone, each opening a dialog.
+ */
 export function ArtifactsRepoMenu({ className }: { className?: string }) {
   const { location, props, labels } = useArtifacts();
-  const [dialog, setDialog] = useState<"fork" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"fork" | "delete" | "clone" | null>(
+    null,
+  );
   const trigger = useRef<HTMLButtonElement>(null);
-  if (!location || (!props.onForkRepo && !props.onDeleteRepo)) return null;
+  if (!location) return null;
+  // Clone is in the menu below `sm` only; with nothing else, so is the menu.
+  const actions = Boolean(props.onForkRepo || props.onDeleteRepo);
   const onOpenChange = (open: boolean) => !open && setDialog(null);
   return (
     <>
@@ -435,7 +456,7 @@ export function ArtifactsRepoMenu({ className }: { className?: string }) {
               size="sm"
               shape="square"
               variant="ghost"
-              className={className}
+              className={cn(!actions && "sm:hidden", className)}
               icon={<DotsThreeVerticalIcon weight="bold" />}
               aria-label={labels.repositoryActions}
               title={labels.repositoryActions}
@@ -443,6 +464,14 @@ export function ArtifactsRepoMenu({ className }: { className?: string }) {
           }
         />
         <DropdownMenu.Content>
+          <DropdownMenu.Item
+            icon={TerminalIcon}
+            className="sm:hidden"
+            disabled={!props.repo?.data}
+            onClick={() => setDialog("clone")}
+          >
+            {labels.clone}
+          </DropdownMenu.Item>
           {props.onForkRepo && (
             <DropdownMenu.Item
               icon={GitForkIcon}
@@ -469,6 +498,17 @@ export function ArtifactsRepoMenu({ className }: { className?: string }) {
           finalFocus={trigger}
         />
       )}
+      <Dialog.Root
+        open={dialog === "clone"}
+        onOpenChange={(open) => !open && setDialog(null)}
+      >
+        <Dialog size="lg" className="grid gap-3 p-6" finalFocus={trigger}>
+          <Dialog.Title className={DIALOG_TITLE_CLASSES}>
+            {labels.cloneTitle(location.repo)}
+          </Dialog.Title>
+          <CloneBody />
+        </Dialog>
+      </Dialog.Root>
       {props.onDeleteRepo && (
         <DeleteDialog
           open={dialog === "delete"}
@@ -844,7 +884,7 @@ export function ArtifactsCloneButton({
             variant={variant}
             size={size}
             className={className}
-            icon={<TerminalWindowIcon />}
+            icon={<TerminalIcon />}
             disabled={!repo?.data}
           />
         }
@@ -859,16 +899,23 @@ export function ArtifactsCloneButton({
         <Popover.Title className="text-sm font-semibold">
           {labels.cloneTitle(location.repo)}
         </Popover.Title>
-        {repo?.data ? (
-          // Keyed by repo, so a token minted for one never shows for the next.
-          <ClonePanel key={repo.data.name} repo={repo.data} />
-        ) : repo?.error ? (
-          <Banner variant="error" description={repo.error.message} />
-        ) : (
-          <Loader />
-        )}
+        <CloneBody />
       </Popover.Content>
     </Popover.Root>
+  );
+}
+
+/** The clone panel once the repository has loaded. */
+function CloneBody() {
+  const { props } = useArtifacts();
+  const repo = props.repo;
+  return repo?.data ? (
+    // Keyed by repo, so a token minted for one never shows for the next.
+    <ClonePanel key={repo.data.name} repo={repo.data} />
+  ) : repo?.error ? (
+    <Banner variant="error" description={repo.error.message} />
+  ) : (
+    <Loader />
   );
 }
 ArtifactsCloneButton.displayName = "Artifacts.CloneButton";

@@ -34,6 +34,7 @@ import {
   ArtifactsRepoMenu,
   ArtifactsRepoTabs,
 } from "./artifacts-repo-browser";
+import { ArtifactsFileTree } from "./artifacts-file-tree";
 import { ArtifactsCreateRepo, ArtifactsRepoList } from "./artifacts-repo-list";
 import { ArtifactsTokens } from "./artifacts-tokens";
 
@@ -126,6 +127,7 @@ export const Artifacts = Object.assign(ArtifactsRoot, {
   Files: ArtifactsFiles,
   FileView: ArtifactsFileView,
   Finder: ArtifactsFinder,
+  FileTree: ArtifactsFileTree,
   Markdown: ArtifactsMarkdown,
   PlainCode: ArtifactsPlainCode,
   // Commits

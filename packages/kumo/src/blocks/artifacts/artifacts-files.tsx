@@ -14,7 +14,7 @@ import {
   FileTextIcon,
   FolderIcon,
   MagnifyingGlassIcon,
-  TerminalWindowIcon,
+  TerminalIcon,
 } from "@phosphor-icons/react";
 import { Badge } from "../../components/badge";
 import { Button } from "../../components/button";
@@ -47,6 +47,7 @@ import {
   type PartProps,
 } from "./artifacts-context";
 import { ArtifactsAuthorLabel } from "./artifacts-commits";
+import { ArtifactsFileTreeButton } from "./artifacts-file-tree";
 import { FOOTER_CLASSES } from "./artifacts-repo-list";
 import type { ArtifactsFile, ArtifactsTreeEntry } from "./artifacts-types";
 import {
@@ -135,7 +136,7 @@ export function ArtifactsFiles({ className, render }: ArtifactsFilesProps) {
   if (isEmptyRepo) {
     body = (
       <ArtifactsEmpty
-        icon={<TerminalWindowIcon size={32} />}
+        icon={<TerminalIcon size={32} />}
         title={labels.emptyRepository}
         description={labels.emptyRepositoryHint}
       />
@@ -300,6 +301,7 @@ function FileViewSkeleton() {
   return (
     <>
       <div className={SECTION_TITLE_CLASSES}>
+        <ArtifactsFileTreeButton />
         <ArtifactsSkeletonText size="xs" width={100} className="w-24" />
         <span className="flex-1" />
         <ArtifactsSkeletonShape className="size-6.5 rounded-md" />
@@ -550,6 +552,7 @@ function FileViewInner({ className, render }: ArtifactsFileViewProps) {
       <>
         {staleError(resource, labels.openFileFailed(name))}
         <div className={SECTION_TITLE_CLASSES}>
+          <ArtifactsFileTreeButton />
           <span className="font-normal">
             {kind === "text" || kind === "markdown"
               ? `${labels.lines(data.lineCount ?? lines.length)} · `

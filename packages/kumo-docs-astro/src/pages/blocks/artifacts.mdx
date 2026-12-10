@@ -96,7 +96,7 @@ import { Artifacts } from "./components/kumo/artifacts/artifacts";
 | Add | For |
 | --- | --- |
 | `refs` | The branch and tag picker lists them (you can always type a ref or hash) |
-| `paths` | Find a file. Without it, the button isn't shown |
+| `paths` | Find a file and the file tree. Without it, neither is shown |
 | `commit` | A commit's touched files. Without it, a commit shows its message, author and parent |
 | `tokens` | The Tokens tab. Without it, there is no tab |
 | `onCreateRepo`, `onForkRepo`, `onDeleteRepo` | New repository, Fork, Delete |
@@ -566,7 +566,7 @@ const [location, setLocation] = useState<ArtifactsLocation | null>({ repo: "docs
 | `CreateRepo` | Empty or import form | `mode`, `pending` |
 | `RepoBrowser` | Header (`back={false}` hides the crumbs), tabs, path bar, then `RepoContent` | `repo`, `tab` |
 | `RepoContent` | The current view: files, a file, Find a file, history, a commit, tokens | |
-| `RepoHeader` | `namespace / repo` crumbs (the namespace goes back to the list, the name switches repository with `repos`), then the name and description, the ⋮ menu and Clone; `actions` replaces those two | `repo` |
+| `RepoHeader` | `namespace / repo` crumbs (the namespace goes back to the list, the name switches repository with `repos`), then the name and description, the ⋮ menu and Clone (in the menu below `sm`); `actions` replaces those two | `repo` |
 | `RepoMenu` | ⋮ menu with Fork (with `onForkRepo`) and Delete (with `onDeleteRepo`), each opening a dialog | |
 | `ForkButton`, `DeleteButton` | Fork and Delete as buttons that open the same dialogs; take `variant`, `size`, `className`, `label` | |
 | `CloneButton` | Clone popover: Git, CLI, Set up with agent; takes `variant`, `size`, `className`, `label` | |
@@ -576,6 +576,7 @@ const [location, setLocation] = useState<ArtifactsLocation | null>({ repo: "docs
 | `Files` | Last commit, folder entries, README | `status`, `path` |
 | `FileView` | One file, Preview and Code for Markdown, Copy path, Download | `status`, `kind`, `preview` |
 | `Finder` | The matches for what is typed in the path bar's search | `status`, `query` |
+| `FileTree` | Every file at the ref as a tree, beside an open file from `lg` (below, a Files button in the file bar opens it). Needs `paths` | `file` |
 | `Commits` | History with avatars, Load more | `status` |
 | `CommitView` | Message, author, parent, touched files with `commit` (no diff) | `status`, `hasFiles` |
 | `Tokens` | Tokens with scope and state, Revoke | `status`, `showInactive` |

@@ -1065,6 +1065,8 @@ export interface ArtifactsLinkProps
   to: ArtifactsLocation | null;
   /** Replace the history entry instead of adding one. */
   replace?: boolean;
+  /** Move focus into the view it opens. Default `true`; a file tree keeps focus with `false`. */
+  focus?: boolean;
   children?: ReactNode;
 }
 
@@ -1087,6 +1089,7 @@ function isModifiedClick(event: MouseEvent) {
 export function ArtifactsLink({
   to,
   replace,
+  focus,
   onClick,
   className,
   render,
@@ -1109,7 +1112,7 @@ export function ArtifactsLink({
     if (event.defaultPrevented || routerOwnsClicks) return;
     if (href !== undefined && isModifiedClick(event)) return;
     event.preventDefault();
-    navigate(to, { replace });
+    navigate(to, { replace, focus });
   };
 
   const props: Record<string, unknown> = {

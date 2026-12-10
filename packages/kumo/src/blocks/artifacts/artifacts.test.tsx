@@ -336,6 +336,37 @@ describe("Artifacts", () => {
     expect(onDeleteRepo).toHaveBeenCalledWith("site");
   });
 
+  it("switches files from the tree, keeping focus there", async () => {
+    render(
+      <Artifacts
+        defaultLocation={{ repo: "site", file: "src/index.ts" }}
+        paths={{ data: ["src/index.ts", "src/app.ts", "README.md"] }}
+        file={({ path }) =>
+          Promise.resolve({ path, file: { contents: `// ${path}` } })
+        }
+      />,
+    );
+    const tree = screen.getByRole("navigation", { name: "Files" });
+    // The open file's folder starts open, with the file marked current.
+    expect(
+      within(tree)
+        .getByRole("button", { name: "src" })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
+    const next = within(tree).getByText("app.ts").closest("button")!;
+    next.focus();
+    fireEvent.click(next);
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("region", { name: "Contents of app.ts" }),
+      ).toBeTruthy(),
+    );
+    expect(document.activeElement).toBe(
+      within(tree).getByText("app.ts").closest("button"),
+    );
+  });
+
   it("caps long files in the default viewer", () => {
     const contents = Array.from({ length: 6000 }, (_, i) => `line ${i}`).join(
       "\n",
