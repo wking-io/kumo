@@ -156,7 +156,9 @@ export function ArtifactsFiles({ className, render }: ArtifactsFilesProps) {
       <>
         {staleError(tree, title)}
         {head && (
-          <div className={cn(ROW_CLASSES, "text-xs")}>
+          // The message link stretches over the row, so the whole row opens
+          // the commit while only the message reacts on hover.
+          <div className={cn(ROW_CLASSES, "relative text-xs")}>
             <ArtifactsAuthorLabel person={head.author} />
             <ArtifactsLink
               to={{
@@ -165,7 +167,7 @@ export function ArtifactsFiles({ className, render }: ArtifactsFilesProps) {
                 tab: "commits",
                 commit: head.hash,
               }}
-              className="min-w-0 flex-1 truncate text-kumo-subtle hover:text-kumo-default hover:underline"
+              className="min-w-0 flex-1 cursor-pointer truncate text-kumo-subtle after:absolute after:inset-0 hover:text-kumo-default hover:underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-kumo-brand focus-visible:after:ring-inset"
             >
               {subject(head.message, labels.noMessage)}
             </ArtifactsLink>
