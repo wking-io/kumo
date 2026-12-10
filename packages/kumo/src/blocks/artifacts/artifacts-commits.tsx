@@ -41,10 +41,12 @@ import { messageBody, shortHash, subject, toMillis } from "./artifacts-utils";
 // Author: avatar, name, agent badge
 // =============================================================================
 
-function initialsOf(name: string) {
+/** Two letters fit from 24px; smaller avatars show one, and the colour tells people apart. */
+function initialsOf(name: string, size: number) {
   const words = name.trim().split(/\s+/);
   const first = words[0]?.[0] ?? "";
-  const last = words.length > 1 ? (words[words.length - 1]?.[0] ?? "") : "";
+  const last =
+    words.length > 1 && size >= 24 ? (words[words.length - 1]?.[0] ?? "") : "";
   return (first + last).toUpperCase() || "?";
 }
 
@@ -132,7 +134,7 @@ function AvatarView({
       {author.agent ? (
         <RobotIcon weight="fill" className="size-[65%]" />
       ) : (
-        initialsOf(author.name)
+        initialsOf(author.name, size)
       )}
       {photo && (
         <img

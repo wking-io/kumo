@@ -609,7 +609,7 @@ describe("Artifacts", () => {
         },
       },
     });
-    expect(screen.getByText("MC")).toBeTruthy();
+    expect(screen.getByText("M")).toBeTruthy();
     const bot = screen.getByText("deps[bot]").parentElement!;
     expect(within(bot).getByText("agent")).toBeTruthy();
   });
