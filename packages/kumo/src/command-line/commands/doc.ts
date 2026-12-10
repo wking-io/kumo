@@ -26,6 +26,8 @@ interface SubComponent {
 
 interface ComponentInfo {
   name: string;
+  /** "block" for blocks, which install with `kumo add` instead of importing. */
+  type?: string;
   description: string;
   importPath: string;
   category: string;
@@ -38,6 +40,15 @@ interface ComponentInfo {
 interface ComponentRegistry {
   version: string;
   components: Record<string, ComponentInfo>;
+  blocks?: Record<string, ComponentInfo>;
+}
+
+/** Components and blocks: `kumo doc` describes both. */
+function allEntries(registry: ComponentRegistry): [string, ComponentInfo][] {
+  return [
+    ...Object.entries(registry.components),
+    ...Object.entries(registry.blocks ?? {}),
+  ];
 }
 
 /**
@@ -68,7 +79,7 @@ function findComponent(
   const lowerName = name.toLowerCase();
 
   // Exact match first
-  for (const [key, component] of Object.entries(registry.components)) {
+  for (const [key, component] of allEntries(registry)) {
     if (key.toLowerCase() === lowerName) {
       return component;
     }
@@ -82,7 +93,7 @@ function findComponent(
  */
 function findSimilar(registry: ComponentRegistry, name: string): string[] {
   const lowerName = name.toLowerCase();
-  const componentNames = Object.keys(registry.components);
+  const componentNames = allEntries(registry).map(([key]) => key);
 
   return componentNames
     .filter(
@@ -137,9 +148,15 @@ function formatComponentDoc(component: ComponentInfo): string {
 
   lines.push(`# ${component.name}\n`);
   lines.push(`${component.description}\n`);
-  lines.push(
-    `**Import:** \`import { ${component.name} } from "${component.importPath}";\`\n`,
-  );
+  if (component.type === "block") {
+    lines.push(
+      `**Install:** \`kumo add ${component.name}\` copies the source into your project; import it from there.\n`,
+    );
+  } else {
+    lines.push(
+      `**Import:** \`import { ${component.name} } from "${component.importPath}";\`\n`,
+    );
+  }
   lines.push(`**Category:** ${component.category}\n`);
 
   // Props

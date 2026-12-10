@@ -86,9 +86,10 @@ ArtifactsRoot.displayName = "Artifacts";
 
 /**
  * A repository browser for Cloudflare Artifacts: list repositories, create
- * or import one, then browse its files, read its history and clone it. Data comes in as props (SDK hook results fit as is,
- * or pass async loaders); navigation is controlled or uncontrolled and works
- * with any router through `getHref` and Kumo's `LinkProvider`.
+ * or import one, then browse its files, read its history and clone it.
+ * Data comes in as props: a resource (most SDK hook results fit) or an
+ * async loader. Navigation is controlled or uncontrolled and works with any
+ * router through `getHref` and Kumo's `LinkProvider`.
  *
  * Render it alone for the whole browser, or put its parts in your own layout.
  *

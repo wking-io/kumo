@@ -684,6 +684,19 @@ export const ADDITIONAL_COMPONENT_PROPS: Record<
  * Maps component name -> prop name -> cleaner type string.
  */
 export const PROP_TYPE_OVERRIDES: Record<string, Record<string, string>> = {
+  // The schema printer gives generic interface arrays and function props
+  // unreadable names ("def-interface-…", "object").
+  Artifacts: {
+    tree: "ArtifactsData<ArtifactsTreeEntry[], ArtifactsPathArgs>",
+    tokens:
+      "ArtifactsData<ArtifactsToken[] | ArtifactsPage<ArtifactsToken>, ArtifactsRepoArgs>",
+    getHref: "(location: ArtifactsLocation | null) => string",
+    getCloneCommands:
+      "(input: ArtifactsCloneInput) => Partial<ArtifactsCloneCommands>",
+    getAuthor: "(person: ArtifactsPerson) => ArtifactsAuthor | undefined",
+    renderCode: "(input: ArtifactsRenderCodeInput) => ReactNode",
+    renderMarkdown: "(input: ArtifactsRenderMarkdownInput) => ReactNode",
+  },
   Code: {
     values: "Record<string, { value: string; highlight?: boolean }>",
   },
