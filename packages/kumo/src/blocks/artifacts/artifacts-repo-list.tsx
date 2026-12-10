@@ -238,7 +238,7 @@ function RepoRowSkeleton(index: number) {
   const delay = index * 0.08;
   return (
     <div className={ROW_CLASSES}>
-      <span className="grid min-w-0 flex-1 gap-0.5">
+      <span className="mr-4 grid min-w-0 flex-1 gap-0.5 sm:mr-10">
         <ArtifactsSkeletonText width={width / 2} delay={delay} />
         <ArtifactsSkeletonText size="xs" width={width} delay={delay} />
       </span>
@@ -282,7 +282,8 @@ function RepoRow({
       onKeyDown={onRowKeyDown}
       className={`${ROW_CLASSES} ${INTERACTIVE_ROW_CLASSES}`}
     >
-      <span className="grid min-w-0 flex-1 gap-0.5">
+      {/* Extra room before "Pushed …", so a long name or description never runs into it. */}
+      <span className="mr-4 grid min-w-0 flex-1 gap-0.5 sm:mr-10">
         {/* One line tall, so a row with a badge is as tall as one without. */}
         <span className="flex h-lh min-w-0 items-center gap-2">
           {/* Both truncate when crowded; the badge gives way five times slower. */}
