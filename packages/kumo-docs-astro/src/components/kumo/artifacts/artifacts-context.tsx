@@ -1721,7 +1721,8 @@ export const SHEET_ROW_CLASSES =
  * LayerDialog caps a sheet at 85dvh; 8.5rem is its handle, title and
  * description.
  */
-export const SHEET_BODY_CLASSES = "min-h-[calc(85dvh-8.5rem)]";
+export const SHEET_BODY_CLASSES =
+  "min-h-[calc(85dvh-8.5rem-env(safe-area-inset-bottom,0px))]";
 
 /** A titled group of rows in a phone sheet; renders nothing when empty. */
 export function ArtifactsSheetGroup({

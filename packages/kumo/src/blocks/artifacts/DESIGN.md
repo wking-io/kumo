@@ -160,9 +160,6 @@ Two ideas went back to desktop: Find a file lists the files opened lately
 before you type (Enter waits for a query), and the ref picker shows each
 branch and tag's short hash, with the default marked.
 
-Kumo gaps found here: `LayerDialog`'s close button is 26px, and nothing in
-Kumo pads for `env(safe-area-inset-bottom)`.
-
 ## Known limits
 
 - Lists are capped, not virtualised: "Show all" on a 10,000-entry folder

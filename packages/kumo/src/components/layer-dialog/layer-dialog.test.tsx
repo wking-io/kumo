@@ -911,3 +911,93 @@ describe("LayerDialog dismissal", () => {
     expect(heading.className).toContain("text-pretty");
   });
 });
+
+describe("LayerDialog mobile sheet", () => {
+  const mockMatchMedia = (desktop: boolean) => {
+    const original = window.matchMedia;
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches: desktop && query.includes("min-width: 640px"),
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      }),
+    });
+    return () => {
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        writable: true,
+        value: original,
+      });
+    };
+  };
+
+  it("uses a touch-sized close button on mobile sheets and sm on desktop", () => {
+    const restoreMobile = mockMatchMedia(false);
+    const mobile = render(
+      <LayerDialog.Root open>
+        <LayerDialog.Content>
+          <LayerDialog.Title>Files</LayerDialog.Title>
+          <LayerDialog.Body>List</LayerDialog.Body>
+        </LayerDialog.Content>
+      </LayerDialog.Root>,
+    );
+    const mobileClose = mobile.getByRole("button", { name: "Close" });
+    expect(mobileClose.className).toContain("size-10");
+    expect(mobileClose.className).not.toContain("size-6.5");
+    mobile.unmount();
+    restoreMobile();
+
+    const restoreDesktop = mockMatchMedia(true);
+    const desktop = render(
+      <LayerDialog.Root open>
+        <LayerDialog.Content>
+          <LayerDialog.Title>Files</LayerDialog.Title>
+          <LayerDialog.Body>List</LayerDialog.Body>
+        </LayerDialog.Content>
+      </LayerDialog.Root>,
+    );
+    const desktopClose = desktop.getByRole("button", { name: "Close" });
+    expect(desktopClose.className).toContain("size-6.5");
+    expect(desktopClose.className).not.toContain("size-10");
+    desktop.unmount();
+    restoreDesktop();
+  });
+
+  it("pads for the home-bar safe area and caps mobile sheet height at 85dvh", () => {
+    const restore = mockMatchMedia(false);
+    const { getByRole, unmount } = render(
+      <LayerDialog.Root open>
+        <LayerDialog.Content>
+          <LayerDialog.Title>Switch branch</LayerDialog.Title>
+          <LayerDialog.Body>Branches</LayerDialog.Body>
+        </LayerDialog.Content>
+      </LayerDialog.Root>,
+    );
+
+    const popup = getByRole("dialog");
+    const sheetCard = popup.firstElementChild as HTMLElement;
+    const handle = sheetCard.firstElementChild as HTMLElement;
+    const scrollViewport = popup.querySelector<HTMLElement>(
+      "[data-id$='-viewport'][style*='overflow']",
+    )!;
+
+    expect(popup.className).toContain("max-h-[85dvh]");
+    expect(sheetCard.className).toContain("max-h-[85dvh]");
+    expect(sheetCard.className).toContain(
+      "max-sm:pb-[calc(0.375rem+env(safe-area-inset-bottom,0px))]",
+    );
+    expect(handle.className).toContain("shrink-0");
+    expect(scrollViewport.className).toContain("min-h-0");
+    expect(scrollViewport.style.overflow).toBe("scroll");
+
+    unmount();
+    restore();
+  });
+});
