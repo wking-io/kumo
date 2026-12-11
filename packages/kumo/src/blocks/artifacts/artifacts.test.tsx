@@ -819,4 +819,99 @@ describe("Artifacts", () => {
       { replace: false },
     );
   });
+
+  it("asks before previewing a README past maxBytes", () => {
+    renderBlock({
+      previews: { markdown: { maxBytes: 8 } },
+      location: { repo: "site" },
+      readme: {
+        data: { path: "README.md", file: { contents: "# Large README" } },
+      },
+    });
+    const readme = screen.getByRole("region", { name: "README.md" });
+    expect(
+      within(readme).queryByRole("heading", { name: "Large README" }),
+    ).toBeNull();
+    fireEvent.click(
+      within(readme).getByRole("button", { name: "Show anyway" }),
+    );
+    expect(
+      within(readme).getByRole("heading", { name: "Large README" }),
+    ).toBeTruthy();
+  });
+
+  it("marks the open file's tree row aria-current with several namespaces", () => {
+    renderBlock({
+      namespace: ["acme-agents", "acme-sites"],
+      location: { namespace: "acme-sites", repo: "site", file: "README.md" },
+      paths: { data: ["src/index.ts", "README.md"] },
+    });
+    const treeNav = screen.getByRole("navigation", { name: "Files" });
+    const currentRow = within(treeNav).getByRole("button", {
+      name: "README.md",
+    });
+    expect(currentRow.getAttribute("aria-current")).toBe("page");
+  });
+
+  it("ignores Enter on an empty phone file sheet search and drops stale recent files", () => {
+    const onLocationChange = vi.fn();
+    function SheetHarness() {
+      const [location, setLocation] = useState<ArtifactsLocation | null>({
+        repo: "site",
+        file: "old.ts",
+      });
+      const [branchPaths, setBranchPaths] = useState([
+        "old.ts",
+        "src/index.ts",
+        "README.md",
+      ]);
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              setBranchPaths(["src/index.ts", "README.md"]);
+              setLocation({ repo: "site", ref: "other", file: "README.md" });
+            }}
+          >
+            Switch branch
+          </button>
+          <Artifacts
+            tree={tree}
+            commits={commits}
+            paths={{ data: branchPaths }}
+            file={file}
+            location={location}
+            onLocationChange={(next) => {
+              onLocationChange(next);
+              setLocation(next);
+            }}
+          >
+            <Artifacts.FileSheet />
+          </Artifacts>
+        </>
+      );
+    }
+    render(<SheetHarness />);
+    // Switch branch so `old.ts` is in recentFiles but absent from `paths`.
+    fireEvent.click(screen.getByRole("button", { name: "Switch branch" }));
+    fireEvent.click(screen.getByRole("button", { name: /README\.md/ }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByText("old.ts")).toBeNull();
+
+    // Pressing Enter with an empty search box does nothing.
+    const search = within(dialog).getByLabelText("Find a file by name");
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(onLocationChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+
+    // Typing a query and pressing Enter opens the first match.
+    fireEvent.change(search, { target: { value: "index" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(onLocationChange).toHaveBeenCalledWith({
+      repo: "site",
+      ref: "other",
+      file: "src/index.ts",
+    });
+  });
 });

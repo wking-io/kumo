@@ -402,6 +402,7 @@ function FileSheetBody({
   const { location, props, labels, recentFiles } = useArtifacts();
   useNeed("paths");
   const paths = props.paths?.data;
+  const known = useMemo(() => new Set(paths), [paths]);
   const tree = useMemo(() => buildTree(paths ?? []), [paths]);
   const [dir, setDir] = useState(start);
   const [query, setQuery] = useState("");
@@ -475,7 +476,9 @@ function FileSheetBody({
 
   const searching = query.trim() !== "";
   const found = searching ? findPaths(paths ?? [], query) : [];
-  const recent = recentFiles.filter((path) => path !== current).slice(0, 3);
+  const recent = recentFiles
+    .filter((path) => path !== current && known.has(path))
+    .slice(0, 3);
   const folders = [...folder.folders.keys()].sort(byName);
   const files = [...folder.files].sort(byName);
   const extra = folders.length + files.length - MAX_TREE_ENTRIES;
@@ -488,7 +491,7 @@ function FileSheetBody({
         label={labels.findFileByName}
         placeholder={labels.findFile}
         onKeyDown={(event) => {
-          if (event.key === "Enter") {
+          if (event.key === "Enter" && searching) {
             rows.current
               ?.querySelector<HTMLElement>("[data-artifacts-row]")
               ?.click();

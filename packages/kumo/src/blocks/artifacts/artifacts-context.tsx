@@ -997,6 +997,8 @@ export interface ArtifactsContextValue {
   ) => void;
   /** The href for a place, when the root has `getHref`. */
   hrefFor: (next: ArtifactsLocation | null) => string | undefined;
+  /** @internal Fills in the active namespace on relative locations when several namespaces are configured. */
+  withNamespace: (next: ArtifactsLocation | null) => ArtifactsLocation | null;
   /** The root's namespaces: none, one, or several (then rows show theirs). */
   namespaces: string[];
   /**
@@ -1329,6 +1331,7 @@ export function ArtifactsProvider({
     location,
     navigate,
     hrefFor,
+    withNamespace,
     namespaces,
     namespace: location ? repoNamespace || null : active,
     target: repoArgs,
@@ -1435,10 +1438,16 @@ export function ArtifactsLink({
   children,
   ...rest
 }: ArtifactsLinkProps) {
-  const { navigate, hrefFor, location, props: root } = useArtifacts();
+  const {
+    navigate,
+    hrefFor,
+    withNamespace,
+    location,
+    props: root,
+  } = useArtifacts();
   const LinkComponent = useLinkComponent();
   const href = hrefFor(to);
-  const current = sameLocation(location, to);
+  const current = sameLocation(location, withNamespace(to));
   const state = { current };
   // A controlled root with no `onLocationChange` leaves links to the router.
   const routerOwnsClicks =

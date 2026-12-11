@@ -81,6 +81,38 @@ const MAX_LINES = 5000;
 /** Bigger files ask before rendering at all, as the reference did. */
 const MAX_PREVIEW_BYTES = 1024 * 1024;
 
+function fileByteSize(file: ArtifactsFile): number {
+  return file.size ?? new Blob([file.file.contents]).size;
+}
+
+function previewByteLimit(preview: ArtifactsPreview | undefined): number {
+  return (
+    preview?.maxBytes ??
+    (preview?.needs === "url" ? Infinity : MAX_PREVIEW_BYTES)
+  );
+}
+
+function TooLargeToPreview({
+  size,
+  onShowAnyway,
+}: {
+  size: number;
+  onShowAnyway: () => void;
+}) {
+  const labels = useLabels();
+  return (
+    <ArtifactsEmpty
+      icon={<FileIcon size={32} />}
+      title={labels.tooLargeToPreview(formatBytes(size))}
+      contents={
+        <Button size="sm" onClick={onShowAnyway}>
+          {labels.showAnyway}
+        </Button>
+      }
+    />
+  );
+}
+
 /** A relative time; the server and the browser may disagree by a tick. */
 function TimeAgo({
   time,
@@ -219,11 +251,17 @@ ArtifactsFiles.displayName = "Artifacts.Files";
 function ReadmeSection() {
   const { location, props, labels } = useArtifacts();
   const previews = usePreviews();
+  const [shownKey, setShownKey] = useState<string | null>(null);
   const { tree, readme } = props;
+  const readmeData = readme?.data;
+  const size = useMemo(
+    () => (readmeData ? fileByteSize(readmeData) : 0),
+    [readmeData],
+  );
   const readmeEntry = findReadme(tree?.data);
   if (!location || !readmeEntry) return null;
   const titleClasses = cn(SECTION_TITLE_CLASSES, "border-t");
-  if (readme?.error && !readme.data) {
+  if (readme?.error && !readmeData) {
     return (
       <ArtifactsErrorBanner
         title={labels.readmeFailed(readmeEntry.name)}
@@ -232,7 +270,7 @@ function ReadmeSection() {
       />
     );
   }
-  if (!readme?.data) {
+  if (!readmeData) {
     return (
       <ArtifactsSkeleton>
         <div className={titleClasses}>
@@ -253,17 +291,24 @@ function ReadmeSection() {
     );
   }
   const readmeFile = {
-    ...readme.data,
+    ...readmeData,
     path: joinPath(location.path, readmeEntry.name),
   };
   const preview = findPreview(previews, readmeFile);
+  const readmeKey = `${location.namespace ?? ""}/${location.repo}@${location.ref}:${readmeFile.path}`;
+  const tooBig = size > previewByteLimit(preview) && shownKey !== readmeKey;
   return (
     <section aria-label={readmeEntry.name}>
       <div className={titleClasses}>
         <FileTextIcon className="size-3.5" />
         {readmeEntry.name}
       </div>
-      {preview ? (
+      {tooBig ? (
+        <TooLargeToPreview
+          size={size}
+          onShowAnyway={() => setShownKey(readmeKey)}
+        />
+      ) : preview ? (
         <PreviewSlot preview={preview} file={readmeFile} />
       ) : (
         <ArtifactsMarkdown
@@ -676,10 +721,7 @@ function FileViewInner({
     () => (data && !data.isBinary ? splitLines(data.file.contents) : []),
     [data],
   );
-  const size = useMemo(
-    () => data?.size ?? (data ? new Blob([data.file.contents]).size : 0),
-    [data],
-  );
+  const size = useMemo(() => (data ? fileByteSize(data) : 0), [data]);
   const previews = usePreviews();
   const preview = useMemo(
     () => (data ? findPreview(previews, data) : undefined),
@@ -736,11 +778,7 @@ function FileViewInner({
     // Keep focus on the switch.
     navigate(to, { focus: false });
   };
-  const limit =
-    view === "code"
-      ? MAX_PREVIEW_BYTES
-      : (preview?.maxBytes ??
-        (preview?.needs === "url" ? Infinity : MAX_PREVIEW_BYTES));
+  const limit = view === "code" ? MAX_PREVIEW_BYTES : previewByteLimit(preview);
   const tooBig = size > limit && !showAll;
   const truncated = lines.length > MAX_LINES && !showAll;
   const shown = truncated ? lines.slice(0, MAX_LINES) : lines;
@@ -805,14 +843,9 @@ function FileViewInner({
           )}
         </div>
         {view && tooBig ? (
-          <ArtifactsEmpty
-            icon={<FileIcon size={32} />}
-            title={labels.tooLargeToPreview(formatBytes(size))}
-            contents={
-              <Button size="sm" onClick={() => setShowAll(true)}>
-                {labels.showAnyway}
-              </Button>
-            }
+          <TooLargeToPreview
+            size={size}
+            onShowAnyway={() => setShowAll(true)}
           />
         ) : view === "preview" && preview ? (
           <PreviewSlot
