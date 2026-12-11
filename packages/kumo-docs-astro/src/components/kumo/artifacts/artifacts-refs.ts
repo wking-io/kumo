@@ -83,10 +83,10 @@ export function buildRefChoices({
 }: RefChoicesInput): RefChoicesModel {
   const defaultBranch = resolveDefaultBranch(refs, repo);
   const current = resolveCurrentRef(ref, refs, repo);
-  const branches: ArtifactsRef[] = refs?.branches.length
+  const branches: readonly ArtifactsRef[] = refs?.branches.length
     ? refs.branches
     : [{ name: defaultBranch, hash: "" }];
-  const tags: ArtifactsRef[] = refs?.tags ?? [];
+  const tags: readonly ArtifactsRef[] = refs?.tags ?? [];
   const known = new Set<string>(
     [...branches, ...tags].map((item) => item.name),
   );

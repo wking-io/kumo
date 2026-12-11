@@ -43,7 +43,7 @@ export interface ArtifactsResource<T> {
 
 /** One page of a list, as the SDK returns it. */
 export interface ArtifactsPage<T> {
-  items: T[];
+  items: readonly T[];
   /** Pass it back to get the next page, for cursor-paged APIs. */
   cursor?: string;
   /** More items exist after these. Shows "Load more". */
@@ -88,7 +88,7 @@ export interface ArtifactsCommit {
   message: string;
   author: ArtifactsPerson;
   committer?: ArtifactsPerson;
-  parents?: string[];
+  parents?: readonly string[];
   /** ISO 8601, or Unix seconds. */
   committedAt: string | number;
   /** ISO 8601, or Unix seconds. */
@@ -105,8 +105,8 @@ export interface ArtifactsRef {
 export interface ArtifactsRefs {
   /** The branch git `HEAD` points to. `null` for an empty repository. */
   defaultBranch: string | null;
-  branches: ArtifactsRef[];
-  tags: ArtifactsRef[];
+  branches: readonly ArtifactsRef[];
+  tags: readonly ArtifactsRef[];
 }
 
 export type ArtifactsTreeEntryType =
@@ -158,7 +158,7 @@ export interface ArtifactsCommitDetail {
   /** The first parent. Its hash is also in `commit.parents`. */
   parent?: { hash: string } | null;
   /** Files the commit touched, listed by path. Leave it out to show none. */
-  files?: ArtifactsChangedFile[];
+  files?: readonly ArtifactsChangedFile[];
   /** More files changed than `files` lists. */
   truncated?: boolean;
   /** How many changed files `files` leaves out, when known. */

@@ -112,7 +112,7 @@ export interface ArtifactsDataPlace {
   creating: boolean;
   /** Whether Find a file is open (the raw state, before `paths` gating). */
   finderOpen: boolean;
-  namespaces: string[];
+  namespaces: readonly string[];
   /** The open repository as loader arguments; `null` outside one. */
   repo: ArtifactsRepoArgs | null;
 }
@@ -205,7 +205,7 @@ export const ARTIFACTS_DATA: { [Name in ArtifactsDataName]: DataRow } = {
     args: (place, loaded) => {
       const at = refArgs(place);
       const entry = findReadme(
-        loaded.tree?.data as ArtifactsTreeEntry[] | undefined,
+        loaded.tree?.data as readonly ArtifactsTreeEntry[] | undefined,
       );
       return at && entry
         ? { ...at, path: joinPath(place.location!.path, entry.name) }
@@ -240,8 +240,14 @@ export const ARTIFACTS_DATA: { [Name in ArtifactsDataName]: DataRow } = {
     shownAt: ({ location }) => location?.tab === "tokens",
     // An SDK `useTokens()` page or a plain array.
     select: (resource) => {
-      const data = resource.data as unknown[] | ArtifactsPage<unknown>;
-      return { ...resource, data: Array.isArray(data) ? data : data?.items };
+      const data = resource.data as
+        | readonly unknown[]
+        | ArtifactsPage<unknown>
+        | undefined;
+      return {
+        ...resource,
+        data: data && "items" in data ? data.items : data,
+      };
     },
   },
 };
@@ -385,7 +391,11 @@ const toError = (cause: unknown): ArtifactsError =>
 const loaderKey = (args: unknown) => JSON.stringify(args);
 
 /** `before`, then the items of `after` not already in it. */
-function mergeItems<T>(before: T[], after: T[], getKey: (item: T) => string) {
+function mergeItems<T>(
+  before: readonly T[],
+  after: readonly T[],
+  getKey: (item: T) => string,
+) {
   const seen = new Set(before.map(getKey));
   return [...before, ...after.filter((item) => !seen.has(getKey(item)))];
 }

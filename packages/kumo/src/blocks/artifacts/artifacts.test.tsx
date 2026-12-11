@@ -464,7 +464,7 @@ describe("Artifacts", () => {
 
   it("lists several namespaces together, filters by namespace, and switches repo across them", async () => {
     const loadRepos = vi.fn(
-      async ({ namespaces }: { namespaces: string[] }) => ({
+      async ({ namespaces }: { namespaces: readonly string[] }) => ({
         items: namespaces.map((namespace) => ({
           name: `${namespace}-site`,
           namespace,
@@ -1625,6 +1625,127 @@ describe("Artifacts", () => {
       );
       expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Show less" })).toBeNull();
+    });
+  });
+
+  describe("readonly array props and loaders", () => {
+    it("accepts readonly arrays without casts in resources and loaders and never mutates them", async () => {
+      const frozenNamespaces = Object.freeze([
+        "acme-agents",
+        "acme-sites",
+      ] as const);
+      const frozenRepos = Object.freeze([
+        { name: "site", namespace: "acme-sites" },
+      ] as const);
+      const frozenBranches = Object.freeze([
+        { name: "main", hash: "1111111" },
+      ] as const);
+      const frozenTags = Object.freeze([
+        { name: "v1.0.0", hash: "2222222" },
+      ] as const);
+      const frozenTree = Object.freeze([
+        { name: "README.md", type: "blob" as const },
+        { name: "src", type: "tree" as const },
+      ] as const);
+      const frozenPaths = Object.freeze(["README.md", "src/index.ts"] as const);
+      const frozenParents = Object.freeze(["0000000"] as const);
+      const frozenCommits = Object.freeze([
+        {
+          hash: "1111111",
+          message: "Initial commit",
+          author: { name: "Ada", email: "ada@example.com" },
+          parents: frozenParents,
+          committedAt: "2026-04-01T00:00:00Z",
+        },
+      ] as const);
+      const frozenChangedFiles = Object.freeze([
+        { path: "README.md", status: "added" as const },
+      ] as const);
+      const frozenTokens = Object.freeze([
+        {
+          id: "tok_1",
+          scope: "read" as const,
+          state: "active" as const,
+          created_at: "2026-04-01T00:00:00Z",
+          expires_at: "2026-05-01T00:00:00Z",
+        },
+        {
+          id: "tok_2",
+          scope: "write" as const,
+          state: "active" as const,
+          created_at: "2026-04-02T00:00:00Z",
+          expires_at: "2026-05-02T00:00:00Z",
+        },
+      ] as const);
+
+      const loadAuthors = vi.fn(
+        async ({
+          people,
+        }: {
+          people: readonly { name: string; email: string }[];
+        }) => {
+          void people.length;
+          return {};
+        },
+      );
+
+      // Resource props with readonly arrays.
+      const { rerender } = render(
+        <Artifacts
+          namespace={frozenNamespaces}
+          location={{ repo: "site", namespace: "acme-sites", tab: "tokens" }}
+          repos={{ data: { items: frozenRepos } }}
+          refs={{
+            data: {
+              defaultBranch: "main",
+              branches: frozenBranches,
+              tags: frozenTags,
+            },
+          }}
+          tree={{ data: frozenTree }}
+          paths={{ data: frozenPaths }}
+          commits={{ data: { items: frozenCommits } }}
+          commit={{
+            data: {
+              commit: frozenCommits[0],
+              files: frozenChangedFiles,
+            },
+          }}
+          tokens={{ data: frozenTokens }}
+          loadAuthors={loadAuthors}
+        />,
+      );
+
+      expect(screen.getByText("tok_2")).toBeTruthy();
+
+      // Async loader props returning readonly arrays directly (as @cloudflare/artifacts-sdk does).
+      rerender(
+        <Artifacts
+          namespace={frozenNamespaces}
+          location={{ repo: "site", namespace: "acme-sites", tab: "files" }}
+          repos={async ({ namespaces }) => {
+            const _ns: readonly string[] = namespaces;
+            void _ns;
+            return { items: frozenRepos };
+          }}
+          refs={async () => ({
+            defaultBranch: "main",
+            branches: frozenBranches,
+            tags: frozenTags,
+          })}
+          tree={async () => frozenTree}
+          paths={async () => frozenPaths}
+          commits={async () => ({ items: frozenCommits })}
+          commit={async () => ({
+            commit: frozenCommits[0],
+            files: frozenChangedFiles,
+          })}
+          tokens={async () => frozenTokens}
+          loadAuthors={loadAuthors}
+        />,
+      );
+
+      expect(await screen.findByText("src")).toBeTruthy();
     });
   });
 });

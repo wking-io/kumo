@@ -339,63 +339,38 @@ export function RepoBrowser(data: Partial<ArtifactsProps>) {
 ```tsx
 import { useMemo } from "react";
 import { useArtifactsClient } from "@cloudflare/artifacts-sdk/react";
-import type { ArtifactTreeNode } from "@cloudflare/artifacts-sdk";
 import type { ArtifactsProps } from "./components/kumo/artifacts/artifacts";
 
-const filePaths = (nodes: ArtifactTreeNode[]): string[] =>
-  nodes.flatMap((node) =>
-    node.type === "tree" ? filePaths(node.children ?? []) : node.type === "blob" ? [node.path] : [],
-  );
+const copyCommit = <T extends { parents: readonly string[] }>(c: T) => ({ ...c, parents: [...c.parents] });
 
 export function useArtifactsBlockProps(namespace: string | string[]): Partial<ArtifactsProps> {
   const client = useArtifactsClient();
   const key = JSON.stringify(namespace);
   return useMemo(() => {
-    // Every loader gets the namespace it is reading.
     const repo = (ns: string, name: string) => client.repo(ns, name);
-    // The block passes "" for the default branch; file reads want a name.
-    const refName = async (ns: string, name: string, ref: string, signal: AbortSignal) =>
-      ref || (await repo(ns, name).refs({ signal })).defaultBranch || "main";
-    // Folders are read by tree hash: start at the ref's commit and walk the path.
-    const rootTree = async (ns: string, name: string, ref: string, signal: AbortSignal) =>
-      (await repo(ns, name).commits({ ref: ref || undefined, limit: 1 }, { signal })).items[0]?.treeHash;
-
     return {
       namespace,
-      // Every namespace on the root; with several, rows carry `namespace`.
       repos: ({ namespaces, cursor }, { signal }) =>
-        namespaces.length === 1
+        (namespaces.length === 1
           ? client.listRepos(namespaces[0], { cursor, limit: 50 }, { signal })
-          : client.listReposAcross(namespaces, { cursor, limit: 50 }, { signal }),
+          : client.listReposAcross(namespaces, { cursor, limit: 50 }, { signal })
+        ).then((p) => ({ ...p, items: [...p.items] })),
       repo: ({ namespace: ns, repo: name }, { signal }) => repo(ns, name).get({ signal }),
-      refs: ({ namespace: ns, repo: name }, { signal }) => repo(ns, name).refs({ signal }),
-      tree: async ({ namespace: ns, repo: name, ref, path }, { signal }) => {
-        let hash = await rootTree(ns, name, ref, signal);
-        if (!hash) return [];
-        for (const part of path.split("/").filter(Boolean)) {
-          const entries = await repo(ns, name).tree(hash, { signal });
-          const folder = entries.find((e) => e.name === part && e.type === "tree");
-          if (!folder) throw new Error(`There is no folder ${path}.`);
-          hash = folder.hash;
-        }
-        return repo(ns, name).tree(hash, { signal });
-      },
-      // Also reads READMEs. `url` lets Download and image previews use the raw bytes.
+      refs: ({ namespace: ns, repo: name }, { signal }) =>
+        repo(ns, name).refs({ signal }).then((r) => ({ ...r, branches: [...r.branches], tags: [...r.tags] })),
+      tree: ({ namespace: ns, repo: name, ref, path }, { signal }) =>
+        repo(ns, name).tree({ ref, path }, { signal }).then((e) => [...e]),
       file: async ({ namespace: ns, repo: name, ref, path }, { signal }) => {
-        const at = await refName(ns, name, ref, signal);
-        const result = await repo(ns, name).file({ ref: at, path }, { signal });
-        return { ...result, url: repo(ns, name).rawUrl({ ref: at, path }) ?? undefined };
+        const result = await repo(ns, name).file({ ref, path }, { signal });
+        return { ...result, url: repo(ns, name).rawUrl({ ref, path }) ?? undefined };
       },
-      paths: async ({ namespace: ns, repo: name, ref }, { signal }) => {
-        const hash = await rootTree(ns, name, ref, signal);
-        return hash ? filePaths(await repo(ns, name).fileTree(hash, { signal })) : [];
-      },
+      paths: ({ namespace: ns, repo: name, ref }, { signal }) =>
+        repo(ns, name).filePaths({ ref }, { signal }).then((p) => [...p]),
       commits: ({ namespace: ns, repo: name, ref, offset }, { signal }) =>
-        repo(ns, name).commits({ ref: ref || undefined, offset, limit: 30 }, { signal }),
-      // The commit page lists touched files only: skip file contents.
+        repo(ns, name).commits({ ref, offset, limit: 30 }, { signal }).then((p) => ({ ...p, items: p.items.map(copyCommit) })),
       commit: async ({ namespace: ns, repo: name, hash }, { signal }) => {
         const diff = await repo(ns, name).commitDiff(hash, { maxFiles: 300, maxBlobBytes: 0, signal });
-        return { ...diff, files: diff.files.map(({ path, oldPath, status }) => ({ path, oldPath, status })) };
+        return { ...diff, commit: copyCommit(diff.commit), files: diff.files.map(({ path, oldPath, status }) => ({ path, oldPath, status })) };
       },
       onCreateRepo: (input) =>
         input.mode === "import"

@@ -46,7 +46,7 @@ interface TreeFolder {
 }
 
 /** Every path as nested folders. */
-function buildTree(paths: string[]): TreeFolder {
+function buildTree(paths: readonly string[]): TreeFolder {
   const root: TreeFolder = { folders: new Map(), files: [] };
   for (const path of paths) {
     const parts = path.split("/");

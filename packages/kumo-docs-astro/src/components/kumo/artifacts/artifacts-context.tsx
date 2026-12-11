@@ -84,7 +84,7 @@ export interface ArtifactsReposArgs {
    * Every namespace on the root (an SDK `listReposAcross` fits with
    * several). Empty when the root has no `namespace`.
    */
-  namespaces: string[];
+  namespaces: readonly string[];
 }
 
 /** What a loader for one repository gets. */
@@ -107,7 +107,7 @@ export interface ArtifactsCommitArgs extends ArtifactsRepoArgs {
 }
 /** What `loadAuthors` gets: the authors on screen it has not been asked about yet. */
 export interface ArtifactsAuthorsArgs {
-  people: ArtifactsPerson[];
+  people: readonly ArtifactsPerson[];
 }
 /** What a list loader gets on top: where the next page starts. */
 export interface ArtifactsPageArgs {
@@ -272,13 +272,13 @@ export interface ArtifactsResolvedProps extends Omit<
   repos?: ArtifactsListResource<ArtifactsRepo>;
   repo?: ArtifactsResource<ArtifactsRepo>;
   refs?: ArtifactsResource<ArtifactsRefs>;
-  tree?: ArtifactsResource<ArtifactsTreeEntry[]>;
+  tree?: ArtifactsResource<readonly ArtifactsTreeEntry[]>;
   readme?: ArtifactsResource<ArtifactsFile>;
   file?: ArtifactsResource<ArtifactsFile>;
-  paths?: ArtifactsResource<string[]>;
+  paths?: ArtifactsResource<readonly string[]>;
   commits?: ArtifactsListResource<ArtifactsCommit>;
   commit?: ArtifactsResource<ArtifactsCommitDetail>;
-  tokens?: ArtifactsResource<ArtifactsToken[]>;
+  tokens?: ArtifactsResource<readonly ArtifactsToken[]>;
   /** The Tokens tab shows: the root has `tokens`. Same as `has.tokens`. */
   hasTokens: boolean;
   /**
@@ -383,7 +383,7 @@ export interface ArtifactsProps {
    * asks by path; the SDK's `useTree()` reads by tree hash, so use a loader
    * that walks the path (see the docs' SDK recipe).
    */
-  tree?: ArtifactsData<ArtifactsTreeEntry[], ArtifactsPathArgs>;
+  tree?: ArtifactsData<readonly ArtifactsTreeEntry[], ArtifactsPathArgs>;
   /**
    * The open folder's README, rendered under its entries. A loader gets the
    * README's path; with a resource, find it with `findReadme(tree.data)`.
@@ -396,7 +396,7 @@ export interface ArtifactsProps {
    */
   file?: ArtifactsData<ArtifactsFile, ArtifactsPathArgs>;
   /** Every file path at `location.ref`. Shows "Find a file"; a loader runs once it opens. */
-  paths?: ArtifactsData<string[], ArtifactsRefArgs>;
+  paths?: ArtifactsData<readonly string[], ArtifactsRefArgs>;
   /**
    * History at `location.ref`, newest first. Shows the Commits tab and the
    * head commit over the file list. `useCommits()` fits once `loadOlder` is
@@ -415,7 +415,7 @@ export interface ArtifactsProps {
    * SDK `useTokens()` result fits.
    */
   tokens?: ArtifactsData<
-    ArtifactsToken[] | ArtifactsPage<ArtifactsToken>,
+    readonly ArtifactsToken[] | ArtifactsPage<ArtifactsToken>,
     ArtifactsRepoArgs
   >;
   /**
@@ -663,7 +663,7 @@ export interface ArtifactsContextValue {
   /** @internal Fills in the active namespace on relative locations when several namespaces are configured. */
   withNamespace: (next: ArtifactsLocation | null) => ArtifactsLocation | null;
   /** The root's namespaces: none, one, or several (then rows show theirs). */
-  namespaces: string[];
+  namespaces: readonly string[];
   /**
    * The open repository's namespace. On the list, `null` with several
    * namespaces; with one, always that one.

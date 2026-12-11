@@ -71,10 +71,10 @@ export const demoGetAuthorWithPhotos = (person: ArtifactsPerson) =>
  * `onCall` reports each batch, so the demo can show how few calls it makes.
  */
 export function createDemoLoadAuthors(
-  onCall: (people: ArtifactsPerson[]) => void,
+  onCall: (people: readonly ArtifactsPerson[]) => void,
 ) {
   return async (
-    { people }: { people: ArtifactsPerson[] },
+    { people }: { people: readonly ArtifactsPerson[] },
     { signal }: { signal: AbortSignal },
   ) => {
     onCall(people);
@@ -795,7 +795,7 @@ export function createDemoApi({
       namespaces,
       offset,
     }: {
-      namespaces: string[];
+      namespaces: readonly string[];
       offset: number;
     }): Promise<ArtifactsPage<ArtifactsRepo>> => {
       await wait();
