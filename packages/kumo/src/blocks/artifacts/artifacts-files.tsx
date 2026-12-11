@@ -117,10 +117,7 @@ export interface ArtifactsFilesState {
 }
 
 export interface ArtifactsFilesProps extends PartProps<ArtifactsFilesState> {
-  /**
-   * Under the empty repository's text. `RepoContent` puts Clone here below
-   * `sm`, where the header keeps Clone in its action sheet.
-   */
+  /** Optional actions shown under the empty repository's text. */
   emptyActions?: ReactNode;
 }
 

@@ -1,7 +1,4 @@
-import type { ReactNode } from "react";
 import { timeAgo } from "./artifacts-utils";
-
-const code = (text: string) => <code className="font-mono">{text}</code>;
 
 /**
  * Every piece of copy the block shows. Functions get the values to put in
@@ -71,30 +68,25 @@ export interface ArtifactsLabels {
   // Clone menu
   clone: string;
   cloneTitle: (repo: string) => string;
-  /** Under Clone in the phone action sheet. */
-  cloneHint: string;
-  howToClone: string;
-  cloneGit: string;
-  cloneCli: string;
-  cloneAgent: string;
   noRemote: string;
   noRemoteDescription: string;
   gitRemote: string;
-  tokenAccess: string;
-  readOnlyToken: string;
-  readWriteToken: string;
-  getCloneCommand: string;
+  cloneWithCf: string;
+  cloneWithCfHint: string;
+  agentPrompt: string;
+  agentPromptHint: string;
+  gitUrl: string;
+  gitWithToken: string;
+  gitWithTokenHint: string;
+  allowPush: string;
   tokenFailed: string;
-  cloneHeading: string;
-  tokenHeading: (scope: "read" | "write") => string;
-  tokenShownOnce: (expires: string) => ReactNode;
-  tokenValue: string;
-  tokenFromEnv: ReactNode;
-  cliNote: ReactNode;
-  agentNote: ReactNode;
-  copyCommand: string;
-  copyPrompt: string;
+  copy: string;
+  copyRow: (name: string) => string;
   copied: string;
+  copiedUntil: (time: string) => string;
+  copiedPaste: string;
+  copiedAgent: string;
+  showCommands: string;
   // Tabs and path bar
   repositoryTabs: string;
   files: string;
@@ -283,51 +275,26 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   // Clone menu
   clone: "Clone",
   cloneTitle: (repo: string) => `Clone ${repo}`,
-  cloneHint: "Git, CLI or set up with an agent",
-  howToClone: "How to clone",
-  cloneGit: "Git",
-  cloneCli: "CLI",
-  cloneAgent: "Set up with agent",
   noRemote: "No remote",
   noRemoteDescription:
     "This repository has no git remote URL, so there is nothing to clone.",
-  gitRemote: "Git remote",
-  tokenAccess: "Token access",
-  readOnlyToken: "Read-only",
-  readWriteToken: "Read-write",
-  getCloneCommand: "Get a token",
+  gitRemote: "Git URL",
+  cloneWithCf: "Clone with cf",
+  cloneWithCfHint: "Mints a 1-hour token with your cf login, then clones.",
+  agentPrompt: "Prompt for your agent",
+  agentPromptHint: "Paste into Claude Code, Cursor or Codex.",
+  gitUrl: "Git URL",
+  gitWithToken: "Git command with a token",
+  gitWithTokenHint: "Mints a 1-hour read token when you copy. Not shown.",
+  allowPush: "Allow push with the token",
   tokenFailed: "Couldn't get a token",
-  cloneHeading: "Clone",
-  tokenHeading: (scope: "read" | "write") =>
-    `${scope === "write" ? "Read-write" : "Read-only"} token`,
-  tokenShownOnce: (expires: string) => (
-    <>
-      Shown once, expires at {expires}. Set {code("ARTIFACTS_TOKEN")} to it,
-      then run the command. Treat it like a password.
-    </>
-  ),
-  tokenValue: "Token",
-  tokenFromEnv: (
-    <>
-      Set {code("ARTIFACTS_TOKEN")} to a repository token first. It goes in a
-      header sent only to the remote's host, so it is not saved in the remote
-      URL or {code(".git/config")}.
-    </>
-  ),
-  cliNote: (
-    <>
-      Mints a 1-hour read token with the {code("cf")} CLI, then clones with Git.
-    </>
-  ),
-  agentNote: (
-    <>
-      A prompt for a coding agent. It has no token in it: the agent mints its
-      own with {code("cf")}.
-    </>
-  ),
-  copyCommand: "Copy command",
-  copyPrompt: "Copy prompt",
+  copy: "Copy",
+  copyRow: (name: string) => `Copy ${name}`,
   copied: "Copied",
+  copiedUntil: (time: string) => `Copied. Works until ${time}.`,
+  copiedPaste: "Copied. Paste into your terminal.",
+  copiedAgent: "Copied. Paste into your agent.",
+  showCommands: "Show commands",
 
   // Tabs and path bar
   repositoryTabs: "Repository",

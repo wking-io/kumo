@@ -685,9 +685,8 @@ export interface ArtifactsProps {
   /** Shows Delete. Resolve once the repository is gone; the block goes back to the list. */
   onDeleteRepo?: (repo: string, target: ArtifactsRepoTarget) => Promise<void>;
   /**
-   * Shows "Get clone command" in the clone menu. Mint the token on your
-   * server, after checking the user may use the repo. Without it, the
-   * commands read `$ARTIFACTS_TOKEN`.
+   * Shows the "Git command with a token" row in the clone popover. Mint the
+   * token on your server, after checking the user may use the repo.
    */
   onCreateToken?: (
     scope: ArtifactsTokenScope,

@@ -182,7 +182,7 @@ export interface ArtifactsToken {
 
 /** A token just minted. The SDK's `CreateTokenResult` fits. */
 export interface ArtifactsNewToken {
-  /** Shown once, next to the clone command; the command itself reads `$ARTIFACTS_TOKEN`. */
+  /** Put into the copied clone command's one-off header; never shown on screen. */
   plaintext: string;
   scope: ArtifactsTokenScope;
   /** ISO 8601. */
@@ -283,17 +283,17 @@ export interface ArtifactsCloneInput {
   remote: string;
   namespace?: string;
   /**
-   * A token minted from the menu. The default commands never contain it
-   * (they read `$ARTIFACTS_TOKEN`); it is here for custom commands.
+   * A token minted when the user copies the token row. `defaultCloneCommands`
+   * puts it in `git`'s one-off header and never puts it in `cli` or `agent`.
    */
   token?: ArtifactsNewToken;
 }
 
-/** The three clone tabs' text. */
+/** The clone popover's commands and agent prompt. */
 export interface ArtifactsCloneCommands {
-  /** A `git clone` command. */
+  /** A `git clone` command. Called with `input.token` set when copying the token row. */
   git: string;
-  /** A shell command that mints a token with the `cf` CLI, then clones. */
+  /** A shell command that mints a token with the `cf` CLI, then clones. Never contains a token. */
   cli: string;
   /** A prompt for a coding agent. Never contains a token. */
   agent: string;

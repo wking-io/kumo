@@ -29,7 +29,8 @@ import {
   Breadcrumbs,
   Button,
   buttonVariants,
-  ClipboardText,
+  Checkbox,
+  Collapsible,
   Dialog,
   DropdownMenu,
   Input,
@@ -56,7 +57,6 @@ import {
   SHEET_BODY_CLASSES,
   SHEET_ROW_CLASSES,
   useArtifacts,
-  useLabels,
   useNeed,
   type PartProps,
 } from "./artifacts-context";
@@ -141,14 +141,7 @@ export function ArtifactsRepoContent() {
   const isEmptyRepo =
     !location.ref && !location.path && props.commits?.data?.items.length === 0;
   if (!props.has.paths || (isEmptyRepo && !location.file)) {
-    return location.file ? (
-      <ArtifactsFileView />
-    ) : (
-      // The header's Clone is in the action sheet on phones; the empty state needs it in view.
-      <ArtifactsFiles
-        emptyActions={<ArtifactsCloneButton size="lg" className="sm:hidden" />}
-      />
-    );
+    return location.file ? <ArtifactsFileView /> : <ArtifactsFiles />;
   }
   // A folder with a README shows it as an open file, under the latest
   // commit; the tree beside it lists the entries. Without one, the folder
@@ -357,7 +350,7 @@ export interface ArtifactsRepoHeaderProps extends PartProps<ArtifactsRepoHeaderS
 /**
  * `Repositories / repo` crumbs with the ⋮ menu and Clone on their row, then
  * the name and the description (no namespace: the list and switcher show it). Below `sm`:
- * a back arrow, the name and ⋮ on one row, the description on one line,
+ * a back arrow, the name, ⋮ and an icon-only Clone on one row, the description on one line,
  * and only on folders.
  */
 export function ArtifactsRepoHeader({
@@ -462,12 +455,11 @@ export function ArtifactsRepoHeader({
             )}
           </div>
           {/* One set of actions: beside the crumbs, or beside the title. */}
-          <div className="col-start-3 row-start-1 ml-auto flex shrink-0 items-center gap-2 sm:col-start-2">
+          <div className="col-start-3 row-start-1 ml-auto flex shrink-0 items-center gap-1 sm:col-start-2 sm:gap-2">
             {actions ?? (
               <>
-                {/* Below `sm` it opens the action sheet, Clone included. */}
                 <ArtifactsRepoMenu />
-                <ArtifactsCloneButton className="max-sm:hidden" />
+                <ArtifactsCloneButton compactOnPhone />
               </>
             )}
           </div>
@@ -550,13 +542,13 @@ const isPhoneWidth = () =>
   typeof window.matchMedia === "function" &&
   !window.matchMedia("(min-width: 640px)").matches;
 
-type RepoDialog = "actions" | "fork" | "delete" | "clone";
+type RepoDialog = "actions" | "fork" | "delete";
 
 /**
  * The header's ⋮ menu: Fork and Delete (with `onForkRepo`, `onDeleteRepo`),
  * each opening a dialog. Below `sm` the same button opens an action sheet
- * instead: Clone, Fork and Tokens, then Copy path and Download for the open
- * file, then Delete.
+ * instead: Fork and Tokens, then Copy path and Download for the open file,
+ * then Delete.
  */
 export function ArtifactsRepoMenu({ className }: { className?: string }) {
   const { location, props, labels } = useArtifacts();
@@ -564,8 +556,15 @@ export function ArtifactsRepoMenu({ className }: { className?: string }) {
   const [dialog, setDialog] = useState<RepoDialog | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   if (!location) return null;
-  // With neither, the menu has nothing from `sm` up; phones still get Clone.
-  const actions = Boolean(props.onForkRepo || props.onDeleteRepo);
+  const hasDesktopActions = Boolean(props.onForkRepo || props.onDeleteRepo);
+  const data = props.file?.data;
+  const hasOpenFile = Boolean(
+    location.file && data?.path.replace(/^\//, "") === location.file,
+  );
+  const hasPhoneActions = Boolean(
+    hasDesktopActions || props.has.tokens || hasOpenFile,
+  );
+  if (!hasDesktopActions && !hasPhoneActions) return null;
   const onOpenChange = (open: boolean) => !open && setDialog(null);
   return (
     <>
@@ -585,7 +584,7 @@ export function ArtifactsRepoMenu({ className }: { className?: string }) {
               variant="ghost"
               // A thumb-sized target on phones; Button has no per-breakpoint size.
               className={cn(
-                !actions && "sm:hidden",
+                !hasDesktopActions && "sm:hidden",
                 "max-sm:size-10",
                 className,
               )}
@@ -636,11 +635,6 @@ export function ArtifactsRepoMenu({ className }: { className?: string }) {
           finalFocus={trigger}
         />
       )}
-      <CloneSheet
-        open={dialog === "clone"}
-        onOpenChange={onOpenChange}
-        finalFocus={trigger}
-      />
       {props.onDeleteRepo && (
         <DeleteDialog
           open={dialog === "delete"}
@@ -714,16 +708,10 @@ function RepoActionRows({
     location.file && data?.path.replace(/^\//, "") === location.file
       ? data
       : undefined;
-  return (
-    <>
-      <ul className="m-0 list-none p-0">
-        <SheetAction
-          icon={TerminalIcon}
-          label={labels.clone}
-          hint={labels.cloneHint}
-          disabled={!props.repo?.data}
-          onClick={() => choose("clone")}
-        />
+  const groups: ReactNode[] = [];
+  if (props.onForkRepo || props.has.tokens) {
+    groups.push(
+      <ul key="repo" className="m-0 list-none p-0">
         {props.onForkRepo && (
           <SheetAction
             icon={GitForkIcon}
@@ -744,51 +732,59 @@ function RepoActionRows({
             }}
           />
         )}
-      </ul>
-      {file && (
-        <>
-          <LayerDialog.Separator />
-          <ul className="m-0 list-none p-0">
-            <SheetAction
-              icon={copied ? CheckIcon : CopyIcon}
-              label={copied ? labels.copied : labels.copyPath}
-              hint={file.path.replace(/^\//, "")}
-              onClick={() => {
-                void navigator.clipboard
-                  .writeText(file.path.replace(/^\//, ""))
-                  .then(
-                    () => {
-                      setCopied(true);
-                      clearTimeout(timer.current);
-                      timer.current = setTimeout(() => setCopied(false), 1600);
-                    },
-                    () => {},
-                  );
-              }}
-            />
-            {canDownload(file) && (
-              <SheetAction
-                icon={DownloadSimpleIcon}
-                label={labels.download}
-                onClick={() => downloadFile(file)}
-              />
-            )}
-          </ul>
-        </>
-      )}
-      {props.onDeleteRepo && (
-        <>
-          <LayerDialog.Separator />
-          <ul className="m-0 list-none p-0">
-            <SheetAction
-              icon={TrashIcon}
-              label={labels.deleteRepository}
-              danger
-              onClick={() => choose("delete")}
-            />
-          </ul>
-        </>
-      )}
+      </ul>,
+    );
+  }
+  if (file) {
+    groups.push(
+      <ul key="file" className="m-0 list-none p-0">
+        <SheetAction
+          icon={copied ? CheckIcon : CopyIcon}
+          label={copied ? labels.copied : labels.copyPath}
+          hint={file.path.replace(/^\//, "")}
+          onClick={() => {
+            void navigator.clipboard
+              .writeText(file.path.replace(/^\//, ""))
+              .then(
+                () => {
+                  setCopied(true);
+                  clearTimeout(timer.current);
+                  timer.current = setTimeout(() => setCopied(false), 1600);
+                },
+                () => {},
+              );
+          }}
+        />
+        {canDownload(file) && (
+          <SheetAction
+            icon={DownloadSimpleIcon}
+            label={labels.download}
+            onClick={() => downloadFile(file)}
+          />
+        )}
+      </ul>,
+    );
+  }
+  if (props.onDeleteRepo) {
+    groups.push(
+      <ul key="delete" className="m-0 list-none p-0">
+        <SheetAction
+          icon={TrashIcon}
+          label={labels.deleteRepository}
+          danger
+          onClick={() => choose("delete")}
+        />
+      </ul>,
+    );
+  }
+  return (
+    <>
+      {groups.map((group, index) => (
+        <div key={index}>
+          {index > 0 && <LayerDialog.Separator />}
+          {group}
+        </div>
+      ))}
     </>
   );
 }
@@ -803,9 +799,7 @@ function CloneSheet({ open, onOpenChange, finalFocus }: ActionDialogProps) {
           {labels.cloneTitle(location?.repo ?? "")}
         </LayerDialog.Title>
         <LayerDialog.Body>
-          <div className="grid gap-3">
-            <CloneBody />
-          </div>
+          <div className="grid gap-3">{open && <CloneBody />}</div>
         </LayerDialog.Body>
       </LayerDialog.Content>
     </LayerDialog>
@@ -974,44 +968,69 @@ function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
 }
 
 // =============================================================================
-// CloneButton: Git, CLI, Set up with agent
+// CloneButton: one list — cf, agent, Git URL, and optional token row
 // =============================================================================
 
-type CloneTab = "git" | "cli" | "agent";
+type CloneRowId = "cli" | "agent" | "url" | "token";
 
-/** A multi-line command or prompt with a copy button. Kumo's ClipboardText is one line. */
-function CopyBlock({ text, label }: { text: string; label: string }) {
-  const labels = useLabels();
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+function CloneRow({
+  title,
+  hint,
+  hintClassName,
+  hintTitle,
+  actionLabel,
+  actionAriaLabel,
+  copied,
+  loading,
+  onAction,
+}: {
+  title: string;
+  hint: string;
+  hintClassName?: string;
+  hintTitle?: string;
+  actionLabel: string;
+  actionAriaLabel: string;
+  copied?: boolean;
+  loading?: boolean;
+  onAction: () => void;
+}) {
   return (
-    <div className="grid gap-2">
+    <li className="flex items-center justify-between gap-3 px-3 py-2.5">
+      <div className="grid min-w-0 flex-1 gap-0.5">
+        <span className="text-sm font-medium text-kumo-default">{title}</span>
+        <span
+          className={cn("text-xs text-kumo-subtle", hintClassName)}
+          title={hintTitle}
+        >
+          {hint}
+        </span>
+      </div>
+      <Button
+        size="sm"
+        variant="secondary"
+        className="shrink-0"
+        loading={loading}
+        icon={copied ? <CheckIcon /> : <CopyIcon />}
+        aria-label={actionAriaLabel}
+        onClick={onAction}
+      >
+        {actionLabel}
+      </Button>
+    </li>
+  );
+}
+
+function CommandPreview({ label, text }: { label: string; text: string }) {
+  return (
+    <div className="grid gap-1">
+      <span className="text-xs font-medium text-kumo-default">{label}</span>
       <pre
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
         tabIndex={0}
-        className="m-0 max-h-48 overflow-auto rounded-md bg-kumo-recessed p-2.5 font-mono text-xs break-all whitespace-pre-wrap text-kumo-default ring ring-kumo-hairline"
+        className="m-0 max-h-40 overflow-auto rounded-md bg-kumo-recessed p-2.5 font-mono text-xs break-all whitespace-pre-wrap text-kumo-default ring ring-kumo-hairline"
       >
         {text}
       </pre>
-      <Button
-        size="sm"
-        icon={copied ? <CheckIcon /> : <CopyIcon />}
-        className="justify-self-start"
-        onClick={() => {
-          void navigator.clipboard.writeText(text).then(
-            () => {
-              setCopied(true);
-              clearTimeout(timer.current);
-              timer.current = setTimeout(() => setCopied(false), 1600);
-            },
-            // Clipboard access denied: the text stays selectable above.
-            () => {},
-          );
-        }}
-      >
-        {copied ? labels.copied : label}
-      </Button>
     </div>
   );
 }
@@ -1019,11 +1038,15 @@ function CopyBlock({ text, label }: { text: string; label: string }) {
 function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
   const { props, labels, target, namespace } = useArtifacts();
   const { onCreateToken, allowWriteTokens, getCloneCommands } = props;
-  const [tab, setTab] = useState<CloneTab>("git");
   const [scope, setScope] = useState<ArtifactsTokenScope>("read");
   const [token, setToken] = useState<ArtifactsNewToken>();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string>();
+  const [minting, setMinting] = useState(false);
+  const [tokenError, setTokenError] = useState<string>();
+  const [copiedRow, setCopiedRow] = useState<CloneRowId | null>(null);
+  const [status, setStatus] = useState<string>();
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
   const remote = httpsRemote(repo.remote);
 
   if (!remote) {
@@ -1036,140 +1059,213 @@ function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
     );
   }
 
-  const input = { repo, remote, namespace: namespace ?? undefined, token };
-  // The default commands never hold the token: they read $ARTIFACTS_TOKEN.
+  // Non-secret commands: never pass a token here so "Show commands" never renders one.
+  const previewInput = { repo, remote, namespace: namespace ?? undefined };
   const commands = {
-    ...defaultCloneCommands(input),
-    ...getCloneCommands?.(input),
+    ...defaultCloneCommands(previewInput),
+    ...getCloneCommands?.(previewInput),
   };
 
-  const generate = async () => {
-    if (!onCreateToken || !target) return;
-    setPending(true);
-    setError(undefined);
+  const markCopied = (row: CloneRowId, announcement: string) => {
+    setCopiedRow(row);
+    setStatus(announcement);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopiedRow(null), 1600);
+  };
+
+  const copyPlain = (row: CloneRowId, text: string, announcement: string) => {
+    void navigator.clipboard.writeText(text).then(
+      () => markCopied(row, announcement),
+      () => {},
+    );
+  };
+
+  const copyWithToken = async () => {
+    if (minting || !onCreateToken || !target) return;
+    let minted: ArtifactsNewToken | undefined =
+      token && token.scope === scope ? token : undefined;
+    setTokenError(undefined);
+    if (!minted) setMinting(true);
+
+    const buildGitCommand = (nextToken: ArtifactsNewToken) => {
+      const nextInput = {
+        repo,
+        remote,
+        namespace: namespace ?? undefined,
+        token: nextToken,
+      };
+      return (
+        getCloneCommands?.(nextInput).git ?? defaultCloneCommands(nextInput).git
+      );
+    };
+
+    const getCommand = async () => {
+      if (!minted) {
+        const created = await onCreateToken(scope, target);
+        minted = created;
+        setToken(created);
+      }
+      return buildGitCommand(minted);
+    };
+
     try {
-      setToken(await onCreateToken(scope, target));
+      const clipboard = navigator.clipboard;
+      if (
+        !minted &&
+        typeof ClipboardItem === "function" &&
+        typeof clipboard?.write === "function"
+      ) {
+        // Start the clipboard write inside the click gesture so Safari accepts an async mint.
+        const commandPromise = getCommand();
+        const item = new ClipboardItem({
+          "text/plain": commandPromise.then(
+            (text) => new Blob([text], { type: "text/plain" }),
+          ),
+        });
+        try {
+          await clipboard.write([item]);
+          await commandPromise;
+        } catch (cause) {
+          const command = await commandPromise;
+          await clipboard.writeText(command).catch(() => {
+            throw cause;
+          });
+        }
+      } else {
+        const command = await getCommand();
+        await clipboard.writeText(command);
+      }
+      if (minted) {
+        const time = new Date(minted.expires_at).toLocaleTimeString([], {
+          hour: "numeric",
+          minute: "2-digit",
+        });
+        markCopied("token", labels.copiedUntil(time));
+      }
     } catch (cause) {
-      setError(errorText(cause, labels.somethingWentWrong));
+      setTokenError(errorText(cause, labels.tokenFailed));
     } finally {
-      setPending(false);
+      setMinting(false);
     }
   };
 
   return (
     <>
-      <Tabs
-        variant="segmented"
-        size="sm"
-        aria-label={labels.howToClone}
-        value={tab}
-        onValueChange={(next) =>
-          setTab(next === "cli" || next === "agent" ? next : "git")
-        }
-        tabs={[
-          { value: "git", label: labels.cloneGit },
-          { value: "cli", label: labels.cloneCli },
-          { value: "agent", label: labels.cloneAgent },
-        ]}
-      />
-      {tab === "git" && (
-        <>
-          <div className="grid gap-1">
-            <span className="text-xs font-medium text-kumo-default">
-              {labels.gitRemote}
-            </span>
-            <ClipboardText text={remote} size="sm" />
-          </div>
-          <div className="grid gap-1">
-            <span className="text-xs font-medium text-kumo-default">
-              {labels.cloneHeading}
-            </span>
-            <CopyBlock text={commands.git} label={labels.copyCommand} />
-            <span className="text-xs text-kumo-subtle">
-              {labels.tokenFromEnv}
-            </span>
-          </div>
-          {onCreateToken &&
-            (token ? (
-              <div className="grid gap-1">
-                <span className="text-xs font-medium text-kumo-default">
-                  {labels.tokenHeading(token.scope)}
-                </span>
-                <ClipboardText text={token.plaintext} size="sm" />
-                <span className="text-xs text-kumo-subtle">
-                  {labels.tokenShownOnce(
-                    new Date(token.expires_at).toLocaleTimeString([], {
-                      hour: "numeric",
-                      minute: "2-digit",
-                    }),
-                  )}
-                </span>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2">
-                {allowWriteTokens && (
-                  <Tabs
-                    variant="segmented"
-                    size="sm"
-                    aria-label={labels.tokenAccess}
-                    value={scope}
-                    onValueChange={(next) =>
-                      setScope(next === "write" ? "write" : "read")
-                    }
-                    tabs={[
-                      { value: "read", label: labels.readOnlyToken },
-                      { value: "write", label: labels.readWriteToken },
-                    ]}
-                  />
-                )}
-                <span className="flex-1" />
-                <Button size="sm" loading={pending} onClick={generate}>
-                  {labels.getCloneCommand}
-                </Button>
-              </div>
-            ))}
-          {error && (
-            <Banner
-              variant="error"
-              title={labels.tokenFailed}
-              description={error}
-            />
+      <ul className="m-0 list-none divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline bg-kumo-base p-0">
+        <CloneRow
+          title={labels.cloneWithCf}
+          hint={labels.cloneWithCfHint}
+          copied={copiedRow === "cli"}
+          actionLabel={copiedRow === "cli" ? labels.copied : labels.copy}
+          actionAriaLabel={labels.copyRow(labels.cloneWithCf)}
+          onAction={() => copyPlain("cli", commands.cli, labels.copiedPaste)}
+        />
+        <CloneRow
+          title={labels.agentPrompt}
+          hint={labels.agentPromptHint}
+          copied={copiedRow === "agent"}
+          actionLabel={copiedRow === "agent" ? labels.copied : labels.copy}
+          actionAriaLabel={labels.copyRow(labels.agentPrompt)}
+          onAction={() =>
+            copyPlain("agent", commands.agent, labels.copiedAgent)
+          }
+        />
+        <CloneRow
+          title={labels.gitUrl}
+          hint={remote}
+          hintClassName="truncate font-mono"
+          hintTitle={remote}
+          copied={copiedRow === "url"}
+          actionLabel={copiedRow === "url" ? labels.copied : labels.copy}
+          actionAriaLabel={labels.copyRow(labels.gitUrl)}
+          onAction={() => copyPlain("url", remote, labels.copied)}
+        />
+        {onCreateToken && (
+          <CloneRow
+            title={labels.gitWithToken}
+            hint={tokenError ?? labels.gitWithTokenHint}
+            hintClassName={tokenError ? "text-kumo-danger" : undefined}
+            copied={copiedRow === "token"}
+            loading={minting}
+            actionLabel={
+              tokenError
+                ? labels.tryAgain
+                : copiedRow === "token"
+                  ? labels.copied
+                  : labels.copy
+            }
+            actionAriaLabel={
+              tokenError ? labels.tryAgain : labels.copyRow(labels.gitWithToken)
+            }
+            onAction={() => {
+              void copyWithToken();
+            }}
+          />
+        )}
+      </ul>
+
+      <p
+        role="status"
+        aria-live="polite"
+        className={cn("m-0 text-xs text-kumo-subtle", !status && "sr-only")}
+      >
+        {status ?? ""}
+      </p>
+
+      {onCreateToken && allowWriteTokens && (
+        <Checkbox
+          label={labels.allowPush}
+          checked={scope === "write"}
+          disabled={minting}
+          onCheckedChange={(checked) => {
+            setScope(checked ? "write" : "read");
+            setToken(undefined);
+            setTokenError(undefined);
+            setStatus(undefined);
+          }}
+        />
+      )}
+
+      <Collapsible.Root>
+        <Collapsible.DefaultTrigger className="text-xs font-medium text-kumo-subtle hover:text-kumo-default">
+          {labels.showCommands}
+        </Collapsible.DefaultTrigger>
+        <Collapsible.Panel className="mt-2 grid gap-3">
+          <CommandPreview label={labels.cloneWithCf} text={commands.cli} />
+          <CommandPreview label={labels.agentPrompt} text={commands.agent} />
+          {onCreateToken && (
+            <CommandPreview label={labels.gitWithToken} text={commands.git} />
           )}
-        </>
-      )}
-      {tab === "cli" && (
-        <>
-          <span className="text-xs text-kumo-subtle">{labels.cliNote}</span>
-          <CopyBlock text={commands.cli} label={labels.copyCommand} />
-        </>
-      )}
-      {tab === "agent" && (
-        <>
-          <span className="text-xs text-kumo-subtle">{labels.agentNote}</span>
-          <CopyBlock text={commands.agent} label={labels.copyPrompt} />
-        </>
-      )}
+        </Collapsible.Panel>
+      </Collapsible.Root>
     </>
   );
 }
 
+export interface ArtifactsCloneButtonProps extends ArtifactsActionButtonProps {
+  /** Below `sm`, render as an icon-only button with `aria-label`. Used in `RepoHeader`. */
+  compactOnPhone?: boolean;
+}
+
 /**
- * Clone, in a popover (a bottom sheet below `sm`): Git (the remote, and a
- * fresh token when `onCreateToken` is given), the `cf` CLI, or a prompt for
- * a coding agent.
+ * Clone, in a popover without an arrow (a bottom sheet below `sm`): one list
+ * with `cf`, a coding-agent prompt, the Git URL, and a token-minting row when
+ * `onCreateToken` is given.
  */
 export function ArtifactsCloneButton({
   variant = "primary",
   size = "sm",
   className,
   label,
-}: ArtifactsActionButtonProps) {
+  compactOnPhone = false,
+}: ArtifactsCloneButtonProps) {
   const { location, props, labels } = useArtifacts();
   const [popover, setPopover] = useState(false);
   const [sheet, setSheet] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   if (!location) return null;
   const repo = props.repo;
+  const text = label ?? labels.clone;
 
   return (
     <>
@@ -1187,24 +1283,35 @@ export function ArtifactsCloneButton({
               ref={trigger}
               variant={variant}
               size={size}
-              className={className}
-              icon={<TerminalIcon />}
+              className={cn(
+                // A thumb-sized icon-only target on phones; Button has no per-breakpoint size.
+                compactOnPhone && "max-sm:size-10 max-sm:px-0",
+                className,
+              )}
+              icon={
+                <TerminalIcon
+                  className={compactOnPhone ? "max-sm:size-5" : undefined}
+                />
+              }
+              aria-label={compactOnPhone ? text : undefined}
               disabled={!repo?.data}
             />
           }
         >
-          {label ?? labels.clone}
+          <span className={compactOnPhone ? "max-sm:sr-only" : undefined}>
+            {text}
+          </span>
         </Popover.Trigger>
-        <Popover.Content
-          side="bottom"
-          align="end"
-          className="grid w-[min(30rem,calc(100vw-2rem))] gap-3 p-4"
-        >
-          <Popover.Title className="text-sm font-semibold">
-            {labels.cloneTitle(location.repo)}
-          </Popover.Title>
-          <CloneBody />
-        </Popover.Content>
+        <Popover.Portal>
+          <Popover.Positioner side="bottom" align="end" sideOffset={6}>
+            <Popover.Popup className="grid w-[min(28rem,calc(100vw-2rem))] gap-3 p-4">
+              <Popover.Title className="m-0 text-sm font-semibold text-kumo-default">
+                {labels.cloneTitle(location.repo)}
+              </Popover.Title>
+              {popover && <CloneBody />}
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
       </Popover.Root>
       <CloneSheet open={sheet} onOpenChange={setSheet} finalFocus={trigger} />
     </>

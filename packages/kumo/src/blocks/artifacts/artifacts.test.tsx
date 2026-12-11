@@ -417,8 +417,8 @@ describe("Artifacts", () => {
     ).toBeTruthy();
   });
 
-  it("on phones, opens the ⋮ menu as a sheet with Clone and the open file's actions", async () => {
-    // Narrower than `sm`, for the menu and for LayerDialog's own media query.
+  it("on phones, keeps Clone in the header as a sheet and removes it from the ⋮ menu", async () => {
+    // Narrower than `sm`, for the menu, Clone, and LayerDialog's own media query.
     vi.spyOn(window, "matchMedia").mockReturnValue({
       matches: false,
       addEventListener: () => {},
@@ -436,18 +436,23 @@ describe("Artifacts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Repository actions" }));
     const sheet = await screen.findByRole("dialog", { name: "site" });
     expect(screen.queryByRole("menu")).toBeNull();
-    expect(
-      within(sheet)
-        .getAllByRole("button")
-        .map((item) => item.textContent),
-    ).toEqual(
+    const sheetButtons = within(sheet)
+      .getAllByRole("button")
+      .map((item) => item.textContent);
+    expect(sheetButtons).toEqual(
       expect.arrayContaining([
-        expect.stringContaining("Clone"),
         expect.stringContaining("Copy path"),
         "Delete repository",
       ]),
     );
-    fireEvent.click(within(sheet).getByRole("button", { name: /^Clone/ }));
+    expect(sheetButtons.some((text) => text?.includes("Clone"))).toBe(false);
+
+    // Close the action sheet, then open Clone directly from the header.
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "site" })).toBeNull(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Clone" }));
     expect(
       await screen.findByRole("dialog", { name: "Clone site" }),
     ).toBeTruthy();
@@ -714,8 +719,8 @@ describe("Artifacts", () => {
     expect(parseLocation("?view=create&mode=import")).toEqual(location);
   });
 
-  it("never puts the token in a clone command", () => {
-    const commands = defaultCloneCommands({
+  it("never puts the token in cli or agent commands, and puts it in git's one-off header only when given", () => {
+    const withToken = defaultCloneCommands({
       repo: { name: "site" },
       remote: "https://x.artifacts.cloudflare.net/git/site.git",
       token: {
@@ -724,12 +729,193 @@ describe("Artifacts", () => {
         expires_at: "2026-01-01T00:00:00Z",
       },
     });
-    for (const command of Object.values(commands)) {
-      expect(command).not.toContain("art_secret");
-    }
-    expect(commands.git).toContain(
-      "http.https://x.artifacts.cloudflare.net/.extraHeader",
+    expect(withToken.cli).not.toContain("art_secret");
+    expect(withToken.agent).not.toContain("art_secret");
+    expect(withToken.git).toContain(
+      "http.https://x.artifacts.cloudflare.net/.extraHeader=Authorization: Bearer art_secret",
     );
+
+    const withoutToken = defaultCloneCommands({
+      repo: { name: "site" },
+      remote: "https://x.artifacts.cloudflare.net/git/site.git",
+    });
+    expect(withoutToken.git).toContain("$ARTIFACTS_TOKEN");
+  });
+
+  it("shows one clone list without an arrow, omits the token row without onCreateToken, and discloses non-secret commands", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    renderBlock({
+      repo: {
+        data: {
+          name: "site",
+          remote: "https://x.artifacts.cloudflare.net/git/site.git",
+        },
+      },
+      defaultLocation: { repo: "site" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Clone" }));
+    expect(await screen.findByText("Clone site")).toBeTruthy();
+    expect(document.querySelector('[data-kumo-part="arrow"]')).toBeNull();
+    expect(screen.getByText("Clone with cf")).toBeTruthy();
+    expect(screen.getByText("Prompt for your agent")).toBeTruthy();
+    expect(screen.getByText("Git URL")).toBeTruthy();
+    expect(screen.queryByText("Git command with a token")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy Clone with cf" }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringContaining("cf artifacts namespaces tokens create"),
+      );
+      const live = screen.getByText("Copied. Paste into your terminal.");
+      expect(live.getAttribute("role")).toBe("status");
+      expect(live.getAttribute("aria-live")).toBe("polite");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Show commands" }));
+    expect(
+      (await screen.findAllByText(/cf artifacts namespaces tokens create/))
+        .length,
+    ).toBeGreaterThanOrEqual(2);
+  });
+
+  it("mints on copy without showing the token, reuses it while open, and resets on scope change", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const onCreateToken = vi
+      .fn()
+      .mockResolvedValueOnce({
+        plaintext: "art_read_secret",
+        scope: "read" as const,
+        expires_at: "2026-01-01T13:57:00Z",
+      })
+      .mockResolvedValueOnce({
+        plaintext: "art_write_secret",
+        scope: "write" as const,
+        expires_at: "2026-01-01T14:30:00Z",
+      });
+
+    renderBlock({
+      namespace: "acme",
+      repo: {
+        data: {
+          name: "site",
+          remote: "https://x.artifacts.cloudflare.net/git/site.git",
+        },
+      },
+      defaultLocation: { repo: "site" },
+      onCreateToken,
+      allowWriteTokens: true,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Clone" }));
+    const copyToken = await screen.findByRole("button", {
+      name: "Copy Git command with a token",
+    });
+
+    fireEvent.click(copyToken);
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringContaining("Authorization: Bearer art_read_secret"),
+      );
+      const live = screen.getByText(/^Copied\. Works until .+\.$/);
+      expect(live.getAttribute("role")).toBe("status");
+      expect(live.getAttribute("aria-live")).toBe("polite");
+    });
+    expect(onCreateToken).toHaveBeenCalledTimes(1);
+    expect(onCreateToken).toHaveBeenLastCalledWith("read", {
+      namespace: "acme",
+      repo: "site",
+    });
+    // Plaintext token is never shown on screen, even inside "Show commands".
+    fireEvent.click(screen.getByRole("button", { name: "Show commands" }));
+    expect(document.body.textContent).not.toContain("art_read_secret");
+
+    // Copying again while the popover stays open reuses the token.
+    fireEvent.click(copyToken);
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+    expect(onCreateToken).toHaveBeenCalledTimes(1);
+
+    // Enabling push clears the cached token so the next copy mints with scope "write".
+    const allowPush = screen.getByRole("checkbox", {
+      name: "Allow push with the token",
+    });
+    fireEvent.click(screen.getByText("Allow push with the token"));
+    expect(allowPush.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(copyToken);
+    await waitFor(() => {
+      expect(onCreateToken).toHaveBeenCalledTimes(2);
+      expect(onCreateToken).toHaveBeenLastCalledWith("write", {
+        namespace: "acme",
+        repo: "site",
+      });
+      expect(writeText).toHaveBeenLastCalledWith(
+        expect.stringContaining("Authorization: Bearer art_write_secret"),
+      );
+    });
+    expect(document.body.textContent).not.toContain("art_write_secret");
+  });
+
+  it("shows a red subline with Try again on mint error while other clone rows still work", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const onCreateToken = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Token limit reached"))
+      .mockResolvedValueOnce({
+        plaintext: "art_retry_secret",
+        scope: "read" as const,
+        expires_at: "2026-01-01T13:57:00Z",
+      });
+
+    renderBlock({
+      repo: {
+        data: {
+          name: "site",
+          remote: "https://x.artifacts.cloudflare.net/git/site.git",
+        },
+      },
+      defaultLocation: { repo: "site" },
+      onCreateToken,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Clone" }));
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Copy Git command with a token",
+      }),
+    );
+
+    expect(await screen.findByText("Token limit reached")).toBeTruthy();
+    const retry = screen.getByRole("button", { name: "Try again" });
+    expect(retry).toBeTruthy();
+
+    // Other rows still work while the token row is in error.
+    fireEvent.click(screen.getByRole("button", { name: "Copy Git URL" }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        "https://x.artifacts.cloudflare.net/git/site.git",
+      ),
+    );
+
+    // Retrying mints and copies cleanly.
+    fireEvent.click(retry);
+    await waitFor(() => {
+      expect(writeText).toHaveBeenLastCalledWith(
+        expect.stringContaining("Authorization: Bearer art_retry_secret"),
+      );
+    });
+    expect(screen.queryByText("Token limit reached")).toBeNull();
   });
 
   it("shows initials and marks [bot] authors as agents, with no props", () => {

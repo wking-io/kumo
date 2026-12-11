@@ -243,22 +243,28 @@ export function httpsRemote(remote: string | undefined): string | null {
 }
 
 /**
- * The default clone commands. They never contain a token: git reads
- * `$ARTIFACTS_TOKEN` and sends it as a header scoped to the remote's host,
- * so it stays out of the remote URL, shell history and `.git/config`, and
- * no other host gets it. After the Explorer's `gitWithToken`.
+ * The default clone commands. `cli` and `agent` never contain a token: they
+ * read `$ARTIFACTS_TOKEN` through a header scoped to the remote's host. When
+ * `token` is given (from the token row), `git` puts `token.plaintext` in that
+ * same one-off header so it is not written to `.git/config`; without a token
+ * it reads `$ARTIFACTS_TOKEN`.
  */
 export function defaultCloneCommands({
   repo,
   remote,
   namespace,
+  token,
 }: ArtifactsCloneInput): ArtifactsCloneCommands {
-  const header = `http.${new URL(remote).origin}/.extraHeader=Authorization: Bearer $ARTIFACTS_TOKEN`;
-  const git = `git -c "${header}" clone ${shellQuote(remote)}`;
+  const origin = new URL(remote).origin;
+  const envHeader = `http.${origin}/.extraHeader=Authorization: Bearer $ARTIFACTS_TOKEN`;
+  const envGit = `git -c "${envHeader}" clone ${shellQuote(remote)}`;
+  const git = token
+    ? `git -c ${shellQuote(`http.${origin}/.extraHeader=Authorization: Bearer ${token.plaintext}`)} clone ${shellQuote(remote)}`
+    : envGit;
   const ns = namespace ?? repo.namespace ?? "<namespace>";
   const mint = `ARTIFACTS_TOKEN=$(cf artifacts namespaces tokens create ${shellQuote(ns)} --repo ${shellQuote(repo.name)} --scope read --ttl 3600 \\
   | node -pe 'JSON.parse(require("fs").readFileSync(0)).plaintext')`;
-  const cli = `${mint} && \\\n${git}`;
+  const cli = `${mint} && \\\n${envGit}`;
   const agent = `Clone my Cloudflare Artifacts Git repository "${repo.name}"${(namespace ?? repo.namespace) ? ` (namespace "${ns}")` : ""}.
 
 Remote URL: ${remote}
