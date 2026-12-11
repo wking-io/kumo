@@ -22,6 +22,13 @@ import {
   type ArtifactsLocation,
   type ArtifactsProps,
 } from "./artifacts";
+import { ARTIFACTS_DEFAULT_LABELS } from "./artifacts-labels";
+import {
+  buildRefChoices,
+  refForLocation,
+  resolveCurrentRef,
+  resolveDefaultBranch,
+} from "./artifacts-refs";
 
 const repos = {
   data: {
@@ -912,6 +919,195 @@ describe("Artifacts", () => {
       repo: "site",
       ref: "other",
       file: "src/index.ts",
+    });
+  });
+
+  describe("ref choices", () => {
+    const sampleRefs = {
+      defaultBranch: "trunk",
+      branches: [
+        { name: "trunk", hash: "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+        { name: "v1", hash: "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
+        { name: "feat/search", hash: "" },
+      ],
+      tags: [
+        { name: "v1", hash: "3333333ccccccccccccccccccccccccccccccccc" },
+        { name: "v2.0.0", hash: "4444444ddddddddddddddddddddddddddddddddd" },
+      ],
+    };
+
+    it("resolves default branch fallbacks and maps the default branch to an empty ref", () => {
+      expect(
+        resolveDefaultBranch(
+          { defaultBranch: "trunk", branches: [], tags: [] },
+          { default_branch: "develop" },
+        ),
+      ).toBe("trunk");
+      expect(
+        resolveDefaultBranch(
+          { defaultBranch: null, branches: [], tags: [] },
+          { default_branch: "develop" },
+        ),
+      ).toBe("develop");
+      expect(resolveDefaultBranch(null, null)).toBe("main");
+      expect(resolveCurrentRef("", sampleRefs, null)).toBe("trunk");
+      expect(resolveCurrentRef("v1", sampleRefs, null)).toBe("v1");
+      expect(refForLocation("trunk", "trunk")).toBe("");
+      expect(refForLocation("v1", "trunk")).toBe("v1");
+    });
+
+    it("builds filtered groups, per-entry hash hints, current commit, and typed custom ref", () => {
+      const base = buildRefChoices({
+        refs: sampleRefs,
+        ref: "",
+        query: "",
+        labels: ARTIFACTS_DEFAULT_LABELS,
+      });
+      expect(base.defaultBranch).toBe("trunk");
+      expect(base.current).toBe("trunk");
+      expect(base.groups.map((group) => group.kind)).toEqual([
+        "branches",
+        "tags",
+      ]);
+      // Branch and tag sharing the name `v1` each keep their own short hash.
+      expect(base.groups[0].items).toEqual([
+        {
+          key: "branch:trunk",
+          ref: "trunk",
+          label: "trunk",
+          hint: "Default · 1111111",
+          kind: "branch",
+          current: true,
+        },
+        {
+          key: "branch:v1",
+          ref: "v1",
+          label: "v1",
+          hint: "2222222",
+          kind: "branch",
+          current: false,
+        },
+        {
+          key: "branch:feat/search",
+          ref: "feat/search",
+          label: "feat/search",
+          hint: undefined,
+          kind: "branch",
+          current: false,
+        },
+      ]);
+      expect(base.groups[1].items.map((item) => [item.ref, item.hint])).toEqual(
+        [
+          ["v1", "3333333"],
+          ["v2.0.0", "4444444"],
+        ],
+      );
+
+      // Filtering narrows branches/tags and adds a `goTo` option for an unlisted ref.
+      const filtered = buildRefChoices({
+        refs: sampleRefs,
+        ref: "abcdef1234567890abcdef1234567890abcdef12",
+        query: " v2 ",
+        labels: ARTIFACTS_DEFAULT_LABELS,
+      });
+      expect(filtered.groups.map((group) => group.kind)).toEqual([
+        "tags",
+        "goTo",
+      ]);
+      expect(filtered.groups[0].items.map((item) => item.ref)).toEqual([
+        "v2.0.0",
+      ]);
+      expect(filtered.groups[1].items[0]).toMatchObject({
+        ref: "v2",
+        label: "Go to v2",
+        kind: "goTo",
+      });
+
+      // An unlisted current commit hash appears in the `commit` group when matched.
+      const commitHash = "abcdef1234567890abcdef1234567890abcdef12";
+      const onCommit = buildRefChoices({
+        refs: sampleRefs,
+        ref: commitHash,
+        query: "",
+        labels: ARTIFACTS_DEFAULT_LABELS,
+      });
+      expect(onCommit.groups.map((group) => group.kind)).toEqual([
+        "branches",
+        "tags",
+        "commit",
+      ]);
+      expect(onCommit.groups[2].items[0]).toMatchObject({
+        ref: commitHash,
+        label: "abcdef1",
+        current: true,
+      });
+    });
+
+    it("shares pick, default-branch normalization, and typed-ref navigation across desktop RefPicker and phone BranchSheet", () => {
+      const onLocationChange = vi.fn();
+      const { rerender } = render(
+        <Artifacts
+          tree={tree}
+          commits={commits}
+          file={file}
+          refs={{ data: sampleRefs }}
+          location={{ repo: "site", tab: "files", ref: "v1" }}
+          onLocationChange={onLocationChange}
+        >
+          <Artifacts.RefPicker />
+          <Artifacts.BranchSheet />
+        </Artifacts>,
+      );
+
+      // Desktop RefPicker: open, verify branch/tag `v1` keep separate hashes, and pick default branch -> ref: "".
+      const trigger = screen.getByRole("combobox", { name: "Branch or tag" });
+      fireEvent.click(trigger);
+      const listbox = screen.getByRole("listbox");
+      expect(within(listbox).getByText("2222222")).toBeTruthy();
+      expect(within(listbox).getByText("3333333")).toBeTruthy();
+      fireEvent.click(within(listbox).getByText("trunk"));
+      expect(onLocationChange).toHaveBeenLastCalledWith(
+        {
+          repo: "site",
+          tab: "files",
+          ref: "",
+        },
+        { replace: false },
+      );
+
+      // Phone BranchSheet: open on default branch (`""`), type a custom ref, and press Enter.
+      onLocationChange.mockClear();
+      rerender(
+        <Artifacts
+          tree={tree}
+          commits={commits}
+          file={file}
+          refs={{ data: sampleRefs }}
+          location={{ repo: "site", tab: "files", ref: "" }}
+          onLocationChange={onLocationChange}
+        >
+          <Artifacts.RefPicker />
+          <Artifacts.BranchSheet />
+        </Artifacts>,
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Branch or tag: trunk" }),
+      );
+      const dialog = screen.getByRole("dialog", { name: "Switch branch" });
+      expect(within(dialog).getByText("Default · 1111111")).toBeTruthy();
+      const search = within(dialog).getByLabelText(
+        "Find a branch, tag or commit",
+      );
+      fireEvent.change(search, { target: { value: "release/9" } });
+      fireEvent.keyDown(search, { key: "Enter" });
+      expect(onLocationChange).toHaveBeenCalledWith(
+        {
+          repo: "site",
+          tab: "files",
+          ref: "release/9",
+        },
+        { replace: false },
+      );
     });
   });
 });

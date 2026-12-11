@@ -76,6 +76,12 @@ import {
 } from "./artifacts-repo-list";
 import { ArtifactsFileSheet, ArtifactsFileTree } from "./artifacts-file-tree";
 import { ArtifactsTokens } from "./artifacts-tokens";
+import {
+  useCurrentRef,
+  useRefChoices,
+  type RefChoice,
+  type RefChoiceGroup,
+} from "./artifacts-refs";
 import type {
   ArtifactsNewToken,
   ArtifactsRepo,
@@ -88,7 +94,6 @@ import {
   httpsRemote,
   joinPath,
   refLabel,
-  shortHash,
 } from "./artifacts-utils";
 
 /**
@@ -1380,11 +1385,6 @@ export function ArtifactsBreadcrumbs({ className }: { className?: string }) {
 }
 ArtifactsBreadcrumbs.displayName = "Artifacts.Breadcrumbs";
 
-interface RefGroup {
-  value: string;
-  items: string[];
-}
-
 /**
  * Branch and tag picker, as a Kumo `Combobox`: search the branches and
  * tags, or type any branch, tag or commit hash and press Enter. Each name
@@ -1401,66 +1401,21 @@ export function ArtifactsRefPicker({
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
-  const { location, props, labels, navigate } = useArtifacts();
+  const { location, labels } = useArtifacts();
   const [query, setQuery] = useState("");
+  const { current, currentChoice, groups, pick, refsError, refetchRefs } =
+    useRefChoices(query);
   if (!location) return null;
-  const refs = props.refs?.data;
-  const refsError = props.refs?.error;
-  const defaultBranch =
-    refs?.defaultBranch ?? props.repo?.data?.default_branch ?? "main";
-  const current = location.ref || defaultBranch;
-  const branches = refs?.branches.length
-    ? refs.branches.map((ref) => ref.name)
-    : [defaultBranch];
-  const tags = refs?.tags.map((ref) => ref.name) ?? [];
-  const known = new Set([...branches, ...tags]);
-  const typed = query.trim();
-  // Beside each name: its short hash, and Default on the default branch.
-  const hashes = new Map(
-    [...(refs?.branches ?? []), ...(refs?.tags ?? [])].map((ref) => [
-      ref.name,
-      shortHash(ref.hash),
-    ]),
-  );
-  const hintFor = (group: string, name: string) =>
-    group === labels.branches || group === labels.tags
-      ? [
-          group === labels.branches && name === defaultBranch
-            ? labels.defaultBranch
-            : "",
-          hashes.get(name) ?? "",
-        ]
-          .filter(Boolean)
-          .join(" · ")
-      : "";
-
-  const groups: RefGroup[] = [{ value: labels.branches, items: branches }];
-  if (tags.length > 0) groups.push({ value: labels.tags, items: tags });
-  if (!known.has(current)) {
-    groups.push({ value: labels.commitRef, items: [current] });
-  }
-  // Anything typed can be opened: a commit hash, or a ref not listed.
-  if (typed && !known.has(typed) && typed !== current) {
-    groups.push({ value: labels.goTo, items: [typed] });
-  }
-
-  const open = (next: string) => {
-    if (!next || next === current) return;
-    navigate(
-      {
-        repo: location.repo,
-        tab: location.tab,
-        ref: next === defaultBranch ? "" : next,
-      },
-      { focus: false },
-    );
-  };
 
   return (
     <div className={cn("w-44 min-w-0", className)}>
       <Combobox
         items={groups}
-        value={current}
+        filter={null}
+        value={currentChoice}
+        isItemEqualToValue={(item: RefChoice, value: RefChoice) =>
+          item.ref === value.ref
+        }
         size="sm"
         // Enter opens the top match, including a typed ref or hash.
         autoHighlight
@@ -1468,24 +1423,34 @@ export function ArtifactsRefPicker({
         onOpenChange={(next: boolean) => onOpenChange?.(next)}
         inputValue={query}
         onInputValueChange={(next: string) => setQuery(next)}
-        onValueChange={(next) => {
-          if (typeof next === "string") open(next);
+        onValueChange={(next: RefChoice | null) => {
+          if (next) pick(next.ref);
           setQuery("");
         }}
-        itemToStringLabel={(value: unknown) => refLabel(String(value))}
+        itemToStringLabel={(value: RefChoice) => refLabel(value.ref)}
+        itemToStringValue={(value: RefChoice) => value.key}
       >
         <Combobox.TriggerValue
           className="w-full"
           aria-label={labels.branchOrTag}
         >
-          {(value: unknown) => (
-            <span className="flex min-w-0 items-center gap-1.5">
-              <GitBranchIcon className="size-3.5 shrink-0 text-kumo-subtle" />
-              <span className="truncate font-mono text-xs">
-                {refLabel(typeof value === "string" ? value : current)}
+          {(value: unknown) => {
+            const shown =
+              value &&
+              typeof value === "object" &&
+              "ref" in value &&
+              typeof value.ref === "string"
+                ? value.ref
+                : current;
+            return (
+              <span className="flex min-w-0 items-center gap-1.5">
+                <GitBranchIcon className="size-3.5 shrink-0 text-kumo-subtle" />
+                <span className="truncate font-mono text-xs">
+                  {refLabel(shown)}
+                </span>
               </span>
-            </span>
-          )}
+            );
+          }}
         </Combobox.TriggerValue>
         <Combobox.Content className="w-72" align="start">
           <Combobox.Input
@@ -1499,11 +1464,8 @@ export function ArtifactsRefPicker({
                 variant="error"
                 description={labels.refsFailed}
                 action={
-                  props.refs?.refetch ? (
-                    <Banner.Action
-                      variant="secondary"
-                      onClick={props.refs.refetch}
-                    >
+                  refetchRefs ? (
+                    <Banner.Action variant="secondary" onClick={refetchRefs}>
                       {labels.tryAgain}
                     </Banner.Action>
                   ) : undefined
@@ -1513,32 +1475,24 @@ export function ArtifactsRefPicker({
           )}
           <Combobox.Empty>{labels.noRefMatches}</Combobox.Empty>
           <Combobox.List>
-            {(group: RefGroup) => (
-              <Combobox.Group key={group.value} items={group.items}>
+            {(group: RefChoiceGroup) => (
+              <Combobox.Group key={group.kind} items={group.items}>
                 <Combobox.GroupLabel>{group.value}</Combobox.GroupLabel>
                 <Combobox.Collection>
-                  {(name: string) => {
-                    const hint = hintFor(group.value, name);
-                    return (
-                      <Combobox.Item
-                        key={`${group.value}:${name}`}
-                        value={name}
-                      >
-                        <span className="flex min-w-0 items-baseline gap-2">
-                          <span className="truncate font-mono text-xs">
-                            {group.value === labels.goTo
-                              ? labels.goToRef(refLabel(name))
-                              : refLabel(name)}
-                          </span>
-                          {hint && (
-                            <span className="ml-auto shrink-0 text-xs text-kumo-subtle">
-                              {hint}
-                            </span>
-                          )}
+                  {(item: RefChoice) => (
+                    <Combobox.Item key={item.key} value={item}>
+                      <span className="flex min-w-0 items-baseline gap-2">
+                        <span className="truncate font-mono text-xs">
+                          {item.label}
                         </span>
-                      </Combobox.Item>
-                    );
-                  }}
+                        {item.hint && (
+                          <span className="ml-auto shrink-0 text-xs text-kumo-subtle">
+                            {item.hint}
+                          </span>
+                        )}
+                      </span>
+                    </Combobox.Item>
+                  )}
                 </Combobox.Collection>
               </Combobox.Group>
             )}
@@ -1557,20 +1511,16 @@ ArtifactsRefPicker.displayName = "Artifacts.RefPicker";
  * until you tap it; typing filters, and any ref or hash can be opened.
  */
 export function ArtifactsBranchSheet({ className }: { className?: string }) {
-  const { location, props, labels } = useArtifacts();
+  const { location, labels } = useArtifacts();
   const [open, setOpen] = useState(false);
   const ref = location?.ref;
   const [shown, setShown] = useState(ref);
+  const current = useCurrentRef();
   if (ref !== shown) {
     setShown(ref);
     setOpen(false);
   }
   if (!location) return null;
-  const current =
-    location.ref ||
-    props.refs?.data?.defaultBranch ||
-    props.repo?.data?.default_branch ||
-    "main";
   return (
     <>
       <Button
@@ -1601,81 +1551,16 @@ export function ArtifactsBranchSheet({ className }: { className?: string }) {
 ArtifactsBranchSheet.displayName = "Artifacts.BranchSheet";
 
 function BranchSheetBody({ close }: { close: () => void }) {
-  const { location, props, labels, navigate } = useArtifacts();
+  const { location, labels } = useArtifacts();
   const [query, setQuery] = useState("");
   const rows = useRef<HTMLDivElement>(null);
+  const { groups, pick, refsError, refetchRefs } = useRefChoices(query);
   if (!location) return null;
-  const refs = props.refs?.data;
-  const defaultBranch =
-    refs?.defaultBranch ?? props.repo?.data?.default_branch ?? "main";
-  const current = location.ref || defaultBranch;
-  const branches = refs?.branches.length
-    ? refs.branches
-    : [{ name: defaultBranch, hash: "" }];
-  const tags = refs?.tags ?? [];
-  const typed = query.trim();
-  const matches = (name: string) =>
-    !typed || name.toLowerCase().includes(typed.toLowerCase());
-  const known = new Set([...branches, ...tags].map((item) => item.name));
 
-  const pick = (next: string) => {
+  const onPick = (next: string) => {
     close();
-    if (next === current) return;
-    navigate(
-      {
-        repo: location.repo,
-        tab: location.tab,
-        ref: next === defaultBranch ? "" : next,
-      },
-      { focus: false },
-    );
+    pick(next);
   };
-  const row = (name: string, hint?: string, text = refLabel(name)) => (
-    <li key={name}>
-      <button
-        type="button"
-        data-artifacts-row=""
-        onKeyDown={onRowKeyDown}
-        data-current={name === current ? "" : undefined}
-        aria-current={name === current ? "true" : undefined}
-        className={SHEET_ROW_CLASSES}
-        onClick={() => pick(name)}
-      >
-        <span className="grid min-w-0 flex-1">
-          <span className="truncate font-mono text-sm">{text}</span>
-          {hint && (
-            <span className="truncate text-sm font-normal text-kumo-subtle">
-              {hint}
-            </span>
-          )}
-        </span>
-        {name === current && (
-          <CheckIcon aria-hidden className="size-5 shrink-0" />
-        )}
-      </button>
-    </li>
-  );
-  const branchRows = branches
-    .filter((item) => matches(item.name))
-    .map((item) => {
-      const hash = item.hash ? shortHash(item.hash) : "";
-      return row(
-        item.name,
-        item.name === defaultBranch
-          ? [labels.defaultBranch, hash].filter(Boolean).join(" · ")
-          : hash,
-      );
-    });
-  const tagRows = tags
-    .filter((item) => matches(item.name))
-    .map((item) => row(item.name, shortHash(item.hash)));
-  // A commit open by hash, and anything typed that isn't listed.
-  const otherRows = [
-    ...(!known.has(current) ? [row(current)] : []),
-    ...(typed && !known.has(typed) && typed !== current
-      ? [row(typed, undefined, labels.goToRef(refLabel(typed)))]
-      : []),
-  ];
 
   return (
     <div className={SHEET_BODY_CLASSES}>
@@ -1692,13 +1577,13 @@ function BranchSheetBody({ close }: { close: () => void }) {
           }
         }}
       />
-      {props.refs?.error && (
+      {refsError && (
         <Banner
           variant="error"
           description={labels.refsFailed}
           action={
-            props.refs.refetch ? (
-              <Banner.Action variant="secondary" onClick={props.refs.refetch}>
+            refetchRefs ? (
+              <Banner.Action variant="secondary" onClick={refetchRefs}>
                 {labels.tryAgain}
               </Banner.Action>
             ) : undefined
@@ -1706,14 +1591,38 @@ function BranchSheetBody({ close }: { close: () => void }) {
         />
       )}
       <div ref={rows} data-artifacts-rows="">
-        <ArtifactsSheetGroup title={labels.branches}>
-          {branchRows}
-        </ArtifactsSheetGroup>
-        <ArtifactsSheetGroup title={labels.tags}>{tagRows}</ArtifactsSheetGroup>
-        <ArtifactsSheetGroup title={labels.commitRef}>
-          {otherRows}
-        </ArtifactsSheetGroup>
-        {branchRows.length + tagRows.length + otherRows.length === 0 && (
+        {groups.map((group) => (
+          <ArtifactsSheetGroup key={group.kind} title={group.value}>
+            {group.items.map((item) => (
+              <li key={item.key}>
+                <button
+                  type="button"
+                  data-artifacts-row=""
+                  onKeyDown={onRowKeyDown}
+                  data-current={item.current ? "" : undefined}
+                  aria-current={item.current ? "true" : undefined}
+                  className={SHEET_ROW_CLASSES}
+                  onClick={() => onPick(item.ref)}
+                >
+                  <span className="grid min-w-0 flex-1">
+                    <span className="truncate font-mono text-sm">
+                      {item.label}
+                    </span>
+                    {item.hint && (
+                      <span className="truncate text-sm font-normal text-kumo-subtle">
+                        {item.hint}
+                      </span>
+                    )}
+                  </span>
+                  {item.current && (
+                    <CheckIcon aria-hidden className="size-5 shrink-0" />
+                  )}
+                </button>
+              </li>
+            ))}
+          </ArtifactsSheetGroup>
+        ))}
+        {groups.length === 0 && (
           <p className="m-0 py-6 text-center text-sm text-kumo-subtle">
             {labels.noRefMatches}
           </p>

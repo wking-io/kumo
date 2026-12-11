@@ -28,6 +28,7 @@ import {
   useNeed,
   type PartProps,
 } from "./artifacts-context";
+import { useCurrentRef } from "./artifacts-refs";
 import {
   baseName,
   findPaths,
@@ -319,6 +320,7 @@ export function ArtifactsFileSheet({ className }: { className?: string }) {
     ? `${location.ref}\n${location.file ?? location.path}`
     : "";
   const [shown, setShown] = useState(place);
+  const ref = useCurrentRef();
   if (place !== shown) {
     setShown(place);
     setOpen(false);
@@ -331,11 +333,6 @@ export function ArtifactsFileSheet({ className }: { className?: string }) {
   const path = file ?? location.path;
   const folder = parentPath(path);
   const name = baseName(path) || location.repo;
-  const ref =
-    location.ref ||
-    props.refs?.data?.defaultBranch ||
-    props.repo?.data?.default_branch ||
-    "main";
   const count = props.paths?.data?.length;
 
   return (
