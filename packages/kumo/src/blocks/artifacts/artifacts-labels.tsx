@@ -70,17 +70,15 @@ export interface ArtifactsLabels {
   // Clone menu
   clone: string;
   cloneTitle: (repo: string) => string;
+  cloneDescription: string;
+  copyCloneCommand: string;
   noRemote: string;
   noRemoteDescription: string;
   gitUrl: string;
-  gitWithToken: string;
-  gitWithTokenHint: (scope: "read" | "write") => string;
   tokenFailed: string;
-  copy: string;
   copyRow: (name: string) => string;
   copied: string;
   copiedUntil: (time: string) => string;
-  showCommand: string;
   // Tabs and path bar
   repositoryTabs: string;
   files: string;
@@ -271,21 +269,16 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   // Clone menu
   clone: "Clone",
   cloneTitle: (repo: string) => `Clone ${repo}`,
+  cloneDescription: "Mints a 1-hour token on copy. Never shown.",
+  copyCloneCommand: "Copy clone command",
   noRemote: "No remote",
   noRemoteDescription:
     "This repository has no git remote URL, so there is nothing to clone.",
   gitUrl: "Git URL",
-  gitWithToken: "Git clone with a token",
-  gitWithTokenHint: (scope: "read" | "write") =>
-    scope === "write"
-      ? "Mints a 1-hour read-write token when you copy. Not shown."
-      : "Mints a 1-hour read-only token when you copy. Not shown.",
-  tokenFailed: "Couldn't get a token",
-  copy: "Copy",
+  tokenFailed: "Couldn't mint a token. Try again or copy the URL below.",
   copyRow: (name: string) => `Copy ${name}`,
   copied: "Copied",
-  copiedUntil: (time: string) => `Copied. Works until ${time}.`,
-  showCommand: "Show command",
+  copiedUntil: (time: string) => `Copied · works until ${time}`,
 
   // Tabs and path bar
   repositoryTabs: "Repository",

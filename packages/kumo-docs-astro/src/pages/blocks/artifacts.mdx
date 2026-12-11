@@ -89,8 +89,8 @@ import { Artifacts } from "./components/kumo/artifacts/artifacts";
 
   <p>
     That gives the repository list, folders with their README (read through
-    <code> file</code>), the file view, the history with each commit's message
-    and author, and the clone menu. Each extra adds one thing:
+    <code> file</code>), the file view, and the history with each commit's
+    message and author. Each extra adds one thing:
   </p>
 
 | Add | For |
@@ -100,7 +100,7 @@ import { Artifacts } from "./components/kumo/artifacts/artifacts";
 | `commit` | A commit's touched files. Without it, a commit shows its message, author and parent |
 | `tokens` | The Tokens tab. Without it, there is no tab |
 | `onCreateRepo`, `onForkRepo`, `onDeleteRepo` | New repository, Fork, Delete |
-| `onCreateToken` | "Git clone with a token" row in the clone popover |
+| `onCreateToken` | The Clone button and popover (hidden without it); mints read-write with `allowWriteTokens` or read-only without |
 
   <p>
     A control shows only when the block has what it needs. A deep link to a
@@ -1131,7 +1131,7 @@ async function gravatar(email: string) {
 | `RepoHeader` | `namespace / repo` crumbs (the namespace goes back to its list, with a caret that switches namespace when there are several; the name switches repository with `repos`) with the ⋮ menu and Clone at the right of their row, then the full-width name and description. Below `sm`: a back arrow, the name, ⋮ and an icon-only Clone on one row, and the description on one line, only on folders. `actions` replaces the menu and Clone | `repo` |
 | `RepoMenu` | ⋮ menu with Fork (with `onForkRepo`) and Delete (with `onDeleteRepo`), each opening a dialog. Below `sm` it opens a bottom sheet: Fork, Tokens, then Copy path and Download for the open file, then Delete | |
 | `ForkButton`, `DeleteButton` | Fork and Delete as buttons that open the same dialogs; take `variant`, `size`, `className`, `label` | |
-| `CloneButton` | Clone popover without an arrow (a bottom sheet below `sm`): Git-first list with a token-minting clone row (when `onCreateToken` is given, minting read-write with `allowWriteTokens` or read-only without) and the Git URL, plus "Show command"; takes `variant`, `size`, `className`, `label`, `compactOnPhone` | |
+| `CloneButton` | Hidden when `onCreateToken` is omitted. Clone popover without an arrow (a `LayerDialog` bottom sheet below `sm`): primary "Copy clone command" CTA (mints lazily with `allowWriteTokens ? "write" : "read"`, flips in-place to `"Copied · works until <time>"` via `<output>`) and Kumo's `ClipboardText` for the Git URL; takes `variant`, `size`, `className`, `label`, `compactOnPhone` | |
 | `RepoTabs` | Files, Commits (with `commits`), Tokens (with `tokens`) | `tab` |
 | `PathBar` | `RefPicker`, `Breadcrumbs` below the root, and Find a file (with `paths`): a ghost button that grows into the search field. Below `sm`: `BranchSheet` and `FileSheet` | `tab` |
 | `RefPicker` | Search branches and tags (each with its short hash, the default marked), or type any ref or hash | |

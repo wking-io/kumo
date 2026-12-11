@@ -10,6 +10,7 @@ import {
   type RefObject,
 } from "react";
 import {
+  ArrowClockwiseIcon,
   CaretDownIcon,
   CaretLeftIcon,
   CaretUpDownIcon,
@@ -24,6 +25,7 @@ import {
   LockSimpleIcon,
   TerminalIcon,
   TrashIcon,
+  WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { Banner } from "../../components/banner";
 import { Breadcrumbs } from "../../components/breadcrumbs";
@@ -32,7 +34,7 @@ import {
   buttonVariants,
   type ButtonProps,
 } from "../../components/button";
-import { Collapsible } from "../../components/collapsible";
+import { ClipboardText } from "../../components/clipboard-text";
 import { Dialog } from "../../components/dialog";
 import { DropdownMenu } from "../../components/dropdown";
 import { Input } from "../../components/input";
@@ -843,8 +845,11 @@ function CloneSheet({ open, onOpenChange, finalFocus }: ActionDialogProps) {
         <LayerDialog.Title>
           {labels.cloneTitle(location?.repo ?? "")}
         </LayerDialog.Title>
+        <LayerDialog.Description>
+          {labels.cloneDescription}
+        </LayerDialog.Description>
         <LayerDialog.Body>
-          <div className="grid gap-3">{open && <CloneBody />}</div>
+          <div className="grid gap-3.5">{open && <CloneBody size="lg" />}</div>
         </LayerDialog.Body>
       </LayerDialog.Content>
     </LayerDialog>
@@ -1013,66 +1018,24 @@ function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
 }
 
 // =============================================================================
-// CloneButton: Git-first list — token clone command (optional) and Git URL
+// CloneButton: Primary CTA ("Copy clone command") + Kumo ClipboardText Git URL
 // =============================================================================
 
-type CloneRowId = "token" | "url";
+const COPIED_RESET_MS = 2500;
 
-function CloneRow({
-  title,
-  hint,
-  hintClassName,
-  hintTitle,
-  actionLabel,
-  actionAriaLabel,
-  copied,
-  loading,
-  onAction,
+function ClonePanel({
+  repo,
+  size = "base",
 }: {
-  title: string;
-  hint: string;
-  hintClassName?: string;
-  hintTitle?: string;
-  actionLabel: string;
-  actionAriaLabel: string;
-  copied?: boolean;
-  loading?: boolean;
-  onAction: () => void;
+  repo: ArtifactsRepo;
+  size?: "base" | "lg";
 }) {
-  return (
-    <li className="flex items-center justify-between gap-3 px-3 py-2.5">
-      <div className="grid min-w-0 flex-1 gap-0.5">
-        <span className="text-sm font-medium text-kumo-default">{title}</span>
-        <span
-          className={cn("text-xs text-kumo-subtle", hintClassName)}
-          title={hintTitle}
-        >
-          {hint}
-        </span>
-      </div>
-      <Button
-        size="sm"
-        variant="secondary"
-        className="shrink-0"
-        loading={loading}
-        icon={copied ? <CheckIcon /> : <CopyIcon />}
-        aria-label={actionAriaLabel}
-        onClick={onAction}
-      >
-        {actionLabel}
-      </Button>
-    </li>
-  );
-}
-
-function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
   const { props, labels, target, namespace } = useArtifacts();
   const { onCreateToken, allowWriteTokens, getCloneCommands } = props;
   const [token, setToken] = useState<ArtifactsNewToken>();
   const [minting, setMinting] = useState(false);
   const [tokenError, setTokenError] = useState<string>();
-  const [copiedRow, setCopiedRow] = useState<CloneRowId | null>(null);
-  const [status, setStatus] = useState<string>();
+  const [copiedText, setCopiedText] = useState<string>();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -1089,27 +1052,6 @@ function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
   }
 
   const activeScope: ArtifactsTokenScope = allowWriteTokens ? "write" : "read";
-
-  // Non-secret command template: never pass a token here so "Show command" never renders one.
-  const previewInput = { repo, remote, namespace: namespace ?? undefined };
-  const commands = {
-    ...defaultCloneCommands(previewInput),
-    ...getCloneCommands?.(previewInput),
-  };
-
-  const markCopied = (row: CloneRowId, announcement: string) => {
-    setCopiedRow(row);
-    setStatus(announcement);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setCopiedRow(null), 1600);
-  };
-
-  const copyPlain = (row: CloneRowId, text: string, announcement: string) => {
-    void navigator.clipboard.writeText(text).then(
-      () => markCopied(row, announcement),
-      () => {},
-    );
-  };
 
   const copyWithToken = async () => {
     if (minting || !onCreateToken || !target) return;
@@ -1171,9 +1113,15 @@ function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
           hour: "numeric",
           minute: "2-digit",
         });
-        markCopied("token", labels.copiedUntil(time));
+        setCopiedText(labels.copiedUntil(time));
+        clearTimeout(timer.current);
+        timer.current = setTimeout(
+          () => setCopiedText(undefined),
+          COPIED_RESET_MS,
+        );
       }
     } catch (cause) {
+      setCopiedText(undefined);
       setTokenError(errorText(cause, labels.tokenFailed));
     } finally {
       setMinting(false);
@@ -1182,64 +1130,58 @@ function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
 
   return (
     <>
-      <ul className="m-0 list-none divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline bg-kumo-base p-0">
-        {onCreateToken && (
-          <CloneRow
-            title={labels.gitWithToken}
-            hint={tokenError ?? labels.gitWithTokenHint(activeScope)}
-            hintClassName={tokenError ? "text-kumo-danger" : undefined}
-            copied={copiedRow === "token"}
-            loading={minting}
-            actionLabel={
-              tokenError
-                ? labels.tryAgain
-                : copiedRow === "token"
-                  ? labels.copied
-                  : labels.copy
-            }
-            actionAriaLabel={
-              tokenError ? labels.tryAgain : labels.copyRow(labels.gitWithToken)
-            }
-            onAction={() => {
-              void copyWithToken();
-            }}
-          />
-        )}
-        <CloneRow
-          title={labels.gitUrl}
-          hint={remote}
-          hintClassName="truncate font-mono"
-          hintTitle={remote}
-          copied={copiedRow === "url"}
-          actionLabel={copiedRow === "url" ? labels.copied : labels.copy}
-          actionAriaLabel={labels.copyRow(labels.gitUrl)}
-          onAction={() => copyPlain("url", remote, labels.copied)}
+      <div className="relative">
+        <Button
+          variant="primary"
+          size={size}
+          className={cn(
+            "w-full justify-center transition-opacity duration-150 motion-reduce:transition-none",
+            copiedText && "opacity-0",
+          )}
+          loading={minting}
+          icon={tokenError ? <ArrowClockwiseIcon /> : <CopyIcon />}
+          onClick={() => {
+            void copyWithToken();
+          }}
+        >
+          {tokenError ? labels.tryAgain : labels.copyCloneCommand}
+        </Button>
+        <output
+          aria-live="polite"
+          className={
+            copiedText
+              ? "pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5 rounded-lg border border-kumo-success/30 bg-kumo-success-tint px-3 text-sm font-medium text-kumo-success"
+              : "sr-only"
+          }
+        >
+          {copiedText && (
+            <CheckIcon aria-hidden="true" className="size-4 shrink-0" />
+          )}
+          {copiedText ?? ""}
+        </output>
+      </div>
+
+      {tokenError && (
+        <Banner
+          role="alert"
+          variant="error"
+          size="sm"
+          icon={<WarningCircleIcon size={16} />}
+          description={tokenError}
         />
-      </ul>
-
-      <output
-        aria-live="polite"
-        className={cn("block text-xs text-kumo-subtle", !status && "sr-only")}
-      >
-        {status ?? ""}
-      </output>
-
-      {onCreateToken && (
-        <Collapsible.Root>
-          <Collapsible.DefaultTrigger className="text-xs font-medium text-kumo-subtle hover:text-kumo-default">
-            {labels.showCommand}
-          </Collapsible.DefaultTrigger>
-          <Collapsible.Panel className="mt-2">
-            <pre
-              // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
-              tabIndex={0}
-              className="m-0 max-h-40 overflow-auto rounded-md bg-kumo-recessed p-2.5 font-mono text-xs break-all whitespace-pre-wrap text-kumo-default ring ring-kumo-hairline"
-            >
-              {commands.git}
-            </pre>
-          </Collapsible.Panel>
-        </Collapsible.Root>
       )}
+
+      <div className="grid gap-1.5">
+        <span className="text-xs font-medium text-kumo-subtle">
+          {labels.gitUrl}
+        </span>
+        <ClipboardText
+          text={remote}
+          size={size}
+          className="w-full"
+          labels={{ copyAction: labels.copyRow(labels.gitUrl) }}
+        />
+      </div>
     </>
   );
 }
@@ -1250,9 +1192,10 @@ export interface ArtifactsCloneButtonProps extends ArtifactsActionButtonProps {
 }
 
 /**
- * Clone, in a popover without an arrow (a bottom sheet below `sm`): Git-first
- * list with a token-minting clone command when `onCreateToken` is given, and
- * the Git URL.
+ * Clone, in a popover without an arrow (a bottom sheet below `sm`): primary
+ * "Copy clone command" CTA that mints a short-lived token lazily on click,
+ * followed by Kumo's `ClipboardText` for the Git URL. Hidden when
+ * `onCreateToken` is not provided.
  */
 export function ArtifactsCloneButton({
   variant = "primary",
@@ -1265,7 +1208,7 @@ export function ArtifactsCloneButton({
   const [popover, setPopover] = useState(false);
   const [sheet, setSheet] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  if (!location) return null;
+  if (!location || !props.onCreateToken) return null;
   const repo = props.repo;
   const text = label ?? labels.clone;
 
@@ -1306,10 +1249,15 @@ export function ArtifactsCloneButton({
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Positioner side="bottom" align="end" sideOffset={6}>
-            <Popover.Popup className="grid w-[min(28rem,calc(100vw-2rem))] gap-3 p-4">
-              <Popover.Title className="m-0 text-sm font-semibold text-kumo-default">
-                {labels.cloneTitle(location.repo)}
-              </Popover.Title>
+            <Popover.Popup className="grid w-[min(22rem,calc(100vw-2rem))] gap-3 p-4">
+              <div className="grid gap-0.5">
+                <Popover.Title className="m-0 text-sm leading-5 font-semibold text-kumo-default">
+                  {labels.cloneTitle(location.repo)}
+                </Popover.Title>
+                <Popover.Description className="m-0 text-xs leading-4 text-kumo-subtle">
+                  {labels.cloneDescription}
+                </Popover.Description>
+              </div>
               {popover && <CloneBody />}
             </Popover.Popup>
           </Popover.Positioner>
@@ -1321,12 +1269,12 @@ export function ArtifactsCloneButton({
 }
 
 /** The clone panel once the repository has loaded. */
-function CloneBody() {
+function CloneBody({ size = "base" }: { size?: "base" | "lg" }) {
   const { props } = useArtifacts();
   const repo = props.repo;
   return repo?.data ? (
     // Keyed by repo, so a token minted for one never shows for the next.
-    <ClonePanel key={repo.data.name} repo={repo.data} />
+    <ClonePanel key={repo.data.name} repo={repo.data} size={size} />
   ) : repo?.error ? (
     <Banner variant="error" description={repo.error.message} />
   ) : (

@@ -434,6 +434,7 @@ describe("Artifacts", () => {
     renderBlock({
       repo: { data: { name: "site", remote: "https://example.com/site.git" } },
       defaultLocation: { repo: "site", file: "README.md" },
+      onCreateToken: vi.fn(),
       onDeleteRepo: vi.fn(),
     });
 
@@ -745,12 +746,7 @@ describe("Artifacts", () => {
     expect(withoutToken.git).not.toContain("art_secret");
   });
 
-  it("shows Git URL row only without onCreateToken, with no arrow and no cf or Agent rows", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText },
-      configurable: true,
-    });
+  it("hides Clone when onCreateToken is omitted", () => {
     renderBlock({
       repo: {
         data: {
@@ -761,30 +757,10 @@ describe("Artifacts", () => {
       defaultLocation: { repo: "site" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Clone" }));
-    expect(await screen.findByText("Clone site")).toBeTruthy();
-    expect(document.querySelector('[data-kumo-part="arrow"]')).toBeNull();
-    expect(screen.getByText("Git URL")).toBeTruthy();
-    expect(screen.queryByText("Git clone with a token")).toBeNull();
-    expect(screen.queryByText(/Clone with cf/i)).toBeNull();
-    expect(screen.queryByText(/Prompt for your agent/i)).toBeNull();
-    expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Show command" })).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Copy Git URL" }));
-    await waitFor(() => {
-      expect(writeText).toHaveBeenCalledWith(
-        "https://x.artifacts.cloudflare.net/git/site.git",
-      );
-      const live = screen
-        .getAllByRole("status")
-        .find((el) => el.textContent === "Copied");
-      expect(live).toBeTruthy();
-      expect(live?.getAttribute("aria-live")).toBe("polite");
-    });
+    expect(screen.queryByRole("button", { name: "Clone" })).toBeNull();
   });
 
-  it("mints a write token with allowWriteTokens, renders no push checkbox, reuses while open, and never renders plaintext", async () => {
+  it("mints a write token with allowWriteTokens, renders no scope toggle or arrow, copies Git URL via ClipboardText, reuses while open, and never renders plaintext", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
@@ -810,23 +786,23 @@ describe("Artifacts", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Clone" }));
-    const copyToken = await screen.findByRole("button", {
-      name: "Copy Git clone with a token",
+    const copyCommand = await screen.findByRole("button", {
+      name: "Copy clone command",
     });
 
+    expect(document.querySelector('[data-kumo-part="arrow"]')).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(
-      screen.getByText(
-        "Mints a 1-hour read-write token when you copy. Not shown.",
-      ),
+      screen.getByText("Mints a 1-hour token on copy. Never shown."),
     ).toBeTruthy();
+    expect(screen.getByText("Git URL")).toBeTruthy();
 
-    fireEvent.click(copyToken);
+    fireEvent.click(copyCommand);
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledWith(
         expect.stringContaining("Authorization: Bearer art_write_secret"),
       );
-      const live = screen.getByText(/^Copied\. Works until .+\.$/);
+      const live = screen.getByText(/^Copied · works until .+$/);
       expect(live.tagName).toBe("OUTPUT");
       expect(live.getAttribute("aria-live")).toBe("polite");
     });
@@ -835,19 +811,23 @@ describe("Artifacts", () => {
       namespace: "acme",
       repo: "site",
     });
-
-    // Plaintext token is never shown on screen, even inside "Show command".
-    fireEvent.click(screen.getByRole("button", { name: "Show command" }));
-    expect(await screen.findByText(/\$ARTIFACTS_TOKEN/)).toBeTruthy();
     expect(document.body.textContent).not.toContain("art_write_secret");
 
     // Copying again while the popover stays open reuses the token.
-    fireEvent.click(copyToken);
+    fireEvent.click(copyCommand);
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
     expect(onCreateToken).toHaveBeenCalledTimes(1);
+
+    // Kumo ClipboardText copies the Git URL underneath.
+    fireEvent.click(screen.getByRole("button", { name: "Copy Git URL" }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenLastCalledWith(
+        "https://x.artifacts.cloudflare.net/git/site.git",
+      ),
+    );
   });
 
-  it("mints a read token and renders no checkbox without allowWriteTokens", async () => {
+  it("mints a read token and renders no toggle without allowWriteTokens", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
@@ -872,18 +852,13 @@ describe("Artifacts", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Clone" }));
-    const copyToken = await screen.findByRole("button", {
-      name: "Copy Git clone with a token",
+    const copyCommand = await screen.findByRole("button", {
+      name: "Copy clone command",
     });
 
     expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(
-      screen.getByText(
-        "Mints a 1-hour read-only token when you copy. Not shown.",
-      ),
-    ).toBeTruthy();
 
-    fireEvent.click(copyToken);
+    fireEvent.click(copyCommand);
     await waitFor(() => {
       expect(onCreateToken).toHaveBeenCalledWith("read", {
         namespace: "acme",
@@ -896,7 +871,7 @@ describe("Artifacts", () => {
     expect(document.body.textContent).not.toContain("art_readonly_secret");
   });
 
-  it("shows a red subline with Try again on mint error while Git URL still works", async () => {
+  it("shows a danger banner with Try again on mint error while Git URL still works", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
@@ -925,15 +900,16 @@ describe("Artifacts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clone" }));
     fireEvent.click(
       await screen.findByRole("button", {
-        name: "Copy Git clone with a token",
+        name: "Copy clone command",
       }),
     );
 
-    expect(await screen.findByText("Token limit reached")).toBeTruthy();
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByText("Token limit reached")).toBeTruthy();
     const retry = screen.getByRole("button", { name: "Try again" });
     expect(retry).toBeTruthy();
 
-    // Git URL row still works while the token row is in error.
+    // Git URL ClipboardText still works while the primary CTA is in error.
     fireEvent.click(screen.getByRole("button", { name: "Copy Git URL" }));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(

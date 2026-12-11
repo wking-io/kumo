@@ -149,7 +149,9 @@ export function ArtifactsFiles({
       <ArtifactsEmpty
         icon={<TerminalIcon size={32} />}
         title={labels.emptyRepository}
-        description={labels.emptyRepositoryHint}
+        description={
+          props.onCreateToken ? labels.emptyRepositoryHint : undefined
+        }
         contents={emptyActions}
       />
     );

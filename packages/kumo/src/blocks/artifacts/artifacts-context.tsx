@@ -437,8 +437,10 @@ export interface ArtifactsProps {
   /** Shows Delete. Resolve once the repository is gone; the block goes back to the list. */
   onDeleteRepo?: (repo: string, target: ArtifactsRepoTarget) => Promise<void>;
   /**
-   * Shows the "Git clone with a token" row in the clone popover. Mint the
-   * token on your server, after checking the user may use the repo.
+   * Shows the Clone button and mints a short-lived token when the user clicks
+   * "Copy clone command". Omit when the user cannot clone the repository:
+   * `Artifacts.CloneButton` renders nothing without it. Mint the token on your
+   * server, after checking the user may use the repo.
    */
   onCreateToken?: (
     scope: ArtifactsTokenScope,
