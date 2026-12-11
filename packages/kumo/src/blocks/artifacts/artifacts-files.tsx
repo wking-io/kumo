@@ -391,30 +391,36 @@ export function ArtifactsBranchCommit({
   return (
     <div
       data-artifacts-branch-commit="line"
-      className={cn("flex min-w-0 items-center gap-2 pl-1 text-xs", className)}
+      className={cn(
+        "@container flex min-w-0 flex-1 items-center gap-2 overflow-hidden pl-1 text-xs",
+        className,
+      )}
     >
       <span aria-hidden className="h-4 w-px shrink-0 bg-kumo-hairline" />
-      <div className="relative flex min-w-0 items-center gap-2 pl-1">
+      <div className="relative flex max-w-full min-w-0 items-center gap-2 overflow-hidden pl-1">
         <ArtifactsAuthorLabel
           person={head.author}
-          className="max-w-44 shrink-0"
+          className="max-w-44 min-w-0"
         />
         <ArtifactsLink
           to={target}
           title={commitSubject}
-          className="min-w-0 cursor-pointer truncate text-kumo-default after:absolute after:inset-0 hover:underline focus-visible:outline-none focus-visible:after:rounded-sm focus-visible:after:ring-2 focus-visible:after:ring-kumo-brand"
+          className="min-w-0 cursor-pointer truncate text-kumo-default after:absolute after:inset-0 hover:underline focus-visible:outline-none focus-visible:after:rounded-sm focus-visible:after:ring-2 focus-visible:after:ring-kumo-brand focus-visible:after:ring-inset"
         >
           {commitSubject}
         </ArtifactsLink>
-        <span className="shrink-0 font-mono text-kumo-subtle">
+        <span className="hidden shrink-0 font-mono text-kumo-subtle @[22rem]:inline">
           {shortHash(head.hash)}
         </span>
-        <span aria-hidden className="shrink-0 text-kumo-inactive">
+        <span
+          aria-hidden
+          className="hidden shrink-0 text-kumo-inactive @[22rem]:inline"
+        >
           ·
         </span>
         <TimeAgo
           time={head.committedAt}
-          className="shrink-0 whitespace-nowrap text-kumo-subtle"
+          className="hidden shrink-0 whitespace-nowrap text-kumo-subtle @[14rem]:inline"
         />
       </div>
     </div>

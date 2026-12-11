@@ -404,13 +404,13 @@ function Browser({ namespaces }: { namespaces: string[] }) {
     tokens.
   </p>
   <p>
-    <strong>Hooks instead?</strong> Some SDK hooks pass in as resources:
-    <code> repos={"{useRepos(ns)}"}</code>, <code>repo</code> and
-    <code> refs</code>, and <code>{"{ ...useCommits(ns, repo), loadMore: commits.loadOlder }"}</code>
-    for commits. Folders and files don't: the block asks by path, while
-    <code> useTree</code> reads by tree hash. Use the loaders above for
-    <code> tree</code>, <code>file</code> and <code>paths</code>; a root can
-    mix resources and loaders.
+    <strong>Hooks instead?</strong> SDK hooks pass in as resources too:
+    <code> repos={"{useRepos(ns)}"}</code>, <code>repo</code>,
+    <code> refs</code>, <code>tree</code> (<code>useTree</code> reads by
+    <code> {"{ ref, path }"}</code> as well as by tree hash), and
+    <code>{"{ ...useCommits(ns, repo), loadMore: commits.loadOlder }"}</code>
+    for commits. Loaders still keep <code>file</code> (with <code>rawUrl</code>)
+    and <code>paths</code> lazy; a root can mix resources and loaders.
   </p>
 </ComponentSection>
 

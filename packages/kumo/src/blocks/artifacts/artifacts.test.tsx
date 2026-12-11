@@ -1844,5 +1844,63 @@ describe("Artifacts", () => {
         document.querySelector("[data-artifacts-branch-commit]"),
       ).toBeNull();
     });
+
+    it("keeps the inline commit clipped inside its own containing block and yields to expanded search", () => {
+      const onLocationChange = vi.fn();
+      renderBlock({
+        location: { repo: "site" },
+        paths: { data: ["README.md", "src/index.ts"] },
+        commits: {
+          data: {
+            items: [
+              {
+                hash: "a".repeat(40),
+                message:
+                  "A very long commit subject that must truncate instead of overflowing over the search button",
+                author: {
+                  name: "Workers AI agent with a long name",
+                  email: "agent@example.com",
+                },
+                committedAt: "2026-01-01T00:00:00Z",
+              },
+            ],
+          },
+        },
+        onLocationChange,
+      });
+
+      const pathBar = document.querySelector<HTMLElement>(
+        '[data-artifacts-part="path-bar"]',
+      )!;
+      const line = pathBar.querySelector<HTMLElement>(
+        '[data-artifacts-branch-commit="line"]',
+      )!;
+      const link = within(line).getByRole("button", {
+        name: /A very long commit subject/,
+      });
+      const containingBlock = link.parentElement!;
+
+      expect(line.className).toContain("min-w-0");
+      expect(line.className).toContain("flex-1");
+      expect(line.className).toContain("overflow-hidden");
+      expect(containingBlock.className).toContain("relative");
+      expect(containingBlock.className).toContain("overflow-hidden");
+
+      const trigger = pathBar.querySelector<HTMLButtonElement>(
+        "[data-artifacts-finder-trigger]",
+      )!;
+      expect(line.contains(trigger)).toBe(false);
+
+      fireEvent.click(trigger);
+      expect(onLocationChange).not.toHaveBeenCalled();
+      expect(
+        pathBar.querySelector("[data-artifacts-branch-commit]"),
+      ).toBeNull();
+      expect(
+        pathBar
+          .querySelector("[data-artifacts-search]")
+          ?.hasAttribute("data-open"),
+      ).toBe(true);
+    });
   });
 });
