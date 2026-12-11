@@ -26,6 +26,7 @@ import {
   TerminalIcon,
   TrashIcon,
   WarningCircleIcon,
+  XIcon,
 } from "@phosphor-icons/react";
 import {
   Banner,
@@ -157,12 +158,12 @@ export function ArtifactsRepoContent() {
         />
       </div>
       <div className="min-w-0">
-        {location.file ? (
-          <ArtifactsFileView />
-        ) : asReadme ? (
+        {location.file || asReadme ? (
           <>
-            <ArtifactsHeadCommit className="sm:hidden" avatarOnly />
-            <ArtifactsFileView readme />
+            {!location.file && (
+              <ArtifactsHeadCommit className="sm:hidden" avatarOnly />
+            )}
+            <ArtifactsFileView readme={!location.file} />
           </>
         ) : (
           <ArtifactsFiles />
@@ -974,20 +975,49 @@ function ForkForm({
   );
 }
 
-/** Asks to confirm, as Kumo's alert dialog: an outside click does not close it. */
+/**
+ * Asks to confirm by typing the repository name, aligned with Kumo's
+ * DeleteResource block; uses `alertdialog` so an outside click does not close it.
+ */
 function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
   const { location, props, labels, navigate, target } = useArtifacts();
+  const [confirmationInput, setConfirmationInput] = useState("");
+  const [copied, setCopied] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
-  const name = location?.repo ?? "";
+  const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
 
-  const remove = async () => {
-    if (!props.onDeleteRepo || !target) return;
+  const name = location?.repo ?? "";
+  const isConfirmed = confirmationInput === name && name.length > 0;
+
+  const reset = () => {
+    setConfirmationInput("");
+    setCopied(false);
+    clearTimeout(copyTimer.current);
+    setError(undefined);
+  };
+
+  const handleCopy = () => {
+    void navigator.clipboard.writeText(name).then(
+      () => {
+        setCopied(true);
+        clearTimeout(copyTimer.current);
+        copyTimer.current = setTimeout(() => setCopied(false), 1500);
+      },
+      () => {},
+    );
+  };
+
+  const remove = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!isConfirmed || pending || !props.onDeleteRepo || !target) return;
     setPending(true);
     setError(undefined);
     try {
       await props.onDeleteRepo(name, target);
       setPending(false);
+      reset();
       onOpenChange(false);
       props.repos?.refetch?.();
       navigate(null);
@@ -1003,34 +1033,108 @@ function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
       open={open}
       onOpenChange={(next) => {
         if (pending) return;
-        if (!next) setError(undefined);
+        if (!next) reset();
         onOpenChange(next);
       }}
     >
-      <Dialog className="grid gap-4 p-6" finalFocus={finalFocus}>
-        <div className="grid gap-1">
-          <Dialog.Title className={DIALOG_TITLE_CLASSES}>
+      <Dialog className="p-0" finalFocus={finalFocus}>
+        <div className="flex items-center justify-between gap-2 border-b border-kumo-line px-6 py-4">
+          <Dialog.Title className="m-0 min-w-0 truncate text-lg font-semibold text-kumo-default">
             {labels.deleteTitle(name)}
           </Dialog.Title>
-          <Dialog.Description className="m-0 text-sm text-kumo-subtle">
-            {labels.deleteDescription}
-          </Dialog.Description>
-        </div>
-        {error && (
-          <Banner
-            variant="error"
-            title={labels.deleteFailed}
-            description={error}
+          <Dialog.Close
+            render={(closeProps) => (
+              <Button
+                {...closeProps}
+                variant="ghost"
+                shape="square"
+                size="sm"
+                aria-label={labels.close}
+                disabled={pending}
+              >
+                <XIcon size={18} />
+              </Button>
+            )}
           />
-        )}
-        <div className="flex justify-end gap-2">
-          <Dialog.Close render={<Button disabled={pending} />}>
-            {labels.keepRepository}
-          </Dialog.Close>
-          <Button variant="destructive" loading={pending} onClick={remove}>
-            {labels.deleteRepository}
-          </Button>
         </div>
+
+        <form onSubmit={remove}>
+          <div className="flex flex-col gap-4 p-6">
+            <div className="flex flex-col gap-2">
+              {error && (
+                <Banner
+                  icon={<WarningCircleIcon />}
+                  variant="error"
+                  title={labels.deleteFailed}
+                  description={error}
+                />
+              )}
+              <Dialog.Description className="m-0 max-w-prose text-base text-pretty text-kumo-subtle">
+                {labels.deleteDescription}
+              </Dialog.Description>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-1.5 text-base">
+                <span className="min-w-0 break-words">
+                  Type{" "}
+                  <button
+                    type="button"
+                    className="group inline max-w-full rounded-md bg-kumo-tint px-2 py-1 font-mono text-sm font-semibold break-all hover:cursor-pointer hover:bg-kumo-fill"
+                    onClick={handleCopy}
+                    aria-label={labels.copyToClipboard(name)}
+                  >
+                    {name}
+                    {copied ? (
+                      <CheckIcon
+                        size={12}
+                        weight="bold"
+                        className="ml-1.5 inline"
+                      />
+                    ) : (
+                      <CopyIcon
+                        size={12}
+                        weight="bold"
+                        className="ml-1.5 inline text-kumo-subtle group-hover:text-kumo-default"
+                      />
+                    )}
+                  </button>{" "}
+                  to confirm:
+                </span>
+              </div>
+              <Input
+                placeholder={name}
+                value={confirmationInput}
+                onChange={(event) => setConfirmationInput(event.target.value)}
+                disabled={pending}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                aria-label={labels.deleteConfirmLabel(name)}
+                className="w-full"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-3 border-t border-kumo-line px-6 py-4">
+            <Dialog.Close
+              render={(closeProps) => (
+                <Button {...closeProps} variant="secondary" disabled={pending}>
+                  {labels.cancel}
+                </Button>
+              )}
+            />
+            <Button
+              type="submit"
+              variant="destructive"
+              disabled={!isConfirmed || pending}
+              loading={pending}
+            >
+              {labels.deleteRepository}
+            </Button>
+          </div>
+        </form>
       </Dialog>
     </Dialog.Root>
   );
@@ -1354,8 +1458,6 @@ export function ArtifactsRepoTabs({
   return renderPart("div", {
     render,
     className,
-    // Kumo's underline tabs pad only below; this matches it above.
-    baseClassName: "pt-2",
     state: { tab: location.tab },
     props: {
       "data-artifacts-part": "repo-tabs",
@@ -1363,7 +1465,9 @@ export function ArtifactsRepoTabs({
         <Tabs
           variant="underline"
           aria-label={labels.repositoryTabs}
-          listClassName="px-3"
+          // Top padding sits inside the scrolling tablist (not on the wrapper)
+          // so the 2px :focus-visible ring is never clipped by overflow-y-hidden.
+          listClassName="h-9.5 px-3 pt-2"
           value={location.tab}
           onValueChange={(tab) => {
             // Focus stays on the tab, as tabs do.

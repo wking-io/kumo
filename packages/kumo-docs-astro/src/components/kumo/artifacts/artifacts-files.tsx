@@ -667,14 +667,11 @@ function CopyPathButton({
  * (see `previews`), Copy path and Download, then the contents. Reads `file`.
  */
 export function ArtifactsFileView(props: ArtifactsFileViewProps) {
-  const { location } = useArtifacts();
-  // A fresh view per file, so one file's Preview/Code choice does not carry over.
-  return (
-    <FileViewInner
-      key={props.readme ? `readme:${location?.path}` : (location?.file ?? "")}
-      {...props}
-    />
-  );
+  const { location, repoState } = useArtifacts();
+  const file = props.readme ? repoState.readmePath : location?.file;
+  // A fresh view per file, so one file's Preview/Code choice does not carry over,
+  // while switching a root README from Preview to Code keeps the same instance mounted.
+  return <FileViewInner key={file ?? ""} {...props} />;
 }
 ArtifactsFileView.displayName = "Artifacts.FileView";
 
@@ -687,7 +684,28 @@ function FileViewInner({
   const [showAll, setShowAll] = useState(false);
   useNeed(asReadme ? "readme" : "file");
   const file = asReadme ? repoState.readmePath : location?.file;
-  const source = asReadme ? props.readme : props.file;
+  const rawSource = asReadme ? props.readme : props.file;
+  const [cached, setCached] = useState<ArtifactsFile | undefined>(() =>
+    rawSource?.data && file && repoPath(rawSource.data.path) === file
+      ? rawSource.data
+      : undefined,
+  );
+  if (
+    rawSource?.data &&
+    file &&
+    repoPath(rawSource.data.path) === file &&
+    rawSource.data !== cached
+  ) {
+    setCached(rawSource.data);
+  }
+  const source =
+    !rawSource?.data &&
+    !rawSource?.error &&
+    cached &&
+    file &&
+    repoPath(cached.path) === file
+      ? { ...rawSource, data: cached }
+      : rawSource;
   // A resource that lags behind (`placeholderData`) still holds the last
   // file: treat it as loading until it matches.
   const lagging = Boolean(

@@ -61,9 +61,12 @@ export interface ArtifactsLabels {
   forkFailed: string;
   delete: string;
   repositoryActions: string;
+  close: string;
+  copyToClipboard: (name: string) => string;
   deleteLabel: (repo: string) => string;
   deleteTitle: (repo: string) => string;
   deleteDescription: string;
+  deleteConfirmLabel: (repo: string) => string;
   keepRepository: string;
   deleteRepository: string;
   deleteFailed: string;
@@ -261,10 +264,13 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   forkFailed: "Couldn't fork",
   delete: "Delete",
   repositoryActions: "Repository actions",
+  close: "Close",
+  copyToClipboard: (name: string) => `Copy ${name} to clipboard`,
   deleteLabel: (repo: string) => `Delete ${repo}`,
-  deleteTitle: (repo: string) => `Delete ${repo}?`,
+  deleteTitle: (repo: string) => `Delete ${repo}`,
   deleteDescription:
-    "The repository and all of its tokens are removed. This can't be undone.",
+    "This action cannot be undone. This will permanently delete the repository and all of its tokens.",
+  deleteConfirmLabel: (repo: string) => `Type ${repo} to confirm deletion`,
   keepRepository: "Keep repository",
   deleteRepository: "Delete repository",
   deleteFailed: "Couldn't delete",

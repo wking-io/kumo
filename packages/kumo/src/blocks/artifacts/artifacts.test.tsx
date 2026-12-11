@@ -376,7 +376,7 @@ describe("Artifacts", () => {
     expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
   });
 
-  it("keeps Fork and Delete in the header menu, and deletes after confirming", async () => {
+  it("keeps Fork and Delete in the header menu, and requires typing the repo name to delete", async () => {
     const onDeleteRepo = vi.fn().mockResolvedValue(undefined);
     const onLocationChange = vi.fn();
     renderBlock({
@@ -390,9 +390,20 @@ describe("Artifacts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Repository actions" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
     const confirm = await screen.findByRole("alertdialog");
-    fireEvent.click(
-      within(confirm).getByRole("button", { name: "Delete repository" }),
-    );
+    const deleteButton = within(confirm).getByRole("button", {
+      name: "Delete repository",
+    });
+    expect((deleteButton as HTMLButtonElement).disabled).toBe(true);
+
+    const input = within(confirm).getByRole("textbox", {
+      name: "Type site to confirm deletion",
+    });
+    fireEvent.change(input, { target: { value: "wrong" } });
+    expect((deleteButton as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.change(input, { target: { value: "site" } });
+    expect((deleteButton as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(deleteButton);
 
     await waitFor(() =>
       expect(onLocationChange).toHaveBeenCalledWith(null, { replace: false }),
@@ -401,6 +412,61 @@ describe("Artifacts", () => {
       namespace: "",
       repo: "site",
     });
+  });
+
+  it("prevents default link navigation when clicking RepoTabs with getHref", () => {
+    const onLocationChange = vi.fn();
+    renderBlock({
+      defaultLocation: { repo: "site" },
+      commits: { data: { items: [], hasMore: false } },
+      getHref: (next) => (next && "tab" in next ? `#${next.tab}` : "#files"),
+      onLocationChange,
+    });
+
+    const commitsTab = screen.getByRole("tab", { name: "Commits" });
+    expect(commitsTab.tagName).toBe("A");
+    const event = new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+    });
+    commitsTab.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(onLocationChange).toHaveBeenCalledWith(
+      { repo: "site", ref: "", tab: "commits" },
+      { replace: false },
+    );
+  });
+
+  it("switches a root README from Preview to Code on first click without flashing a skeleton", () => {
+    const readmeData = {
+      path: "/README.md",
+      file: { contents: "# Hello\n\nBody text" },
+      isBinary: false,
+      size: 18,
+    };
+    renderBlock({
+      defaultLocation: { repo: "site" },
+      paths: { data: ["README.md"] },
+      tree: { data: [{ name: "README.md", type: "blob" }] },
+      readme: { data: readmeData },
+      // Simulate `file` not having loaded yet on the first click of Code.
+      file: { isLoading: true },
+    });
+
+    const fileViewBefore = document.querySelector(
+      '[data-artifacts-part="file-view"]',
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Code" }));
+
+    const fileViewAfter = document.querySelector(
+      '[data-artifacts-part="file-view"]',
+    );
+    expect(fileViewAfter).toBe(fileViewBefore);
+    expect(fileViewAfter?.getAttribute("data-view")).toBe("code");
+    expect(fileViewAfter?.getAttribute("data-status")).toBe("ready");
+    expect(screen.getByText("# Hello")).toBeTruthy();
   });
 
   it("on phones, changes file from a sheet that names the open file", async () => {

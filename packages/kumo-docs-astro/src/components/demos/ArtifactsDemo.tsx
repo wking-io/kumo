@@ -161,6 +161,7 @@ export function ArtifactsStateDemo() {
       namespace="acme-sites"
       location={location}
       onLocationChange={setLocation}
+      className="min-h-[520px]"
     />
   );
 }
@@ -192,6 +193,7 @@ export function ArtifactsHashDemo() {
         else window.history.pushState(null, "", hash);
         setLocation(next);
       }}
+      className="min-h-[520px]"
     />
   );
 }
@@ -260,6 +262,7 @@ export function ArtifactsRouterLinkDemo() {
           location={location}
           getHref={(next) => `/repos?${formatLocation(next)}`}
           onLocationChange={(next) => setUrl(`/repos?${formatLocation(next)}`)}
+          className="min-h-[520px]"
         />
       </LinkProvider>
     </div>
@@ -314,7 +317,11 @@ export function ArtifactsResourceDemo() {
           empty: "Empty",
         }}
       />
-      <Artifacts repos={repos} onCreateRepo={async (input) => input} />
+      <Artifacts
+        repos={repos}
+        onCreateRepo={async (input) => input}
+        className="min-h-[280px]"
+      />
     </div>
   );
 }
@@ -450,6 +457,7 @@ export function ArtifactsRenderersDemo() {
         onLocationChange={setLocation}
         renderCode={(input) => <HighlightedCode {...input} />}
         previews={DEMO_PREVIEWS}
+        className="min-h-[560px]"
       />
     </ShikiProvider>
   );
@@ -506,6 +514,7 @@ export function ArtifactsComposedDemo() {
       location={location}
       onLocationChange={setLocation}
       labels={FRENCH}
+      className="min-h-[520px]"
     >
       <div className="grid gap-4 md:grid-cols-[1fr_16rem]">
         <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-kumo-hairline bg-kumo-base">
