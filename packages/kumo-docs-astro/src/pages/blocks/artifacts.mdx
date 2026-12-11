@@ -341,8 +341,6 @@ import { useMemo } from "react";
 import { useArtifactsClient } from "@cloudflare/artifacts-sdk/react";
 import type { ArtifactsProps } from "./components/kumo/artifacts/artifacts";
 
-const copyCommit = <T extends { parents: readonly string[] }>(c: T) => ({ ...c, parents: [...c.parents] });
-
 export function useArtifactsBlockProps(namespace: string | string[]): Partial<ArtifactsProps> {
   const client = useArtifactsClient();
   const key = JSON.stringify(namespace);
@@ -351,26 +349,22 @@ export function useArtifactsBlockProps(namespace: string | string[]): Partial<Ar
     return {
       namespace,
       repos: ({ namespaces, cursor }, { signal }) =>
-        (namespaces.length === 1
+        namespaces.length === 1
           ? client.listRepos(namespaces[0], { cursor, limit: 50 }, { signal })
-          : client.listReposAcross(namespaces, { cursor, limit: 50 }, { signal })
-        ).then((p) => ({ ...p, items: [...p.items] })),
+          : client.listReposAcross(namespaces, { cursor, limit: 50 }, { signal }),
       repo: ({ namespace: ns, repo: name }, { signal }) => repo(ns, name).get({ signal }),
-      refs: ({ namespace: ns, repo: name }, { signal }) =>
-        repo(ns, name).refs({ signal }).then((r) => ({ ...r, branches: [...r.branches], tags: [...r.tags] })),
-      tree: ({ namespace: ns, repo: name, ref, path }, { signal }) =>
-        repo(ns, name).tree({ ref, path }, { signal }).then((e) => [...e]),
+      refs: ({ namespace: ns, repo: name }, { signal }) => repo(ns, name).refs({ signal }),
+      tree: ({ namespace: ns, repo: name, ref, path }, { signal }) => repo(ns, name).tree({ ref, path }, { signal }),
       file: async ({ namespace: ns, repo: name, ref, path }, { signal }) => {
         const result = await repo(ns, name).file({ ref, path }, { signal });
         return { ...result, url: repo(ns, name).rawUrl({ ref, path }) ?? undefined };
       },
-      paths: ({ namespace: ns, repo: name, ref }, { signal }) =>
-        repo(ns, name).filePaths({ ref }, { signal }).then((p) => [...p]),
+      paths: ({ namespace: ns, repo: name, ref }, { signal }) => repo(ns, name).filePaths({ ref }, { signal }),
       commits: ({ namespace: ns, repo: name, ref, offset }, { signal }) =>
-        repo(ns, name).commits({ ref, offset, limit: 30 }, { signal }).then((p) => ({ ...p, items: p.items.map(copyCommit) })),
+        repo(ns, name).commits({ ref, offset, limit: 30 }, { signal }),
       commit: async ({ namespace: ns, repo: name, hash }, { signal }) => {
         const diff = await repo(ns, name).commitDiff(hash, { maxFiles: 300, maxBlobBytes: 0, signal });
-        return { ...diff, commit: copyCommit(diff.commit), files: diff.files.map(({ path, oldPath, status }) => ({ path, oldPath, status })) };
+        return { ...diff, files: diff.files.map(({ path, oldPath, status }) => ({ path, oldPath, status })) };
       },
       onCreateRepo: (input) =>
         input.mode === "import"
