@@ -285,7 +285,7 @@ export function ArtifactsFileTreeButton() {
             size="sm"
             shape="square"
             variant="ghost"
-            className="max-sm:hidden lg:hidden"
+            className="shrink-0 max-sm:hidden lg:hidden"
             icon={<TreeViewIcon />}
             aria-label={labels.files}
             title={labels.files}

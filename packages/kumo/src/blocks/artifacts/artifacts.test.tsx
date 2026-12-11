@@ -1296,4 +1296,78 @@ describe("Artifacts", () => {
       );
     });
   });
+
+  describe("repo description overflow", () => {
+    it("clamps overflowing descriptions to 3 lines, toggles Show more/less, and resets on repo change", () => {
+      const longDescription =
+        "A very long repository description that overflows three lines in the header.";
+      const shortDescription = "Short description.";
+
+      const scrollHeightSpy = vi
+        .spyOn(HTMLElement.prototype, "scrollHeight", "get")
+        .mockImplementation(function (this: HTMLElement) {
+          return this.tagName === "P" && this.textContent === longDescription
+            ? 120
+            : 20;
+        });
+      const clientHeightSpy = vi
+        .spyOn(HTMLElement.prototype, "clientHeight", "get")
+        .mockImplementation(function (this: HTMLElement) {
+          return this.tagName === "P" && this.textContent === longDescription
+            ? 60
+            : 20;
+        });
+      onTestFinished(() => {
+        scrollHeightSpy.mockRestore();
+        clientHeightSpy.mockRestore();
+      });
+
+      const { rerender } = renderBlock({
+        location: { repo: "site" },
+        repo: { data: { name: "site", description: longDescription } },
+      });
+
+      const paragraph = screen.getByText(longDescription);
+      expect(paragraph.className).toContain("line-clamp-3");
+
+      const showMore = screen.getByRole("button", { name: "Show more" });
+      expect(showMore.getAttribute("aria-expanded")).toBe("false");
+
+      fireEvent.click(showMore);
+      expect(paragraph.className).not.toContain("line-clamp-3");
+      const showLess = screen.getByRole("button", { name: "Show less" });
+      expect(showLess.getAttribute("aria-expanded")).toBe("true");
+
+      // Navigating to another repo resets expanded state.
+      rerender(
+        <Artifacts
+          repos={repos}
+          tree={tree}
+          commits={commits}
+          file={file}
+          location={{ repo: "agent" }}
+          repo={{ data: { name: "agent", description: longDescription } }}
+        />,
+      );
+      expect(
+        screen
+          .getByRole("button", { name: "Show more" })
+          .getAttribute("aria-expanded"),
+      ).toBe("false");
+
+      // Short descriptions never show the toggle.
+      rerender(
+        <Artifacts
+          repos={repos}
+          tree={tree}
+          commits={commits}
+          file={file}
+          location={{ repo: "short" }}
+          repo={{ data: { name: "short", description: shortDescription } }}
+        />,
+      );
+      expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Show less" })).toBeNull();
+    });
+  });
 });

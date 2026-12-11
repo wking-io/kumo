@@ -103,7 +103,7 @@ function TimeAgo({
 
 /** A section heading inside the card, after the reference's `.cfa-section-title`. */
 const SECTION_TITLE_CLASSES =
-  "flex min-h-10 flex-wrap items-center gap-2 border-b border-kumo-hairline bg-kumo-elevated px-4 py-1.5 text-xs font-semibold text-kumo-default";
+  "flex min-h-10 items-center gap-2 border-b border-kumo-hairline bg-kumo-elevated px-4 py-1.5 text-xs font-semibold text-kumo-default";
 
 export { TimeAgo as ArtifactsTimeAgo };
 
@@ -233,8 +233,8 @@ function ReadmeSection() {
     return (
       <ArtifactsSkeleton>
         <div className={titleClasses}>
-          <FileTextIcon className="size-3.5" />
-          {readmeEntry.name}
+          <FileTextIcon className="size-3.5 shrink-0" />
+          <span className="min-w-0 truncate">{readmeEntry.name}</span>
         </div>
         <div className="grid gap-2 px-6 py-5 text-sm">
           <ArtifactsSkeletonText size="base" width={40} />
@@ -257,8 +257,8 @@ function ReadmeSection() {
   return (
     <section aria-label={readmeEntry.name}>
       <div className={titleClasses}>
-        <FileTextIcon className="size-3.5" />
-        {readmeEntry.name}
+        <FileTextIcon className="size-3.5 shrink-0" />
+        <span className="min-w-0 truncate">{readmeEntry.name}</span>
       </div>
       <PreviewSlot
         preview={preview}
@@ -361,11 +361,14 @@ function FileViewSkeleton() {
   return (
     <>
       <div className={SECTION_TITLE_CLASSES}>
-        <ArtifactsFileTreeButton />
-        <ArtifactsSkeletonText size="xs" width={100} className="w-24" />
-        <span className="flex-1" />
-        <ArtifactsSkeletonShape className="size-6.5 rounded-md max-sm:hidden" />
-        <ArtifactsSkeletonShape className="size-6.5 rounded-md max-sm:hidden" />
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <ArtifactsFileTreeButton />
+          <ArtifactsSkeletonText size="xs" width={100} className="w-24" />
+        </div>
+        <div className="flex shrink-0 items-center gap-1 max-sm:hidden">
+          <ArtifactsSkeletonShape className="size-6.5 rounded-md" />
+          <ArtifactsSkeletonShape className="size-6.5 rounded-md" />
+        </div>
       </div>
       <div className="grid py-2.5 font-mono text-xs leading-5">
         {Array.from({ length: 12 }, (_, index) => (
@@ -670,48 +673,52 @@ function FileViewInner({
             asReadme && "max-sm:hidden",
           )}
         >
-          <ArtifactsFileTreeButton />
-          {asReadme && (
-            // Nothing else names it: the path bar shows the folder.
-            <span className="flex items-center gap-1.5">
-              <FileTextIcon className="size-3.5" />
-              {name}
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <ArtifactsFileTreeButton />
+            {asReadme && (
+              // Nothing else names it: the path bar shows the folder.
+              <span className="flex min-w-0 items-center gap-1.5">
+                <FileTextIcon className="size-3.5 shrink-0" />
+                <span className="truncate">{name}</span>
+              </span>
+            )}
+            <span className="min-w-0 truncate font-normal whitespace-nowrap">
+              {kind === "text"
+                ? `${labels.lines(data.lineCount ?? lines.length)} · `
+                : ""}
+              {formatBytes(size)}
             </span>
-          )}
-          <span className="font-normal">
-            {kind === "text"
-              ? `${labels.lines(data.lineCount ?? lines.length)} · `
-              : ""}
-            {formatBytes(size)}
-          </span>
-          <span className="flex-1" />
-          {preview && kind === "text" && view && (
-            <Tabs
-              variant="segmented"
-              size="sm"
-              aria-label={labels.view}
-              value={view}
-              onValueChange={showView}
-              tabs={[
-                { value: "preview", label: preview.label ?? labels.preview },
-                { value: "code", label: labels.code },
-              ]}
-            />
-          )}
-          {/* Phones have them in the header's action sheet. */}
-          <CopyPathButton path={path} className="max-sm:hidden" />
-          {canDownload(data) && (
-            <Button
-              size="sm"
-              shape="square"
-              variant="ghost"
-              className="max-sm:hidden"
-              icon={<DownloadSimpleIcon />}
-              aria-label={labels.download}
-              title={labels.download}
-              onClick={() => downloadFile(data)}
-            />
-          )}
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {preview && kind === "text" && view && (
+              <Tabs
+                variant="segmented"
+                size="sm"
+                className="shrink-0"
+                aria-label={labels.view}
+                value={view}
+                onValueChange={showView}
+                tabs={[
+                  { value: "preview", label: preview.label ?? labels.preview },
+                  { value: "code", label: labels.code },
+                ]}
+              />
+            )}
+            {/* Phones have them in the header's action sheet. */}
+            <CopyPathButton path={path} className="shrink-0 max-sm:hidden" />
+            {canDownload(data) && (
+              <Button
+                size="sm"
+                shape="square"
+                variant="ghost"
+                className="shrink-0 max-sm:hidden"
+                icon={<DownloadSimpleIcon />}
+                aria-label={labels.download}
+                title={labels.download}
+                onClick={() => downloadFile(data)}
+              />
+            )}
+          </div>
         </div>
         {view === "preview" && preview ? (
           <PreviewSlot

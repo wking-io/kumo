@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useRef,
   useState,
   type FormEvent,
@@ -348,6 +349,70 @@ export interface ArtifactsRepoHeaderProps extends PartProps<ArtifactsRepoHeaderS
 }
 
 /**
+ * Repo description clamped to 3 lines when it overflows, with a "Show more" /
+ * "Show less" toggle. Phones keep the existing 1-line truncated layout.
+ */
+function RepoDescription({
+  description,
+  reading,
+}: {
+  description: string;
+  reading: boolean;
+}) {
+  const { labels } = useArtifacts();
+  const id = useId();
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const [shown, setShown] = useState(description);
+  if (description !== shown) {
+    setShown(description);
+    setExpanded(false);
+  }
+
+  useEffect(() => {
+    if (expanded) return;
+    const el = ref.current;
+    if (!el) return;
+    const check = () => setOverflows(el.scrollHeight > el.clientHeight);
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [description, expanded]);
+
+  return (
+    <>
+      <p
+        ref={ref}
+        id={id}
+        className={cn(
+          "m-0 text-sm break-words text-kumo-subtle max-sm:truncate",
+          !expanded && "line-clamp-3 max-sm:block",
+          reading && "max-sm:hidden",
+        )}
+      >
+        {description}
+      </p>
+      {overflows && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          aria-expanded={expanded}
+          aria-controls={id}
+          onClick={() => setExpanded((was) => !was)}
+          className="-ml-1.5 justify-self-start max-sm:hidden"
+        >
+          {expanded ? labels.showLess : labels.showMore}
+        </Button>
+      )}
+    </>
+  );
+}
+
+/**
  * `Repositories / repo` crumbs with the ⋮ menu and Clone on their row, then
  * the name and the description (no namespace: the list and switcher show it). Below `sm`:
  * a back arrow, the name, ⋮ and an icon-only Clone on one row, the description on one line,
@@ -359,7 +424,7 @@ export function ArtifactsRepoHeader({
   className,
   render,
 }: ArtifactsRepoHeaderProps) {
-  const { location, props, labels } = useArtifacts();
+  const { location, props, labels, namespace } = useArtifacts();
   if (!location) return null;
   const info = props.repo?.data;
   const name = location.repo;
@@ -444,14 +509,11 @@ export function ArtifactsRepoHeader({
               />
             )}
             {info?.description && (
-              <p
-                className={cn(
-                  "m-0 text-sm break-words text-kumo-subtle max-sm:truncate",
-                  reading && "max-sm:hidden",
-                )}
-              >
-                {info.description}
-              </p>
+              <RepoDescription
+                key={`${namespace}\n${name}`}
+                description={info.description}
+                reading={reading}
+              />
             )}
           </div>
           {/* One set of actions: beside the crumbs, or beside the title. */}

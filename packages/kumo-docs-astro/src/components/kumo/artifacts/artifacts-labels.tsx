@@ -65,6 +65,8 @@ export interface ArtifactsLabels {
   keepRepository: string;
   deleteRepository: string;
   deleteFailed: string;
+  showMore: string;
+  showLess: string;
   // Clone menu
   clone: string;
   cloneTitle: (repo: string) => string;
@@ -271,6 +273,8 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   keepRepository: "Keep repository",
   deleteRepository: "Delete repository",
   deleteFailed: "Couldn't delete",
+  showMore: "Show more",
+  showLess: "Show less",
 
   // Clone menu
   clone: "Clone",
