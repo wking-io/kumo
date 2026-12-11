@@ -30,7 +30,6 @@ import {
   Breadcrumbs,
   Button,
   buttonVariants,
-  Checkbox,
   Collapsible,
   Dialog,
   DropdownMenu,
@@ -1069,9 +1068,6 @@ function CloneRow({
 function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
   const { props, labels, target, namespace } = useArtifacts();
   const { onCreateToken, allowWriteTokens, getCloneCommands } = props;
-  const [scope, setScope] = useState<ArtifactsTokenScope>(
-    allowWriteTokens ? "write" : "read",
-  );
   const [token, setToken] = useState<ArtifactsNewToken>();
   const [minting, setMinting] = useState(false);
   const [tokenError, setTokenError] = useState<string>();
@@ -1092,7 +1088,7 @@ function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
     );
   }
 
-  const activeScope: ArtifactsTokenScope = allowWriteTokens ? scope : "read";
+  const activeScope: ArtifactsTokenScope = allowWriteTokens ? "write" : "read";
 
   // Non-secret command template: never pass a token here so "Show command" never renders one.
   const previewInput = { repo, remote, namespace: namespace ?? undefined };
@@ -1221,27 +1217,12 @@ function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
         />
       </ul>
 
-      <p
-        role="status"
+      <output
         aria-live="polite"
-        className={cn("m-0 text-xs text-kumo-subtle", !status && "sr-only")}
+        className={cn("block text-xs text-kumo-subtle", !status && "sr-only")}
       >
         {status ?? ""}
-      </p>
-
-      {onCreateToken && allowWriteTokens && (
-        <Checkbox
-          label={labels.allowPush}
-          checked={activeScope === "write"}
-          disabled={minting}
-          onCheckedChange={(checked) => {
-            setScope(checked ? "write" : "read");
-            setToken(undefined);
-            setTokenError(undefined);
-            setStatus(undefined);
-          }}
-        />
-      )}
+      </output>
 
       {onCreateToken && (
         <Collapsible.Root>

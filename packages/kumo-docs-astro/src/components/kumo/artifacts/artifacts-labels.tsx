@@ -75,7 +75,6 @@ export interface ArtifactsLabels {
   gitUrl: string;
   gitWithToken: string;
   gitWithTokenHint: (scope: "read" | "write") => string;
-  allowPush: string;
   tokenFailed: string;
   copy: string;
   copyRow: (name: string) => string;
@@ -281,7 +280,6 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
     scope === "write"
       ? "Mints a 1-hour read-write token when you copy. Not shown."
       : "Mints a 1-hour read-only token when you copy. Not shown.",
-  allowPush: "Allow push with the token",
   tokenFailed: "Couldn't get a token",
   copy: "Copy",
   copyRow: (name: string) => `Copy ${name}`,

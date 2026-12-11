@@ -448,9 +448,9 @@ export interface ArtifactsProps {
     target: ArtifactsRepoTarget,
   ) => Promise<ArtifactsNewToken>;
   /**
-   * Allow read-write tokens in the clone popover. When `true`, cloning defaults
-   * to read-write with an "Allow push with the token" toggle. Default `false`
-   * (read-only, no toggle).
+   * Mint read-write tokens in the clone popover. When `true`, cloning mints
+   * with `"write"` scope (read & write). Default `false` (`"read"` scope,
+   * read-only).
    */
   allowWriteTokens?: boolean;
   /** Shows Revoke on active tokens. */

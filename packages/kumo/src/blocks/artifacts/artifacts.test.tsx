@@ -784,24 +784,17 @@ describe("Artifacts", () => {
     });
   });
 
-  it("defaults to write scope with allowWriteTokens, unchecking switches to read and resets cached token, and never renders plaintext", async () => {
+  it("mints a write token with allowWriteTokens, renders no push checkbox, reuses while open, and never renders plaintext", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
       configurable: true,
     });
-    const onCreateToken = vi
-      .fn()
-      .mockResolvedValueOnce({
-        plaintext: "art_write_secret",
-        scope: "write" as const,
-        expires_at: "2026-01-01T13:57:00Z",
-      })
-      .mockResolvedValueOnce({
-        plaintext: "art_read_secret",
-        scope: "read" as const,
-        expires_at: "2026-01-01T14:30:00Z",
-      });
+    const onCreateToken = vi.fn().mockResolvedValueOnce({
+      plaintext: "art_write_secret",
+      scope: "write" as const,
+      expires_at: "2026-01-01T13:57:00Z",
+    });
 
     renderBlock({
       namespace: "acme",
@@ -821,11 +814,7 @@ describe("Artifacts", () => {
       name: "Copy Git clone with a token",
     });
 
-    // Defaults to read-write with the push checkbox checked.
-    const allowPush = screen.getByRole("checkbox", {
-      name: "Allow push with the token",
-    });
-    expect(allowPush.getAttribute("aria-checked")).toBe("true");
+    expect(screen.queryByRole("checkbox")).toBeNull();
     expect(
       screen.getByText(
         "Mints a 1-hour read-write token when you copy. Not shown.",
@@ -838,7 +827,7 @@ describe("Artifacts", () => {
         expect.stringContaining("Authorization: Bearer art_write_secret"),
       );
       const live = screen.getByText(/^Copied\. Works until .+\.$/);
-      expect(live.getAttribute("role")).toBe("status");
+      expect(live.tagName).toBe("OUTPUT");
       expect(live.getAttribute("aria-live")).toBe("polite");
     });
     expect(onCreateToken).toHaveBeenCalledTimes(1);
@@ -856,31 +845,9 @@ describe("Artifacts", () => {
     fireEvent.click(copyToken);
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
     expect(onCreateToken).toHaveBeenCalledTimes(1);
-
-    // Unchecking push clears the cached token so the next copy mints with scope "read".
-    fireEvent.click(screen.getByText("Allow push with the token"));
-    expect(allowPush.getAttribute("aria-checked")).toBe("false");
-    expect(
-      screen.getByText(
-        "Mints a 1-hour read-only token when you copy. Not shown.",
-      ),
-    ).toBeTruthy();
-
-    fireEvent.click(copyToken);
-    await waitFor(() => {
-      expect(onCreateToken).toHaveBeenCalledTimes(2);
-      expect(onCreateToken).toHaveBeenLastCalledWith("read", {
-        namespace: "acme",
-        repo: "site",
-      });
-      expect(writeText).toHaveBeenLastCalledWith(
-        expect.stringContaining("Authorization: Bearer art_read_secret"),
-      );
-    });
-    expect(document.body.textContent).not.toContain("art_read_secret");
   });
 
-  it("defaults to read scope and hides the push toggle without allowWriteTokens", async () => {
+  it("mints a read token and renders no checkbox without allowWriteTokens", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
