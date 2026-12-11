@@ -421,7 +421,26 @@ describe("Artifacts", () => {
     ).toBeTruthy();
   });
 
-  it("on phones, keeps Clone in the header as a sheet and removes it from the ⋮ menu", async () => {
+  it("keeps Clone and ⋮ in the repo header on desktop and hides the standalone Clone button on phones", () => {
+    renderBlock({
+      repo: { data: { name: "site", remote: "https://example.com/site.git" } },
+      defaultLocation: { repo: "site" },
+      onCreateToken: vi.fn(),
+      onForkRepo: vi.fn(),
+      onDeleteRepo: vi.fn(),
+    });
+
+    const header = document.querySelector<HTMLElement>(
+      '[data-artifacts-part="repo-header"]',
+    )!;
+    const clone = within(header).getByRole("button", { name: "Clone" });
+    expect(clone.className).toContain("max-sm:hidden");
+    expect(
+      within(header).getByRole("button", { name: "Repository actions" }),
+    ).toBeTruthy();
+  });
+
+  it("on phones, puts Clone inside the ⋮ sheet with a generic sheet title and opens the Clone sheet when selected", async () => {
     // Narrower than `sm`, for the menu, Clone, and LayerDialog's own media query.
     vi.spyOn(window, "matchMedia").mockReturnValue({
       matches: false,
@@ -438,28 +457,73 @@ describe("Artifacts", () => {
       onDeleteRepo: vi.fn(),
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Repository actions" }));
-    const sheet = await screen.findByRole("dialog", { name: "site" });
+    const header = document.querySelector<HTMLElement>(
+      '[data-artifacts-part="repo-header"]',
+    )!;
+    // Standalone Clone button is desktop-only (`max-sm:hidden`).
+    expect(
+      within(header).getByRole("button", { name: "Clone" }).className,
+    ).toContain("max-sm:hidden");
+
+    fireEvent.click(
+      within(header).getByRole("button", { name: "Repository actions" }),
+    );
+    // The ⋮ sheet uses a generic title instead of repeating the repo name.
+    const sheet = await screen.findByRole("dialog", {
+      name: "Repository actions",
+    });
+    expect(screen.queryByRole("dialog", { name: "site" })).toBeNull();
     expect(screen.queryByRole("menu")).toBeNull();
     const sheetButtons = within(sheet)
       .getAllByRole("button")
       .map((item) => item.textContent);
     expect(sheetButtons).toEqual(
       expect.arrayContaining([
+        "Clone",
         expect.stringContaining("Copy path"),
         "Delete repository",
       ]),
     );
-    expect(sheetButtons.some((text) => text?.includes("Clone"))).toBe(false);
 
-    // Close the action sheet, then open Clone directly from the header.
-    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    // Selecting Clone closes the action sheet and opens the Clone sheet.
+    fireEvent.click(within(sheet).getByRole("button", { name: "Clone" }));
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "site" })).toBeNull(),
+      expect(
+        screen.queryByRole("dialog", { name: "Repository actions" }),
+      ).toBeNull(),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Clone" }));
     expect(
       await screen.findByRole("dialog", { name: "Clone site" }),
+    ).toBeTruthy();
+  });
+
+  it("on phones, omits Clone from the ⋮ sheet when onCreateToken is omitted", async () => {
+    vi.spyOn(window, "matchMedia").mockReturnValue({
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    } as unknown as MediaQueryList);
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    renderBlock({
+      repo: { data: { name: "site", remote: "https://example.com/site.git" } },
+      defaultLocation: { repo: "site", file: "README.md" },
+      onDeleteRepo: vi.fn(),
+    });
+
+    const header = document.querySelector<HTMLElement>(
+      '[data-artifacts-part="repo-header"]',
+    )!;
+    fireEvent.click(
+      within(header).getByRole("button", { name: "Repository actions" }),
+    );
+    const sheet = await screen.findByRole("dialog", {
+      name: "Repository actions",
+    });
+    expect(within(sheet).queryByRole("button", { name: "Clone" })).toBeNull();
+    expect(
+      within(sheet).getByRole("button", { name: "Delete repository" }),
     ).toBeTruthy();
   });
 

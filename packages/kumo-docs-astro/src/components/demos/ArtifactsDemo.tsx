@@ -728,7 +728,7 @@ export function ArtifactsViewportsReview() {
   const src = `/tests/artifacts-frame?${query}#${formatLocation(START_PLACES[place] ?? null)}`;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="isolate flex flex-col gap-6">
       <div className="sticky top-0 z-10 -mx-4 flex flex-wrap items-end gap-3 border-b border-kumo-hairline bg-kumo-canvas px-4 py-3">
         <Select
           label="Theme"

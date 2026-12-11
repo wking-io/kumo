@@ -409,9 +409,10 @@ function RepoDescription({
 
 /**
  * `Repositories / repo` crumbs with the ⋮ menu and Clone on their row, then
- * the name and the description (no namespace: the list and switcher show it). Below `sm`:
- * a back arrow, the name, ⋮ and an icon-only Clone on one row, the description on one line,
- * and only on folders.
+ * the name and the description (no namespace: the list and switcher show it).
+ * Below `sm`: a back arrow, the name and the ⋮ action sheet trigger on one
+ * row (Clone lives inside the ⋮ sheet), the description on one line, and only
+ * on folders.
  */
 export function ArtifactsRepoHeader({
   back = true,
@@ -511,12 +512,12 @@ export function ArtifactsRepoHeader({
               />
             )}
           </div>
-          {/* One set of actions: beside the crumbs, or beside the title. */}
+          {/* One set of actions: beside the crumbs, or beside the title. On phones Clone lives inside the ⋮ sheet. */}
           <div className="col-start-3 row-start-1 ml-auto flex shrink-0 items-center gap-1 sm:col-start-2 sm:gap-2">
             {actions ?? (
               <>
                 <ArtifactsRepoMenu />
-                <ArtifactsCloneButton compactOnPhone />
+                <ArtifactsCloneButton className="max-sm:hidden" />
               </>
             )}
           </div>
@@ -599,13 +600,13 @@ const isPhoneWidth = () =>
   typeof window.matchMedia === "function" &&
   !window.matchMedia("(min-width: 640px)").matches;
 
-type RepoDialog = "actions" | "fork" | "delete";
+type RepoDialog = "actions" | "clone" | "fork" | "delete";
 
 /**
- * The header's ⋮ menu: Fork and Delete (with `onForkRepo`, `onDeleteRepo`),
- * each opening a dialog. Below `sm` the same button opens an action sheet
- * instead: Fork and Tokens, then Copy path and Download for the open file,
- * then Delete.
+ * The ⋮ menu: Fork and Delete (with `onForkRepo`, `onDeleteRepo`), each
+ * opening a dialog. Below `sm` the same button opens an action sheet instead:
+ * Clone (with `onCreateToken`), Fork and Tokens, then Copy path and Download
+ * for the open file, then Delete.
  */
 export function ArtifactsRepoMenu({ className }: { className?: string }) {
   const { location, props, labels, repoState } = useArtifacts();
@@ -613,10 +614,11 @@ export function ArtifactsRepoMenu({ className }: { className?: string }) {
   const [dialog, setDialog] = useState<RepoDialog | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   if (!location) return null;
+  const hasClone = Boolean(props.onCreateToken);
   const hasDesktopActions = Boolean(props.onForkRepo || props.onDeleteRepo);
   const hasOpenFile = repoState.openFile !== undefined;
   const hasPhoneActions = Boolean(
-    hasDesktopActions || props.has.tokens || hasOpenFile,
+    hasDesktopActions || hasClone || props.has.tokens || hasOpenFile,
   );
   if (!hasDesktopActions && !hasPhoneActions) return null;
   const onOpenChange = (open: boolean) => !open && setDialog(null);
@@ -676,12 +678,19 @@ export function ArtifactsRepoMenu({ className }: { className?: string }) {
       </DropdownMenu>
       <LayerDialog open={dialog === "actions"} onOpenChange={onOpenChange}>
         <LayerDialog.Content finalFocus={trigger}>
-          <LayerDialog.Title>{location.repo}</LayerDialog.Title>
+          <LayerDialog.Title>{labels.repositoryActions}</LayerDialog.Title>
           <LayerDialog.Body>
             <RepoActionRows choose={setDialog} />
           </LayerDialog.Body>
         </LayerDialog.Content>
       </LayerDialog>
+      {props.onCreateToken && (
+        <CloneSheet
+          open={dialog === "clone"}
+          onOpenChange={onOpenChange}
+          finalFocus={trigger}
+        />
+      )}
       {props.onForkRepo && (
         <ForkDialog
           open={dialog === "fork"}
@@ -759,9 +768,18 @@ function RepoActionRows({
   if (!location) return null;
   const file = repoState.openFile;
   const groups: ReactNode[] = [];
-  if (props.onForkRepo || props.has.tokens) {
+  const canClone = Boolean(props.onCreateToken);
+  if (canClone || props.onForkRepo || props.has.tokens) {
     groups.push(
       <ul key="repo" className="m-0 list-none p-0">
+        {canClone && (
+          <SheetAction
+            icon={TerminalIcon}
+            label={labels.clone}
+            disabled={!props.repo?.data}
+            onClick={() => choose("clone")}
+          />
+        )}
         {props.onForkRepo && (
           <SheetAction
             icon={GitForkIcon}
