@@ -56,6 +56,7 @@ import {
   findPreview,
   usePreviews,
 } from "./artifacts-previews";
+import { repoPath } from "./artifacts-data";
 import { FOOTER_CLASSES } from "./artifacts-repo-list";
 import type {
   ArtifactsFile,
@@ -65,7 +66,6 @@ import type {
 import {
   baseName,
   findPaths,
-  findReadme,
   formatBytes,
   joinPath,
   parentPath,
@@ -130,17 +130,18 @@ export function ArtifactsFiles({
   className,
   render,
 }: ArtifactsFilesProps) {
-  const { location, props, labels } = useArtifacts();
-  const { tree, commits } = props;
+  const { location, props, labels, repoState } = useArtifacts();
+  const { tree } = props;
   const [showAll, setShowAll] = useState<string | null>(null);
   useNeed("tree");
+  // The head commit, and whether the repository is empty.
+  useNeed("commits");
   const focus = useArrivalFocus(
     statusOf(tree) !== "loading" || !props.has.tree,
   );
   if (!location) return null;
   const path = location.path;
-  const isEmptyRepo =
-    !location.ref && !path && commits?.data?.items.length === 0;
+  const { isEmptyRepo } = repoState;
   const status = isEmptyRepo
     ? "empty"
     : statusOf(tree, (entries) => entries.length === 0);
@@ -213,12 +214,13 @@ ArtifactsFiles.displayName = "Artifacts.Files";
 
 /** The open folder's README: its title bar and rendered contents, or its loading and error states. */
 function ReadmeSection() {
-  const { location, props, labels } = useArtifacts();
+  const { location, props, labels, repoState } = useArtifacts();
   const previews = usePreviews();
-  const { tree, readme } = props;
+  useNeed("readme");
+  const { readme } = props;
   const readmeData = readme?.data;
-  const readmeEntry = findReadme(tree?.data);
-  if (!location || !readmeEntry) return null;
+  const { readme: readmeEntry, readmePath } = repoState;
+  if (!location || !readmeEntry || !readmePath) return null;
   const titleClasses = cn(SECTION_TITLE_CLASSES, "border-t");
   if (readme?.error && !readmeData) {
     return (
@@ -249,10 +251,7 @@ function ReadmeSection() {
       </ArtifactsSkeleton>
     );
   }
-  const readmeFile = {
-    ...readmeData,
-    path: joinPath(location.path, readmeEntry.name),
-  };
+  const readmeFile = { ...readmeData, path: readmePath };
   const preview = findPreview(previews, readmeFile);
   return (
     <section aria-label={readmeEntry.name}>
@@ -283,6 +282,7 @@ function ReadmeSection() {
  */
 export function ArtifactsHeadCommit() {
   const { location, props, labels } = useArtifacts();
+  useNeed("commits");
   const head = props.commits?.data?.items[0];
   if (!location || !head) return null;
   return (
@@ -576,19 +576,15 @@ function FileViewInner({
   className,
   render,
 }: ArtifactsFileViewProps) {
-  const { location, props, labels, navigate } = useArtifacts();
+  const { location, props, labels, navigate, repoState } = useArtifacts();
   const [showAll, setShowAll] = useState(false);
-  useNeed(asReadme ? "tree" : "file");
-  const readmeEntry = asReadme ? findReadme(props.tree?.data) : undefined;
-  const file =
-    asReadme && location
-      ? readmeEntry && joinPath(location.path, readmeEntry.name)
-      : location?.file;
+  useNeed(asReadme ? "readme" : "file");
+  const file = asReadme ? repoState.readmePath : location?.file;
   const source = asReadme ? props.readme : props.file;
   // A resource that lags behind (`placeholderData`) still holds the last
   // file: treat it as loading until it matches.
   const lagging = Boolean(
-    source?.data && file && source.data.path.replace(/^\//, "") !== file,
+    source?.data && file && repoPath(source.data.path) !== file,
   );
   const resource = lagging && source ? { ...source, data: undefined } : source;
   const data = resource?.data;

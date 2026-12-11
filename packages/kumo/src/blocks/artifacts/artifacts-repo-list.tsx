@@ -33,6 +33,7 @@ import {
   renderPart,
   resourceState,
   ROW_CLASSES,
+  staleListError,
   statusOf,
   useArrivalFocus,
   useArtifacts,
@@ -41,6 +42,7 @@ import {
   type PartProps,
   STATIC_BADGE_CLASSES,
 } from "./artifacts-context";
+import { pagedListFailure } from "./artifacts-data";
 import type { ArtifactsRepo } from "./artifacts-types";
 import { toMillis } from "./artifacts-utils";
 
@@ -110,7 +112,7 @@ export function ArtifactsRepoList({
     <ArtifactsErrorBanner
       title={labels.loadRepositoriesFailed}
       error={repos.error}
-      onRetry={repos.refetch}
+      onRetry={pagedListFailure(repos)?.retry}
     />
   ) : !items ? (
     <ArtifactsSkeleton>
@@ -206,13 +208,10 @@ export function ArtifactsRepoList({
               </ArtifactsLink>
             )}
           </div>
-          {repos?.error && (items?.length ?? 0) > 0 && (
-            <ArtifactsErrorBanner
-              title={labels.loadMoreRepositoriesFailed}
-              error={repos.error}
-              onRetry={repos.loadMore ?? repos.refetch}
-            />
-          )}
+          {staleListError(repos, {
+            initial: labels.loadRepositoriesFailed,
+            more: labels.loadMoreRepositoriesFailed,
+          })}
           {body}
           {hasMore && repos?.loadMore && (
             <div className={FOOTER_CLASSES}>

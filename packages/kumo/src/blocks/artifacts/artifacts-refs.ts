@@ -6,6 +6,7 @@ import type {
   ArtifactsRepo,
 } from "./artifacts-types";
 import { refLabel, shortHash } from "./artifacts-utils";
+import { resolveCurrentRef, resolveDefaultBranch } from "./artifacts-data";
 
 export type RefChoiceKind = "branch" | "tag" | "commit" | "goTo";
 
@@ -49,23 +50,6 @@ export interface RefChoicesModel {
   current: string;
   currentChoice: RefChoice;
   groups: RefChoiceGroup[];
-}
-
-/** Resolves the repository's default branch, falling back to `"main"`. */
-export function resolveDefaultBranch(
-  refs?: ArtifactsRefs | null,
-  repo?: Pick<ArtifactsRepo, "default_branch"> | null,
-): string {
-  return refs?.defaultBranch || repo?.default_branch || "main";
-}
-
-/** Resolves the active ref name; `""` or `undefined` means the default branch. */
-export function resolveCurrentRef(
-  ref: string | undefined,
-  refs?: ArtifactsRefs | null,
-  repo?: Pick<ArtifactsRepo, "default_branch"> | null,
-): string {
-  return ref || resolveDefaultBranch(refs, repo);
 }
 
 /** Maps a chosen ref to `location.ref` (`""` represents the default branch). */
@@ -194,8 +178,7 @@ export function buildRefChoices({
 
 /** The active ref name for the current location, with default-branch fallback. */
 export function useCurrentRef(): string {
-  const { location, props } = useArtifacts();
-  return resolveCurrentRef(location?.ref, props.refs?.data, props.repo?.data);
+  return useArtifacts().repoState.currentRef;
 }
 
 /** Shared ref-choice state and navigation action for desktop and phone pickers. */

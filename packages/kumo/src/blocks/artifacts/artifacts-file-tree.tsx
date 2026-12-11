@@ -35,7 +35,6 @@ import { useCurrentRef } from "./artifacts-refs";
 import {
   baseName,
   findPaths,
-  findReadme,
   joinPath,
   parentPath,
   refLabel,
@@ -315,7 +314,7 @@ export function ArtifactsFileTreeButton() {
  * picking a file closes it. Reads `paths`; without it, renders nothing.
  */
 export function ArtifactsFileSheet({ className }: { className?: string }) {
-  const { location, props, labels } = useArtifacts();
+  const { location, props, labels, repoState } = useArtifacts();
   const [open, setOpen] = useState(false);
   // Picking a file sends focus into it, so closing must not pull it back.
   const picked = useRef(false);
@@ -330,9 +329,7 @@ export function ArtifactsFileSheet({ className }: { className?: string }) {
   }
   if (!location || !props.has.paths) return null;
   // A folder shows its README as the open file, so the button names that.
-  const readme = location.file ? undefined : findReadme(props.tree?.data);
-  const file =
-    location.file ?? (readme && joinPath(location.path, readme.name));
+  const file = location.file ?? repoState.readmePath;
   const path = file ?? location.path;
   const folder = parentPath(path);
   const name = baseName(path) || location.repo;

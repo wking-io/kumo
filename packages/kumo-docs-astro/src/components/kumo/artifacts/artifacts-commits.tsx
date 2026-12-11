@@ -14,6 +14,7 @@ import {
   renderPart,
   resourceState,
   ROW_CLASSES,
+  staleListError,
   statusOf,
   useArrivalFocus,
   useArtifacts,
@@ -24,6 +25,7 @@ import {
   type PartProps,
   STATIC_BADGE_CLASSES,
 } from "./artifacts-context";
+import { pagedListFailure } from "./artifacts-data";
 import { FOOTER_CLASSES } from "./artifacts-repo-list";
 import type {
   ArtifactsChangedFile,
@@ -264,7 +266,7 @@ export function ArtifactsCommits({ className, render }: ArtifactsCommitsProps) {
     <ArtifactsErrorBanner
       title={labels.loadCommitsFailed}
       error={commits.error}
-      onRetry={commits.refetch}
+      onRetry={pagedListFailure(commits)?.retry}
     />
   ) : (
     (resourceState(commits, {
@@ -279,6 +281,10 @@ export function ArtifactsCommits({ className, render }: ArtifactsCommitsProps) {
       />
     ) : (
       <>
+        {staleListError(commits, {
+          initial: labels.loadCommitsFailed,
+          more: labels.loadMoreCommitsFailed,
+        })}
         <ul className={LIST_CLASSES} data-artifacts-rows="">
           {items?.map((commit) => (
             <li key={commit.hash}>
@@ -286,13 +292,6 @@ export function ArtifactsCommits({ className, render }: ArtifactsCommitsProps) {
             </li>
           ))}
         </ul>
-        {commits?.error && (
-          <ArtifactsErrorBanner
-            title={labels.loadMoreCommitsFailed}
-            error={commits.error}
-            onRetry={commits.loadMore ?? commits.refetch}
-          />
-        )}
         {commits?.data?.hasMore && commits.loadMore && (
           <div className={FOOTER_CLASSES}>
             <Button

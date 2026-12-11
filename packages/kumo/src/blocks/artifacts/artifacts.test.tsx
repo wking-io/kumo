@@ -1,5 +1,6 @@
 import { forwardRef, useState } from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -18,17 +19,20 @@ import {
   findPreview,
   formatLocation,
   parseLocation,
+  resolveLocation,
+  useArtifacts,
   type ArtifactsFile,
   type ArtifactsLocation,
   type ArtifactsProps,
 } from "./artifacts";
 import { ARTIFACTS_DEFAULT_LABELS } from "./artifacts-labels";
+import { buildRefChoices, refForLocation } from "./artifacts-refs";
 import {
-  buildRefChoices,
-  refForLocation,
+  dataDemand,
+  deriveRepoState,
   resolveCurrentRef,
   resolveDefaultBranch,
-} from "./artifacts-refs";
+} from "./artifacts-data";
 
 const repos = {
   data: {
@@ -1105,6 +1109,197 @@ describe("Artifacts", () => {
       repo: "site",
       ref: "other",
       file: "src/index.ts",
+    });
+  });
+
+  describe("data", () => {
+    /** Exposes the root's `refresh` to the test. */
+    let refresh = () => {};
+    function RefreshHandle() {
+      refresh = useArtifacts().refresh;
+      return null;
+    }
+    const failedBanner = (title: string) =>
+      screen.getByText(title).closest<HTMLElement>("[role=alert], div")!;
+    const isAbove = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+    it("retries the paged request that failed: Load more, or page 1 after a refresh", async () => {
+      const site = { name: "site", last_push_at: null };
+      const agent = { name: "agent", last_push_at: null };
+      const loadRepos = vi
+        .fn()
+        .mockResolvedValueOnce({ items: [site], hasMore: true })
+        .mockRejectedValueOnce(new Error("Page 2 down"))
+        .mockResolvedValueOnce({ items: [agent], hasMore: false })
+        .mockRejectedValueOnce(new Error("Refresh down"))
+        .mockResolvedValue({ items: [site], hasMore: true });
+      render(
+        <Artifacts repos={loadRepos}>
+          <Artifacts.RepoList />
+          <RefreshHandle />
+        </Artifacts>,
+      );
+      await screen.findByText("site");
+
+      fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+      await screen.findByText("Page 2 down");
+      const list = document.querySelector("[data-artifacts-rows]")!;
+      expect(
+        isAbove(failedBanner("Couldn't load more repositories"), list),
+      ).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(loadRepos).toHaveBeenLastCalledWith(
+        expect.objectContaining({ offset: 1 }),
+        expect.anything(),
+      );
+      await screen.findByText("agent");
+
+      // A failed refresh is page 1 with rows on screen: Try again reloads
+      // page 1, not the next page, and keeps the pages after it.
+      act(() => refresh());
+      await screen.findByText("Refresh down");
+      expect(screen.getByText("Couldn't load repositories")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(loadRepos).toHaveBeenLastCalledWith(
+        expect.objectContaining({ offset: 0 }),
+        expect.anything(),
+      );
+      await waitFor(() =>
+        expect(screen.queryByText("Refresh down")).toBeNull(),
+      );
+      expect(screen.getByText("site")).toBeTruthy();
+      expect(screen.getByText("agent")).toBeTruthy();
+    });
+
+    it("shows a failed Commits Load more above the list, and retries the same page", async () => {
+      const commit = (id: string) => ({
+        hash: id.repeat(40),
+        message: `Commit ${id}`,
+        author: { name: "Maya Chen", email: "maya@example.com" },
+        committedAt: "2026-01-01T00:00:00Z",
+      });
+      const loadCommits = vi
+        .fn()
+        .mockResolvedValueOnce({ items: [commit("a")], hasMore: true })
+        .mockRejectedValueOnce(new Error("History down"))
+        .mockResolvedValue({ items: [commit("b")], hasMore: false });
+      render(
+        <Artifacts
+          location={{ repo: "site", tab: "commits" }}
+          commits={loadCommits}
+        />,
+      );
+      await screen.findByText("Commit a");
+
+      fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+      await screen.findByText("History down");
+      const list = document.querySelector(
+        "[data-artifacts-part=commits] [data-artifacts-rows]",
+      )!;
+      expect(isAbove(failedBanner("Couldn't load older commits"), list)).toBe(
+        true,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      // The next page, with `ref` pinned to the newest commit.
+      expect(loadCommits).toHaveBeenLastCalledWith(
+        expect.objectContaining({ offset: 1, ref: "a".repeat(40) }),
+        expect.anything(),
+      );
+      await screen.findByText("Commit b");
+      expect(screen.queryByText("History down")).toBeNull();
+    });
+
+    it("loads what the place and mounted parts ask for, with what that requires, and aborts stale calls", async () => {
+      const inFile = {
+        location: resolveLocation({ repo: "site", file: "docs/a.md" }),
+        creating: false,
+        finderOpen: false,
+        namespaces: [],
+        repo: { namespace: "", repo: "site" },
+      };
+      expect([...dataDemand(inFile, {})].sort()).toEqual([
+        "commits",
+        "file",
+        "refs",
+        "repo",
+      ]);
+      // A part asking for the README asks for its folder too.
+      expect(dataDemand(inFile, { readme: 1 }).has("tree")).toBe(true);
+
+      const loadRepos = vi.fn().mockResolvedValue({ items: [] });
+      const signals: Record<string, AbortSignal> = {};
+      let finishA: (file: ArtifactsFile) => void = () => {};
+      const loadFile = vi.fn(
+        ({ path }: { path: string }, { signal }: { signal: AbortSignal }) => {
+          signals[path] = signal;
+          return path === "a.md"
+            ? new Promise<ArtifactsFile>((resolve) => (finishA = resolve))
+            : Promise.resolve({ path, file: { contents: "# Bee" } });
+        },
+      );
+      const block = (file: string, sidebar: boolean) => (
+        <Artifacts
+          location={{ repo: "site", file }}
+          repos={loadRepos}
+          file={loadFile}
+        >
+          {sidebar && <Artifacts.RepoList />}
+          <Artifacts.FileView />
+        </Artifacts>
+      );
+      const { rerender } = render(block("a.md", false));
+      // Inside a repository, nothing on screen lists repositories.
+      expect(loadRepos).not.toHaveBeenCalled();
+      rerender(block("a.md", true));
+      await waitFor(() => expect(loadRepos).toHaveBeenCalledTimes(1));
+
+      // Opening another file aborts the first call; its late answer is dropped.
+      rerender(block("b.md", true));
+      expect(signals["a.md"].aborted).toBe(true);
+      await screen.findByRole("heading", { name: "Bee" });
+      act(() => finishA({ path: "a.md", file: { contents: "# Ay" } }));
+      expect(screen.queryByRole("heading", { name: "Ay" })).toBeNull();
+    });
+
+    it("derives the default branch, an empty repository, the README and the open file in one place", () => {
+      const root = deriveRepoState(resolveLocation({ repo: "site" }), {
+        refs: { data: { defaultBranch: null, branches: [], tags: [] } },
+        repo: { data: { name: "site", default_branch: "trunk" } },
+        tree,
+        commits: { data: { items: [] } },
+      });
+      expect(root).toMatchObject({
+        defaultBranch: "trunk",
+        currentRef: "trunk",
+        isEmptyRepo: true,
+        readmePath: "README.md",
+        openFile: undefined,
+      });
+
+      // Off the default branch it isn't empty; a loaded file counts once it
+      // is the open one, with or without a leading slash.
+      const loaded = { data: { path: "/docs/a.md", file: { contents: "" } } };
+      const inFolder = deriveRepoState(
+        resolveLocation({ repo: "site", ref: "dev", file: "docs/a.md" }),
+        {
+          tree: { data: [{ name: "readme.txt", type: "blob" }] },
+          commits: { data: { items: [] } },
+          file: loaded,
+        },
+      );
+      expect(inFolder).toMatchObject({
+        defaultBranch: "main",
+        currentRef: "dev",
+        isEmptyRepo: false,
+        readmePath: "docs/readme.txt",
+      });
+      expect(inFolder.openFile).toBe(loaded.data);
+      expect(
+        deriveRepoState(resolveLocation({ repo: "site", file: "b.md" }), {
+          file: loaded,
+        }).openFile,
+      ).toBeUndefined();
     });
   });
 

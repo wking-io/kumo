@@ -89,13 +89,8 @@ import type {
   ArtifactsTab,
   ArtifactsTokenScope,
 } from "./artifacts-types";
-import {
-  defaultCloneCommands,
-  findReadme,
-  httpsRemote,
-  joinPath,
-  refLabel,
-} from "./artifacts-utils";
+import { repoPath } from "./artifacts-data";
+import { defaultCloneCommands, httpsRemote, refLabel } from "./artifacts-utils";
 
 /**
  * One row, always 44px: Kumo's smallest breadcrumbs are 40px, so with padding
@@ -131,7 +126,7 @@ export interface ArtifactsRepoBrowserProps extends PartProps<ArtifactsRepoBrowse
  * of copying the switch.
  */
 export function ArtifactsRepoContent() {
-  const { location, finderOpen, props } = useArtifacts();
+  const { location, finderOpen, props, repoState } = useArtifacts();
   if (!location) return null;
   if (location.tab === "tokens") return <ArtifactsTokens />;
   if (location.tab === "commits") {
@@ -139,16 +134,14 @@ export function ArtifactsRepoContent() {
   }
   if (finderOpen) return <ArtifactsFinder />;
   // An empty repository has no tree to show: just its empty state.
-  const isEmptyRepo =
-    !location.ref && !location.path && props.commits?.data?.items.length === 0;
-  if (!props.has.paths || (isEmptyRepo && !location.file)) {
+  if (!props.has.paths || (repoState.isEmptyRepo && !location.file)) {
     return location.file ? <ArtifactsFileView /> : <ArtifactsFiles />;
   }
   // A folder with a README shows it as an open file, under the latest
   // commit; the tree beside it lists the entries. Without one, the folder
   // lists them itself.
   const { tree } = props;
-  const readme = location.file ? undefined : findReadme(tree?.data);
+  const readme = location.file ? undefined : repoState.readmePath;
   const listing = props.has.tree && !tree?.data && !tree?.error;
   const asReadme = !location.file && (readme !== undefined || listing);
   // From `lg`, the tree sits beside the view; below, the file bar opens it.
@@ -157,7 +150,7 @@ export function ArtifactsRepoContent() {
       {/* The column runs the full height, so its border does; the tree sticks inside it. */}
       <div className="border-r border-kumo-hairline max-lg:hidden">
         <ArtifactsFileTree
-          current={readme && joinPath(location.path, readme.name)}
+          current={readme}
           className="sticky top-0 max-h-svh"
         />
       </div>
@@ -613,16 +606,13 @@ type RepoDialog = "actions" | "fork" | "delete";
  * then Delete.
  */
 export function ArtifactsRepoMenu({ className }: { className?: string }) {
-  const { location, props, labels } = useArtifacts();
+  const { location, props, labels, repoState } = useArtifacts();
   const [menuOpen, setMenuOpen] = useState(false);
   const [dialog, setDialog] = useState<RepoDialog | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   if (!location) return null;
   const hasDesktopActions = Boolean(props.onForkRepo || props.onDeleteRepo);
-  const data = props.file?.data;
-  const hasOpenFile = Boolean(
-    location.file && data?.path.replace(/^\//, "") === location.file,
-  );
+  const hasOpenFile = repoState.openFile !== undefined;
   const hasPhoneActions = Boolean(
     hasDesktopActions || props.has.tokens || hasOpenFile,
   );
@@ -760,16 +750,12 @@ function RepoActionRows({
 }: {
   choose: (next: RepoDialog | null) => void;
 }) {
-  const { location, props, labels, navigate } = useArtifacts();
+  const { location, props, labels, navigate, repoState } = useArtifacts();
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   if (!location) return null;
-  const data = props.file?.data;
-  const file =
-    location.file && data?.path.replace(/^\//, "") === location.file
-      ? data
-      : undefined;
+  const file = repoState.openFile;
   const groups: ReactNode[] = [];
   if (props.onForkRepo || props.has.tokens) {
     groups.push(
@@ -803,18 +789,16 @@ function RepoActionRows({
         <SheetAction
           icon={copied ? CheckIcon : CopyIcon}
           label={copied ? labels.copied : labels.copyPath}
-          hint={file.path.replace(/^\//, "")}
+          hint={repoPath(file.path)}
           onClick={() => {
-            void navigator.clipboard
-              .writeText(file.path.replace(/^\//, ""))
-              .then(
-                () => {
-                  setCopied(true);
-                  clearTimeout(timer.current);
-                  timer.current = setTimeout(() => setCopied(false), 1600);
-                },
-                () => {},
-              );
+            void navigator.clipboard.writeText(repoPath(file.path)).then(
+              () => {
+                setCopied(true);
+                clearTimeout(timer.current);
+                timer.current = setTimeout(() => setCopied(false), 1600);
+              },
+              () => {},
+            );
           }}
         />
         {canDownload(file) && (
