@@ -1,6 +1,4 @@
 import {
-  Component,
-  Suspense,
   useEffect,
   useMemo,
   useRef,
@@ -20,15 +18,12 @@ import {
 } from "@phosphor-icons/react";
 import { Badge } from "../../components/badge";
 import { Button } from "../../components/button";
-import { Link } from "../../components/link";
-import { Table } from "../../components/table";
 import { Tabs } from "../../components/tabs";
 import { cn } from "../../utils/cn";
 import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
   ArtifactsLink,
-  ArtifactsLoading,
   ArtifactsSkeleton,
   ArtifactsSkeletonRows,
   ArtifactsSkeletonShape,
@@ -46,14 +41,21 @@ import {
   useArtifacts,
   useLabels,
   useNeed,
-  type ArtifactsPreview,
   type ArtifactsStatus,
   type PartProps,
   STATIC_BADGE_CLASSES,
 } from "./artifacts-context";
 import { ArtifactsAuthorLabel } from "./artifacts-commits";
 import { ArtifactsFileTreeButton } from "./artifacts-file-tree";
-import { usePreviews } from "./artifacts-previews";
+import {
+  ArtifactsMarkdown,
+  MAX_PREVIEW_BYTES,
+  PreviewSlot,
+  TooLargeToPreview,
+  fileByteSize,
+  findPreview,
+  usePreviews,
+} from "./artifacts-previews";
 import { FOOTER_CLASSES } from "./artifacts-repo-list";
 import type {
   ArtifactsFile,
@@ -63,7 +65,6 @@ import type {
 import {
   baseName,
   findPaths,
-  findPreview,
   findReadme,
   formatBytes,
   joinPath,
@@ -78,40 +79,6 @@ import {
 const MAX_ENTRIES = 1000;
 /** The default viewer shows this many lines, then "Show all". */
 const MAX_LINES = 5000;
-/** Bigger files ask before rendering at all, as the reference did. */
-const MAX_PREVIEW_BYTES = 1024 * 1024;
-
-function fileByteSize(file: ArtifactsFile): number {
-  return file.size ?? new Blob([file.file.contents]).size;
-}
-
-function previewByteLimit(preview: ArtifactsPreview | undefined): number {
-  return (
-    preview?.maxBytes ??
-    (preview?.needs === "url" ? Infinity : MAX_PREVIEW_BYTES)
-  );
-}
-
-function TooLargeToPreview({
-  size,
-  onShowAnyway,
-}: {
-  size: number;
-  onShowAnyway: () => void;
-}) {
-  const labels = useLabels();
-  return (
-    <ArtifactsEmpty
-      icon={<FileIcon size={32} />}
-      title={labels.tooLargeToPreview(formatBytes(size))}
-      contents={
-        <Button size="sm" onClick={onShowAnyway}>
-          {labels.showAnyway}
-        </Button>
-      }
-    />
-  );
-}
 
 /** A relative time; the server and the browser may disagree by a tick. */
 function TimeAgo({
@@ -251,13 +218,8 @@ ArtifactsFiles.displayName = "Artifacts.Files";
 function ReadmeSection() {
   const { location, props, labels } = useArtifacts();
   const previews = usePreviews();
-  const [shownKey, setShownKey] = useState<string | null>(null);
   const { tree, readme } = props;
   const readmeData = readme?.data;
-  const size = useMemo(
-    () => (readmeData ? fileByteSize(readmeData) : 0),
-    [readmeData],
-  );
   const readmeEntry = findReadme(tree?.data);
   if (!location || !readmeEntry) return null;
   const titleClasses = cn(SECTION_TITLE_CLASSES, "border-t");
@@ -295,29 +257,24 @@ function ReadmeSection() {
     path: joinPath(location.path, readmeEntry.name),
   };
   const preview = findPreview(previews, readmeFile);
-  const readmeKey = `${location.namespace ?? ""}/${location.repo}@${location.ref}:${readmeFile.path}`;
-  const tooBig = size > previewByteLimit(preview) && shownKey !== readmeKey;
   return (
     <section aria-label={readmeEntry.name}>
       <div className={titleClasses}>
         <FileTextIcon className="size-3.5" />
         {readmeEntry.name}
       </div>
-      {tooBig ? (
-        <TooLargeToPreview
-          size={size}
-          onShowAnyway={() => setShownKey(readmeKey)}
-        />
-      ) : preview ? (
-        <PreviewSlot preview={preview} file={readmeFile} />
-      ) : (
-        <ArtifactsMarkdown
-          source={readmeFile.file.contents}
-          path={readmeFile.path}
-          // Markdown goes through the previews; without one, plain text.
-          plain
-        />
-      )}
+      <PreviewSlot
+        preview={preview}
+        file={readmeFile}
+        fallback={
+          <ArtifactsMarkdown
+            source={readmeFile.file.contents}
+            path={readmeFile.path}
+            // Markdown goes through the previews; without one, plain text.
+            plain
+          />
+        }
+      />
     </section>
   );
 }
@@ -598,88 +555,6 @@ function CopyPathButton({
   );
 }
 
-// =============================================================================
-// Previews: a view per file type, next to the code
-// =============================================================================
-
-/** Catches a preview that throws (a lazy chunk that fails to load, bad data). */
-class PreviewBoundary extends Component<
-  { fallback: (error: Error) => ReactNode; children: ReactNode },
-  { error: Error | null }
-> {
-  state = { error: null as Error | null };
-  static getDerivedStateFromError(error: Error) {
-    return { error };
-  }
-  render() {
-    return this.state.error
-      ? this.props.fallback(this.state.error)
-      : this.props.children;
-  }
-}
-
-/** Calls `render` as a child, so the boundary above catches what it throws. */
-function PreviewRender({
-  preview,
-  file,
-}: {
-  preview: ArtifactsPreview;
-  file: ArtifactsFile;
-}) {
-  const linkTo = useLinkTo(file.path);
-  const text = file.file.contents;
-  const known = file.size;
-  const size = useMemo(() => known ?? new Blob([text]).size, [known, text]);
-  return (
-    <>
-      {preview.render({
-        path: file.path,
-        text,
-        url: file.url,
-        size,
-        file,
-        linkTo,
-      })}
-    </>
-  );
-}
-
-/** One preview, with a loading state while it suspends and a note if it throws. */
-function PreviewSlot({
-  preview,
-  file,
-  onShowCode,
-}: {
-  preview: ArtifactsPreview;
-  file: ArtifactsFile;
-  onShowCode?: () => void;
-}) {
-  const labels = useLabels();
-  return (
-    <PreviewBoundary
-      key={`${preview.id}:${file.path}`}
-      fallback={(error) => (
-        <ArtifactsEmpty
-          icon={<FileIcon size={32} />}
-          title={labels.previewFailed}
-          description={error.message || undefined}
-          contents={
-            onShowCode && (
-              <Button size="sm" onClick={onShowCode}>
-                {labels.showCode}
-              </Button>
-            )
-          }
-        />
-      )}
-    >
-      <Suspense fallback={<ArtifactsLoading label={labels.loadingPreview} />}>
-        <PreviewRender preview={preview} file={file} />
-      </Suspense>
-    </PreviewBoundary>
-  );
-}
-
 /**
  * The open file: its size, a Preview / Code switch when a preview matches
  * (see `previews`), Copy path and Download, then the contents. Reads `file`.
@@ -778,8 +653,7 @@ function FileViewInner({
     // Keep focus on the switch.
     navigate(to, { focus: false });
   };
-  const limit = view === "code" ? MAX_PREVIEW_BYTES : previewByteLimit(preview);
-  const tooBig = size > limit && !showAll;
+  const codeTooBig = size > MAX_PREVIEW_BYTES && !showAll;
   const truncated = lines.length > MAX_LINES && !showAll;
   const shown = truncated ? lines.slice(0, MAX_LINES) : lines;
 
@@ -842,16 +716,17 @@ function FileViewInner({
             />
           )}
         </div>
-        {view && tooBig ? (
-          <TooLargeToPreview
-            size={size}
-            onShowAnyway={() => setShowAll(true)}
-          />
-        ) : view === "preview" && preview ? (
+        {view === "preview" && preview ? (
           <PreviewSlot
             preview={preview}
             file={{ ...data, path }}
+            size={size}
             onShowCode={kind === "text" ? () => showView("code") : undefined}
+          />
+        ) : view === "code" && codeTooBig ? (
+          <TooLargeToPreview
+            size={size}
+            onShowAnyway={() => setShowAll(true)}
           />
         ) : view === undefined ? (
           <ArtifactsEmpty
@@ -1042,366 +917,3 @@ export function ArtifactsFinder({ className, render }: ArtifactsFinderProps) {
   });
 }
 ArtifactsFinder.displayName = "Artifacts.Finder";
-
-// =============================================================================
-// Markdown
-// =============================================================================
-
-export interface ArtifactsMarkdownProps {
-  className?: string;
-  source: string;
-  /** Path of the file, to resolve relative links against. */
-  path: string;
-  /** Show as plain text (a README.txt). */
-  plain?: boolean;
-}
-
-/** Resolves a relative link from the folder of `from`. `null` when it leaves the repository. */
-function resolveRelative(from: string, href: string): string | null {
-  const parts = href.startsWith("/") ? [] : parentPath(from).split("/");
-  for (const part of href.replace(/^\//, "").split("/")) {
-    if (part === "" || part === ".") continue;
-    if (part === "..") {
-      if (parts.filter(Boolean).length === 0) return null;
-      parts.pop();
-    } else parts.push(part);
-  }
-  return parts.filter(Boolean).join("/");
-}
-
-/** `linkTo` for a file at `path`: where its relative links point inside the repository. */
-function useLinkTo(path: string) {
-  const { location, props } = useArtifacts();
-  const at = (
-    target: string,
-    options?: { folder?: boolean },
-  ): ArtifactsLocation | null => {
-    if (!location) return null;
-    // A link to an entry of the open folder, or a path under it in `paths`,
-    // knows whether it is a folder. Otherwise it opens as a file, and the
-    // file view turns it into the folder if the load says so.
-    const known =
-      parentPath(target) === location.path
-        ? props.tree?.data?.find((entry) => entry.name === baseName(target))
-        : undefined;
-    const folder =
-      options?.folder ??
-      (known
-        ? known.type === "tree"
-        : Boolean(props.paths?.data?.some((p) => p.startsWith(`${target}/`))));
-    return folder
-      ? { repo: location.repo, ref: location.ref, path: target }
-      : { repo: location.repo, ref: location.ref, file: target };
-  };
-  const linkTo = (href: string) => {
-    if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("#")) return null;
-    const clean = href.split(/[?#]/, 1)[0];
-    const target = resolveRelative(path, clean);
-    if (target === null) return null;
-    return at(target, { folder: clean.endsWith("/") || undefined });
-  };
-  return linkTo;
-}
-
-/**
- * The block's Markdown renderer, the built-in `markdown` preview. It never
- * renders raw HTML, fetches no images, and turns relative links into links
- * to the repository's own files.
- */
-export function ArtifactsMarkdown({
-  className,
-  source,
-  path,
-  plain,
-}: ArtifactsMarkdownProps) {
-  const labels = useLabels();
-  const linkTo = useLinkTo(path);
-
-  if (plain) {
-    return (
-      <pre
-        className={cn(
-          "m-0 px-4 py-3.5 font-sans text-sm break-words whitespace-pre-wrap text-kumo-default",
-          className,
-        )}
-      >
-        {source}
-      </pre>
-    );
-  }
-  return (
-    <article
-      className={cn(
-        "px-6 py-5 text-sm leading-relaxed text-kumo-default",
-        className,
-      )}
-    >
-      {renderBlocks(source, labels.image, (href, children, key) => {
-        if (/^(https?:|mailto:)/i.test(href)) {
-          return (
-            <Link
-              key={key}
-              href={href}
-              variant="inline"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {children}
-            </Link>
-          );
-        }
-        // Other schemes (javascript:, data:), anchors and links out of the repository stay text.
-        const to = linkTo(href);
-        if (!to) return <span key={key}>{children}</span>;
-        return (
-          <ArtifactsLink key={key} to={to} className="text-kumo-link underline">
-            {children}
-          </ArtifactsLink>
-        );
-      })}
-    </article>
-  );
-}
-ArtifactsMarkdown.displayName = "Artifacts.Markdown";
-
-type LinkRenderer = (
-  href: string,
-  children: ReactNode,
-  key: string,
-) => ReactNode;
-
-/** Inline Markdown: code, bold, italic, links and images (shown as links, never fetched). */
-function renderInline(
-  text: string,
-  link: LinkRenderer,
-  prefix: string,
-  imageLabel: string,
-): ReactNode[] {
-  const out: ReactNode[] = [];
-  const pattern =
-    /(`[^`]+`)|(!?\[[^\]]*\]\([^)\s]+(?:\s+"[^"]*")?\))|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)/g;
-  let last = 0;
-  let match: RegExpExecArray | null;
-  let index = 0;
-  while ((match = pattern.exec(text)) !== null) {
-    if (match.index > last) out.push(text.slice(last, match.index));
-    const token = match[0];
-    const key = `${prefix}-${index++}`;
-    if (match[1]) {
-      out.push(
-        <code
-          key={key}
-          className="rounded bg-kumo-recessed px-1 py-0.5 font-mono text-[0.9em]"
-        >
-          {token.slice(1, -1)}
-        </code>,
-      );
-    } else if (match[2]) {
-      const image = token.startsWith("!");
-      const [, label, href] = /^!?\[([^\]]*)\]\(([^)\s]+)/.exec(token) ?? [];
-      const content = image
-        ? label || imageLabel
-        : renderInline(label ?? "", link, key, imageLabel);
-      out.push(link(href ?? "", content, key));
-    } else if (match[3]) {
-      out.push(
-        <strong key={key} className="font-semibold">
-          {renderInline(token.slice(2, -2), link, key, imageLabel)}
-        </strong>,
-      );
-    } else {
-      out.push(
-        <em key={key}>
-          {renderInline(token.slice(1, -1), link, key, imageLabel)}
-        </em>,
-      );
-    }
-    last = match.index + token.length;
-  }
-  if (last < text.length) out.push(text.slice(last));
-  return out;
-}
-
-const HEADING_CLASSES: Record<number, string> = {
-  1: "mt-1 mb-4 border-b border-kumo-hairline pb-2 text-lg font-semibold",
-  2: "mt-6 mb-3 border-b border-kumo-hairline pb-1.5 text-base font-semibold",
-  3: "mt-5 mb-2 text-sm font-semibold",
-  4: "mt-4 mb-2 text-sm font-semibold",
-  5: "mt-4 mb-2 text-sm font-semibold",
-  6: "mt-4 mb-2 text-sm font-semibold text-kumo-subtle",
-};
-
-const splitRow = (line: string) =>
-  line
-    .trim()
-    .replace(/^\||\|$/g, "")
-    .split("|")
-    .map((cell) => cell.trim());
-
-/** Block Markdown: headings, paragraphs, lists, code fences, quotes, rules and tables. */
-function renderBlocks(
-  source: string,
-  imageLabel: string,
-  link: LinkRenderer,
-): ReactNode[] {
-  const lines = source.replace(/\r\n?/g, "\n").split("\n");
-  const blocks: ReactNode[] = [];
-  let i = 0;
-  const key = () => `b${blocks.length}`;
-  const inline = (text: string) => renderInline(text, link, key(), imageLabel);
-
-  while (i < lines.length) {
-    const line = lines[i];
-    if (line.trim() === "") {
-      i++;
-      continue;
-    }
-    const fence = /^\s*(```|~~~)/.exec(line);
-    if (fence) {
-      const code: string[] = [];
-      i++;
-      while (i < lines.length && !lines[i].trim().startsWith(fence[1])) {
-        code.push(lines[i]);
-        i++;
-      }
-      i++;
-      blocks.push(
-        <pre
-          key={key()}
-          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
-          tabIndex={0}
-          className="my-4 overflow-auto rounded-md bg-kumo-recessed p-3 font-mono text-xs leading-5 ring ring-kumo-hairline"
-        >
-          <code>{code.join("\n")}</code>
-        </pre>,
-      );
-      continue;
-    }
-    const heading = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
-    if (heading) {
-      const level = heading[1].length;
-      const Tag = `h${level}` as "h1";
-      blocks.push(
-        <Tag key={key()} className={HEADING_CLASSES[level]}>
-          {inline(heading[2])}
-        </Tag>,
-      );
-      i++;
-      continue;
-    }
-    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
-      blocks.push(
-        <hr
-          key={key()}
-          className="my-6 border-0 border-t border-kumo-hairline"
-        />,
-      );
-      i++;
-      continue;
-    }
-    if (/^\s*>/.test(line)) {
-      const quote: string[] = [];
-      while (i < lines.length && /^\s*>/.test(lines[i])) {
-        quote.push(lines[i].replace(/^\s*>\s?/, ""));
-        i++;
-      }
-      blocks.push(
-        <blockquote
-          key={key()}
-          className="my-4 border-l-2 border-kumo-line pl-4 text-kumo-subtle"
-        >
-          {renderBlocks(quote.join("\n"), imageLabel, link)}
-        </blockquote>,
-      );
-      continue;
-    }
-    const listItem = /^\s*([-*+]|\d+[.)])\s+/;
-    if (listItem.test(line)) {
-      const ordered = /^\s*\d/.test(line);
-      const items: string[] = [];
-      while (i < lines.length && lines[i].trim() !== "") {
-        if (listItem.test(lines[i])) items.push(lines[i].replace(listItem, ""));
-        else items[items.length - 1] += ` ${lines[i].trim()}`;
-        i++;
-      }
-      const List = ordered ? "ol" : "ul";
-      blocks.push(
-        <List
-          key={key()}
-          className={cn(
-            "my-3 flex flex-col gap-1 pl-5",
-            ordered ? "list-decimal" : "list-disc",
-          )}
-        >
-          {items.map((item, n) => (
-            <li key={n}>
-              {inline(
-                item.replace(/^\[( |x)\]\s+/i, (_, x: string) =>
-                  x === " " ? "☐ " : "☑ ",
-                ),
-              )}
-            </li>
-          ))}
-        </List>,
-      );
-      continue;
-    }
-    if (
-      line.trim().startsWith("|") &&
-      /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i + 1] ?? "")
-    ) {
-      const head = splitRow(line);
-      const rows: string[][] = [];
-      i += 2;
-      while (i < lines.length && lines[i].trim().startsWith("|")) {
-        rows.push(splitRow(lines[i]));
-        i++;
-      }
-      blocks.push(
-        <div
-          key={key()}
-          className="my-4 overflow-x-auto rounded-md ring ring-kumo-hairline"
-        >
-          <Table>
-            <Table.Header>
-              <Table.Row>
-                {head.map((cell, n) => (
-                  <Table.Head key={n}>{inline(cell)}</Table.Head>
-                ))}
-              </Table.Row>
-            </Table.Header>
-            <Table.Body>
-              {rows.map((row, r) => (
-                <Table.Row key={r}>
-                  {head.map((_, n) => (
-                    <Table.Cell key={n}>{inline(row[n] ?? "")}</Table.Cell>
-                  ))}
-                </Table.Row>
-              ))}
-            </Table.Body>
-          </Table>
-        </div>,
-      );
-      continue;
-    }
-    const paragraph: string[] = [];
-    while (
-      i < lines.length &&
-      lines[i].trim() !== "" &&
-      !/^(\s*(#{1,6}\s|```|~~~|>|[-*+]\s|\d+[.)]\s))/.test(lines[i])
-    ) {
-      paragraph.push(lines[i].trim());
-      i++;
-    }
-    if (paragraph.length === 0) {
-      paragraph.push(line.trim());
-      i++;
-    }
-    blocks.push(
-      <p key={key()} className="my-3">
-        {inline(paragraph.join(" "))}
-      </p>,
-    );
-  }
-  return blocks;
-}

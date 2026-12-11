@@ -46,6 +46,7 @@ import type {
   ArtifactsPage,
   ArtifactsNewToken,
   ArtifactsPerson,
+  ArtifactsPreviews,
   ArtifactsRefs,
   ArtifactsRepo,
   ArtifactsResource,
@@ -573,101 +574,6 @@ export interface ArtifactsRenderCodeInput {
    */
   truncated: boolean;
 }
-
-/**
- * Which files a preview is for. Names and extensions ignore case. When
- * several previews match, the most specific wins: a name, then the longest
- * extension (`geo.json` before `json`), then `test` alone. On a tie a
- * preview you add wins over a built-in.
- */
-export interface ArtifactsPreviewMatch {
-  /** Whole file names, such as `"Dockerfile"` or `"package.json"`. */
-  names?: string[];
-  /** Extensions without the dot. A compound one such as `"geo.json"` is allowed. */
-  extensions?: string[];
-  /**
-   * A last check on the loaded file, such as sniffing its contents. With
-   * `names` or `extensions` it must pass as well; alone, it is the least
-   * specific match.
-   */
-  test?: (file: ArtifactsFile) => boolean;
-}
-
-/** What a preview's `render` gets. */
-export interface ArtifactsPreviewInput {
-  /** Path from the repository root. */
-  path: string;
-  /** The file's text. Empty for binary files. */
-  text: string;
-  /** Where the raw bytes are (`ArtifactsFile.url`), when the loader gave one. Fetch it for bytes. */
-  url?: string;
-  /** Bytes. */
-  size: number;
-  /** The loaded file, as the `file` prop gave it. */
-  file: ArtifactsFile;
-  /**
-   * Where a link in the file points inside the repository, as written
-   * (`../src/index.ts`, `docs/`). Render it with `<Artifacts.Link to={...}>`.
-   * `null` for web links, anchors, other schemes and links that leave the
-   * repository: render web links yourself, the rest as text.
-   */
-  linkTo: (href: string) => ArtifactsLocation | null;
-}
-
-/**
- * A Preview for some kind of file, shown next to its Code (`renderCode`).
- * Built-ins are in `ARTIFACTS_DEFAULT_PREVIEWS`; see `previews`.
- */
-export interface ArtifactsPreview {
-  /** Names the preview: its key in `previews`, and `data-preview` on the file view. */
-  id: string;
-  /** Which files it previews. */
-  match: ArtifactsPreviewMatch;
-  /**
-   * What it reads. `"text"` (the default) skips binary files and asks before
-   * previewing more than `maxBytes`. `"url"` needs `ArtifactsFile.url` and
-   * is skipped without one, so the next match, or the code, shows instead.
-   */
-  needs?: "text" | "url";
-  /** A file bigger than this many bytes asks before it renders. Default 1 MB for text, none for URLs. */
-  maxBytes?: number;
-  /** The switch's name for this view. Default `labels.preview`. */
-  label?: string;
-  /**
-   * Renders the preview. It may suspend, such as a `React.lazy` component
-   * that loads a heavy library: the block shows a loading state meanwhile,
-   * and if it throws, a note with a switch back to the code.
-   */
-  render: (input: ArtifactsPreviewInput) => ReactNode;
-}
-
-/** The built-in previews' ids: the keys `previews` autocompletes. */
-export type ArtifactsPreviewId =
-  | "markdown"
-  | "svg"
-  | "image"
-  | "csv"
-  | "json"
-  | "pdf"
-  | "audio"
-  | "video"
-  | "html";
-
-/**
- * One entry of `previews`. For a built-in: `false` turns it off, `true`
- * turns it on (for opt-in ones such as `html`), a render function replaces
- * how it draws, and an object is merged over it (`{ maxBytes }`). For a new
- * id: an object with `match` and `render`.
- */
-export type ArtifactsPreviewSetting =
-  | boolean
-  | ArtifactsPreview["render"]
-  | Partial<Omit<ArtifactsPreview, "id">>;
-
-/** Previews by id, merged over `ARTIFACTS_DEFAULT_PREVIEWS`. See `previews`. */
-export type ArtifactsPreviews = {
-  [id in ArtifactsPreviewId]?: ArtifactsPreviewSetting;
-} & { [id: string]: ArtifactsPreviewSetting | undefined };
 
 export interface ArtifactsProps {
   // --- Navigation -----------------------------------------------------------

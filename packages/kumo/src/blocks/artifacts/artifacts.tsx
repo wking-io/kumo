@@ -18,9 +18,9 @@ import {
   ArtifactsFiles,
   ArtifactsFileView,
   ArtifactsFinder,
-  ArtifactsMarkdown,
   ArtifactsPlainCode,
 } from "./artifacts-files";
+import { ArtifactsMarkdown } from "./artifacts-previews";
 import {
   ArtifactsBranchSheet,
   ArtifactsBreadcrumbs,
@@ -172,12 +172,6 @@ export type {
   ArtifactsReposArgs,
   ArtifactsNavigateDetails,
   ArtifactsRenderCodeInput,
-  ArtifactsPreview,
-  ArtifactsPreviewInput,
-  ArtifactsPreviewMatch,
-  ArtifactsPreviewId,
-  ArtifactsPreviews,
-  ArtifactsPreviewSetting,
   ArtifactsRootState,
   ArtifactsLinkProps,
   ArtifactsStatus,
@@ -186,7 +180,7 @@ export type {
   PartProps,
 } from "./artifacts-context";
 export type * from "./artifacts-types";
-export { ARTIFACTS_DEFAULT_PREVIEWS } from "./artifacts-previews";
+export { ARTIFACTS_DEFAULT_PREVIEWS, findPreview } from "./artifacts-previews";
 export {
   ARTIFACTS_DEFAULT_LABELS,
   type ArtifactsLabels,
@@ -194,7 +188,6 @@ export {
 export {
   defaultCloneCommands,
   findPaths,
-  findPreview,
   findReadme,
   formatLocation,
   httpsRemote,

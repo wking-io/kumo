@@ -1,7 +1,6 @@
 import type {
   ArtifactsCloneCommands,
   ArtifactsCloneInput,
-  ArtifactsFile,
   ArtifactsLocation,
   ArtifactsRepoLocation,
   ArtifactsTab,
@@ -158,57 +157,6 @@ export function findPaths(
 
 export const isReadme = (name: string) =>
   /^readme(\.(md|markdown|txt))?$/i.test(name);
-
-/** The parts of `ArtifactsPreview` that choose it. */
-interface PreviewRule {
-  id: string;
-  match: {
-    names?: readonly string[];
-    extensions?: readonly string[];
-    test?: (file: ArtifactsFile) => boolean;
-  };
-  needs?: "text" | "url";
-}
-
-/**
- * The preview for a file: a name match beats the longest extension match,
- * which beats `test` alone; on a tie the later preview wins. A preview
- * that needs text skips binary files, and one that needs a URL skips files
- * without `url`.
- */
-export function findPreview<P extends PreviewRule>(
-  previews: readonly P[],
-  file: ArtifactsFile,
-): P | undefined {
-  const name = baseName(file.path).toLowerCase();
-  // "app.test.ts" → ["test.ts", "ts"], longest first, as Pierre Trees does.
-  const segments = name.split(".");
-  const extensions = segments
-    .slice(1)
-    .map((_, i) => segments.slice(i + 1).join("."));
-  let best: P | undefined;
-  let bestScore = -1;
-  for (const preview of previews) {
-    const { names, extensions: wanted, test } = preview.match;
-    let score = 0;
-    if (names || wanted) {
-      if (names?.some((n) => n.toLowerCase() === name)) score = 1000;
-      else {
-        const hit = extensions.find((ext) =>
-          wanted?.some((w) => w.toLowerCase() === ext),
-        );
-        if (!hit) continue;
-        score = hit.split(".").length;
-      }
-    } else if (!test) continue;
-    if (score < bestScore) continue;
-    if (preview.needs === "url" ? !file.url : file.isBinary) continue;
-    if (test && !test(file)) continue;
-    best = preview;
-    bestScore = score;
-  }
-  return best;
-}
 
 /** The folder's README entry, if it has one. Fetch it and pass it as `readme`. */
 export function findReadme(
