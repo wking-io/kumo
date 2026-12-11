@@ -202,6 +202,29 @@ export function timeAgo(time: string | number, now = Date.now()): string {
   return label;
 }
 
+/** Compact relative time for tight slots like the path bar's commit chip. */
+export function shortTimeAgo(time: string | number, now = Date.now()): string {
+  const ms = toMillis(time);
+  if (Number.isNaN(ms)) return "";
+  const seconds = Math.max(0, Math.round((now - ms) / 1000));
+  if (seconds < 45) return "just now";
+  const units: [number, string][] = [
+    [60, "m"],
+    [3600, "h"],
+    [86400, "d"],
+    [2592000, "mo"],
+    [31536000, "y"],
+  ];
+  let label = "";
+  for (const [size, unit] of units) {
+    if (seconds >= size * 0.75) {
+      const n = Math.max(1, Math.round(seconds / size));
+      label = `${n}${unit} ago`;
+    }
+  }
+  return label;
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;

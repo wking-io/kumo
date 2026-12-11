@@ -546,8 +546,11 @@ describe("Artifacts", () => {
     expect(
       within(fileTree).getByText("README.md").closest("[data-shown]"),
     ).toBeTruthy();
-    // The latest commit stays one click from the commit.
-    fireEvent.click(screen.getByText("Add the site"));
+    // The latest commit stays one click from the commit (on the desktop path bar).
+    const pathBar = document.querySelector<HTMLElement>(
+      '[data-artifacts-part="path-bar"]',
+    )!;
+    fireEvent.click(within(pathBar).getByText("Add the site"));
     expect(onLocationChange).toHaveBeenLastCalledWith(
       { repo: "site", ref: "", tab: "commits", commit: "a".repeat(40) },
       { replace: false },
@@ -1689,6 +1692,93 @@ describe("Artifacts", () => {
       );
 
       expect(await screen.findByText("src")).toBeTruthy();
+    });
+  });
+
+  describe("desktop path-bar commit info", () => {
+    it("shows the inline head commit beside the branch picker at the root and opens the commit on click", () => {
+      const onLocationChange = vi.fn();
+      renderBlock({
+        location: { repo: "site" },
+        paths: { data: ["README.md", "src/index.ts"] },
+        readme: {
+          data: { path: "README.md", file: { contents: "# Site" } },
+        },
+        onLocationChange,
+      });
+
+      const pathBar = document.querySelector<HTMLElement>(
+        '[data-artifacts-part="path-bar"]',
+      )!;
+      const line = pathBar.querySelector<HTMLElement>(
+        '[data-artifacts-branch-commit="line"]',
+      )!;
+      expect(line).toBeTruthy();
+      expect(within(line).getByText("Maya Chen")).toBeTruthy();
+      expect(within(line).getByText("Add the site")).toBeTruthy();
+      expect(within(line).getByText("aaaaaaa")).toBeTruthy();
+
+      fireEvent.click(
+        within(line).getByRole("button", { name: "Add the site" }),
+      );
+      expect(onLocationChange).toHaveBeenCalledWith(
+        { repo: "site", ref: "", tab: "commits", commit: "a".repeat(40) },
+        { replace: false },
+      );
+    });
+
+    it("switches to a compact commit chip with tooltip on an open file, loads commits, and opens the commit on click", async () => {
+      const onLocationChange = vi.fn();
+      const loadCommits = vi.fn().mockResolvedValue(commits.data);
+      renderBlock({
+        location: { repo: "site", file: "src/index.ts" },
+        paths: { data: ["README.md", "src/index.ts"] },
+        file: {
+          data: { path: "src/index.ts", file: { contents: "export {};" } },
+        },
+        commits: loadCommits,
+        onLocationChange,
+      });
+
+      const pathBar = document.querySelector<HTMLElement>(
+        '[data-artifacts-part="path-bar"]',
+      )!;
+      const chip = await within(pathBar).findByRole("button", {
+        name: /aaaaaaa/,
+      });
+      expect(loadCommits).toHaveBeenCalledTimes(1);
+      expect(chip.getAttribute("data-artifacts-branch-commit")).toBe("chip");
+      expect(chip.getAttribute("title")).toBe("Latest on main · Add the site");
+
+      fireEvent.click(chip);
+      expect(onLocationChange).toHaveBeenCalledWith(
+        { repo: "site", ref: "", tab: "commits", commit: "a".repeat(40) },
+        { replace: false },
+      );
+    });
+
+    it("renders nothing on the path bar when commits is empty or omitted", () => {
+      const { rerender } = renderBlock({
+        location: { repo: "site" },
+        commits: { data: { items: [] } },
+      });
+      expect(
+        document.querySelector("[data-artifacts-branch-commit]"),
+      ).toBeNull();
+
+      rerender(
+        <Artifacts
+          repos={repos}
+          tree={tree}
+          location={{ repo: "site", file: "src/index.ts" }}
+          file={{
+            data: { path: "src/index.ts", file: { contents: "export {};" } },
+          }}
+        />,
+      );
+      expect(
+        document.querySelector("[data-artifacts-branch-commit]"),
+      ).toBeNull();
     });
   });
 });

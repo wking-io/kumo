@@ -64,6 +64,7 @@ import {
 } from "./artifacts-context";
 import { ArtifactsCommits, ArtifactsCommitView } from "./artifacts-commits";
 import {
+  ArtifactsBranchCommit,
   ArtifactsFiles,
   ArtifactsFileView,
   ArtifactsFinder,
@@ -160,7 +161,7 @@ export function ArtifactsRepoContent() {
           <ArtifactsFileView />
         ) : asReadme ? (
           <>
-            <ArtifactsHeadCommit />
+            <ArtifactsHeadCommit className="sm:hidden" avatarOnly />
             <ArtifactsFileView readme />
           </>
         ) : (
@@ -1778,12 +1779,27 @@ export function ArtifactsPathBar({
               )}
             />
           )}
+          {/* On desktop, the newest commit sits on the branch bar: inline
+            beside the picker at the root, or a compact chip beside search when
+            breadcrumbs take the middle. */}
+          {files && !searching && (
+            <ArtifactsBranchCommit
+              variant={deep ? "chip" : "line"}
+              className="max-sm:hidden"
+            />
+          )}
           {files && props.has.paths && (
             <ArtifactsFileSheet className="flex-1 sm:hidden" />
           )}
           {files && props.has.paths && (
             <ArtifactsSearchMorph
-              className="ml-auto max-sm:hidden"
+              className={cn(
+                // When deep and not searching, Breadcrumbs is `flex-1` so the
+                // chip and search sit together at the right; otherwise `ml-auto`
+                // pushes search to the right edge.
+                (!deep || searching) && "ml-auto",
+                "max-sm:hidden",
+              )}
               // The row less the branch button and the gap.
               openClassName="w-[calc(100%-2.125rem-2px)]"
               open={searching}

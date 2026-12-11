@@ -155,11 +155,14 @@ function AvatarView({
 export function ArtifactsAvatar({
   person,
   size = 18,
+  decorative = false,
   className,
 }: {
   person: ArtifactsPerson;
   /** Pixels. Default 18. */
   size?: number;
+  /** Hide from assistive tech when an enclosing link already names the control. */
+  decorative?: boolean;
   className?: string;
 }) {
   const author = useAuthor(person);
@@ -168,7 +171,7 @@ export function ArtifactsAvatar({
       person={person}
       author={author}
       size={size}
-      label={author.name}
+      label={decorative ? undefined : author.name}
       className={className}
     />
   );

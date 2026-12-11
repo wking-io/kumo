@@ -42,8 +42,9 @@ import {
   type PartProps,
   STATIC_BADGE_CLASSES,
 } from "./artifacts-context";
-import { ArtifactsAuthorLabel } from "./artifacts-commits";
+import { ArtifactsAuthorLabel, ArtifactsAvatar } from "./artifacts-commits";
 import { ArtifactsFileTreeButton } from "./artifacts-file-tree";
+import { useCurrentRef } from "./artifacts-refs";
 import {
   ArtifactsMarkdown,
   MAX_PREVIEW_BYTES,
@@ -66,6 +67,7 @@ import {
   formatBytes,
   joinPath,
   parentPath,
+  refLabel,
   shortHash,
   splitLines,
   subject,
@@ -80,9 +82,11 @@ const MAX_LINES = 5000;
 /** A relative time; the server and the browser may disagree by a tick. */
 function TimeAgo({
   time,
+  compact = false,
   className,
 }: {
   time: string | number;
+  compact?: boolean;
   className?: string;
 }) {
   const labels = useLabels();
@@ -93,7 +97,7 @@ function TimeAgo({
       className={className}
       suppressHydrationWarning
     >
-      {labels.timeAgo(ms)}
+      {compact ? labels.shortTimeAgo(ms) : labels.timeAgo(ms)}
     </time>
   );
 }
@@ -169,7 +173,7 @@ export function ArtifactsFiles({
     }) ?? (
       <>
         {staleError(tree, title)}
-        <ArtifactsHeadCommit />
+        <ArtifactsHeadCommit className="sm:hidden" avatarOnly />
         {entries.length === 0 ? (
           <ArtifactsEmpty
             icon={<FolderIcon size={32} />}
@@ -279,7 +283,14 @@ function ReadmeSection() {
  * time (below `sm`: avatar, message and time). The whole row opens the
  * commit. Reads `commits`.
  */
-export function ArtifactsHeadCommit() {
+export function ArtifactsHeadCommit({
+  className,
+  avatarOnly = false,
+}: {
+  className?: string;
+  /** Phones hide the author name; skip rendering the hidden label when mobile-only. */
+  avatarOnly?: boolean;
+} = {}) {
   const { location, props, labels } = useArtifacts();
   useNeed("commits");
   const head = props.commits?.data?.items[0];
@@ -287,12 +298,16 @@ export function ArtifactsHeadCommit() {
   return (
     // The message link stretches over the row, so the whole row opens
     // the commit while only the message reacts on hover.
-    <div className={cn(ROW_CLASSES, "relative text-xs")}>
+    <div className={cn(ROW_CLASSES, "relative text-xs", className)}>
       {/* Phones keep the avatar: the message gets the room. */}
-      <ArtifactsAuthorLabel
-        person={head.author}
-        nameClassName="max-sm:hidden"
-      />
+      {avatarOnly ? (
+        <ArtifactsAvatar person={head.author} size={18} decorative />
+      ) : (
+        <ArtifactsAuthorLabel
+          person={head.author}
+          nameClassName="max-sm:hidden"
+        />
+      )}
       <ArtifactsLink
         to={{
           repo: location.repo,
@@ -305,13 +320,100 @@ export function ArtifactsHeadCommit() {
         {subject(head.message, labels.noMessage)}
       </ArtifactsLink>
       {/* Narrow screens keep the message over the hash. */}
-      <span className="hidden shrink-0 font-mono text-kumo-subtle sm:inline">
-        {shortHash(head.hash)}
-      </span>
+      {!avatarOnly && (
+        <span className="hidden shrink-0 font-mono text-kumo-subtle sm:inline">
+          {shortHash(head.hash)}
+        </span>
+      )}
       <TimeAgo
         time={head.committedAt}
         className="shrink-0 whitespace-nowrap text-kumo-subtle"
       />
+    </div>
+  );
+}
+
+/**
+ * @internal The current ref's latest commit on the desktop path bar: an inline
+ * line beside the branch picker at the root (`line`), or a compact chip beside
+ * search when breadcrumbs take the middle (`chip`). Reads `commits`.
+ */
+export function ArtifactsBranchCommit({
+  variant,
+  className,
+}: {
+  variant: "line" | "chip";
+  className?: string;
+}) {
+  const { location, props, labels } = useArtifacts();
+  const currentRef = useCurrentRef();
+  useNeed("commits");
+  const head = props.commits?.data?.items[0];
+  if (!location || !head) return null;
+
+  const target = {
+    repo: location.repo,
+    ref: location.ref,
+    tab: "commits" as const,
+    commit: head.hash,
+  };
+  const commitSubject = subject(head.message, labels.noMessage);
+
+  if (variant === "chip") {
+    const tooltip = labels.latestCommitOn(refLabel(currentRef), commitSubject);
+    return (
+      <ArtifactsLink
+        to={target}
+        title={tooltip}
+        data-artifacts-branch-commit="chip"
+        className={cn(
+          "inline-flex h-6.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-kumo-hairline bg-kumo-elevated px-2 text-xs text-kumo-subtle transition-colors hover:bg-kumo-tint hover:text-kumo-default focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none",
+          className,
+        )}
+      >
+        <ArtifactsAvatar person={head.author} size={16} decorative />
+        <span className="font-mono">{shortHash(head.hash)}</span>
+        <span aria-hidden className="text-kumo-inactive">
+          ·
+        </span>
+        <TimeAgo
+          time={head.committedAt}
+          compact
+          className="whitespace-nowrap"
+        />
+      </ArtifactsLink>
+    );
+  }
+
+  return (
+    <div
+      data-artifacts-branch-commit="line"
+      className={cn("flex min-w-0 items-center gap-2 pl-1 text-xs", className)}
+    >
+      <span aria-hidden className="h-4 w-px shrink-0 bg-kumo-hairline" />
+      <div className="relative flex min-w-0 items-center gap-2 pl-1">
+        <ArtifactsAuthorLabel
+          person={head.author}
+          className="max-w-44 shrink-0"
+        />
+        <ArtifactsLink
+          to={target}
+          title={commitSubject}
+          className="min-w-0 cursor-pointer truncate text-kumo-default after:absolute after:inset-0 hover:underline focus-visible:outline-none focus-visible:after:rounded-sm focus-visible:after:ring-2 focus-visible:after:ring-kumo-brand"
+        >
+          {commitSubject}
+        </ArtifactsLink>
+        <span className="shrink-0 font-mono text-kumo-subtle">
+          {shortHash(head.hash)}
+        </span>
+        <span aria-hidden className="shrink-0 text-kumo-inactive">
+          ·
+        </span>
+        <TimeAgo
+          time={head.committedAt}
+          className="shrink-0 whitespace-nowrap text-kumo-subtle"
+        />
+      </div>
     </div>
   );
 }
@@ -321,7 +423,7 @@ function FilesSkeleton({ head }: { head: boolean }) {
   return (
     <>
       {head && (
-        <div className={cn(ROW_CLASSES, "text-xs")}>
+        <div className={cn(ROW_CLASSES, "text-xs sm:hidden")}>
           {/* One line tall, like the real author label. */}
           <span className="flex h-lh shrink-0 items-center gap-1.5">
             <ArtifactsSkeletonShape className="size-[18px] rounded-full" />

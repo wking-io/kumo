@@ -1,4 +1,4 @@
-import { timeAgo } from "./artifacts-utils";
+import { shortTimeAgo, timeAgo } from "./artifacts-utils";
 
 /**
  * Every piece of copy the block shows. Functions get the values to put in
@@ -13,6 +13,8 @@ export interface ArtifactsLabels {
   tryAgain: string;
   loadMore: string;
   timeAgo: (ms: number) => string;
+  /** Compact relative time for tight slots like the path bar's commit chip. */
+  shortTimeAgo: (ms: number) => string;
   // Repository list
   repositories: string;
   newRepository: string;
@@ -103,6 +105,8 @@ export interface ArtifactsLabels {
   filesButton: (path: string) => string;
   fileSheetDescription: (ref: string, count: number) => string;
   recentFiles: string;
+  /** Tooltip for the compact head-commit chip on the path bar. */
+  latestCommitOn: (ref: string, message: string) => string;
   // Files
   listFilesFailed: string;
   openFolderFailed: (path: string) => string;
@@ -207,6 +211,7 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   loadMore: "Load more",
   /** How long ago a time (Unix milliseconds) was. */
   timeAgo: (ms: number): string => timeAgo(ms / 1000),
+  shortTimeAgo: (ms: number): string => shortTimeAgo(ms / 1000),
 
   // Repository list
   repositories: "Repositories",
@@ -303,6 +308,8 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   fileSheetDescription: (ref: string, count: number) =>
     `${ref} · ${count.toLocaleString("en-US")} file${count === 1 ? "" : "s"}`,
   recentFiles: "Recent",
+  latestCommitOn: (ref: string, message: string) =>
+    `Latest on ${ref} · ${message}`,
 
   // Files
   listFilesFailed: "Couldn't list the files",
