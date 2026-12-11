@@ -1014,10 +1014,10 @@ function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
 }
 
 // =============================================================================
-// CloneButton: one list — cf, agent, Git URL, and optional token row
+// CloneButton: Git-first list — token clone command (optional) and Git URL
 // =============================================================================
 
-type CloneRowId = "cli" | "agent" | "url" | "token";
+type CloneRowId = "token" | "url";
 
 function CloneRow({
   title,
@@ -1066,25 +1066,12 @@ function CloneRow({
   );
 }
 
-function CommandPreview({ label, text }: { label: string; text: string }) {
-  return (
-    <div className="grid gap-1">
-      <span className="text-xs font-medium text-kumo-default">{label}</span>
-      <pre
-        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
-        tabIndex={0}
-        className="m-0 max-h-40 overflow-auto rounded-md bg-kumo-recessed p-2.5 font-mono text-xs break-all whitespace-pre-wrap text-kumo-default ring ring-kumo-hairline"
-      >
-        {text}
-      </pre>
-    </div>
-  );
-}
-
 function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
   const { props, labels, target, namespace } = useArtifacts();
   const { onCreateToken, allowWriteTokens, getCloneCommands } = props;
-  const [scope, setScope] = useState<ArtifactsTokenScope>("read");
+  const [scope, setScope] = useState<ArtifactsTokenScope>(
+    allowWriteTokens ? "write" : "read",
+  );
   const [token, setToken] = useState<ArtifactsNewToken>();
   const [minting, setMinting] = useState(false);
   const [tokenError, setTokenError] = useState<string>();
@@ -1105,7 +1092,9 @@ function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
     );
   }
 
-  // Non-secret commands: never pass a token here so "Show commands" never renders one.
+  const activeScope: ArtifactsTokenScope = allowWriteTokens ? scope : "read";
+
+  // Non-secret command template: never pass a token here so "Show command" never renders one.
   const previewInput = { repo, remote, namespace: namespace ?? undefined };
   const commands = {
     ...defaultCloneCommands(previewInput),
@@ -1129,7 +1118,7 @@ function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
   const copyWithToken = async () => {
     if (minting || !onCreateToken || !target) return;
     let minted: ArtifactsNewToken | undefined =
-      token && token.scope === scope ? token : undefined;
+      token && token.scope === activeScope ? token : undefined;
     setTokenError(undefined);
     if (!minted) setMinting(true);
 
@@ -1147,7 +1136,7 @@ function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
 
     const getCommand = async () => {
       if (!minted) {
-        const created = await onCreateToken(scope, target);
+        const created = await onCreateToken(activeScope, target);
         minted = created;
         setToken(created);
       }
@@ -1198,38 +1187,10 @@ function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
   return (
     <>
       <ul className="m-0 list-none divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline bg-kumo-base p-0">
-        <CloneRow
-          title={labels.cloneWithCf}
-          hint={labels.cloneWithCfHint}
-          copied={copiedRow === "cli"}
-          actionLabel={copiedRow === "cli" ? labels.copied : labels.copy}
-          actionAriaLabel={labels.copyRow(labels.cloneWithCf)}
-          onAction={() => copyPlain("cli", commands.cli, labels.copiedPaste)}
-        />
-        <CloneRow
-          title={labels.agentPrompt}
-          hint={labels.agentPromptHint}
-          copied={copiedRow === "agent"}
-          actionLabel={copiedRow === "agent" ? labels.copied : labels.copy}
-          actionAriaLabel={labels.copyRow(labels.agentPrompt)}
-          onAction={() =>
-            copyPlain("agent", commands.agent, labels.copiedAgent)
-          }
-        />
-        <CloneRow
-          title={labels.gitUrl}
-          hint={remote}
-          hintClassName="truncate font-mono"
-          hintTitle={remote}
-          copied={copiedRow === "url"}
-          actionLabel={copiedRow === "url" ? labels.copied : labels.copy}
-          actionAriaLabel={labels.copyRow(labels.gitUrl)}
-          onAction={() => copyPlain("url", remote, labels.copied)}
-        />
         {onCreateToken && (
           <CloneRow
             title={labels.gitWithToken}
-            hint={tokenError ?? labels.gitWithTokenHint}
+            hint={tokenError ?? labels.gitWithTokenHint(activeScope)}
             hintClassName={tokenError ? "text-kumo-danger" : undefined}
             copied={copiedRow === "token"}
             loading={minting}
@@ -1248,6 +1209,16 @@ function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
             }}
           />
         )}
+        <CloneRow
+          title={labels.gitUrl}
+          hint={remote}
+          hintClassName="truncate font-mono"
+          hintTitle={remote}
+          copied={copiedRow === "url"}
+          actionLabel={copiedRow === "url" ? labels.copied : labels.copy}
+          actionAriaLabel={labels.copyRow(labels.gitUrl)}
+          onAction={() => copyPlain("url", remote, labels.copied)}
+        />
       </ul>
 
       <p
@@ -1261,7 +1232,7 @@ function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
       {onCreateToken && allowWriteTokens && (
         <Checkbox
           label={labels.allowPush}
-          checked={scope === "write"}
+          checked={activeScope === "write"}
           disabled={minting}
           onCheckedChange={(checked) => {
             setScope(checked ? "write" : "read");
@@ -1272,18 +1243,22 @@ function ClonePanel({ repo }: { repo: ArtifactsRepo }) {
         />
       )}
 
-      <Collapsible.Root>
-        <Collapsible.DefaultTrigger className="text-xs font-medium text-kumo-subtle hover:text-kumo-default">
-          {labels.showCommands}
-        </Collapsible.DefaultTrigger>
-        <Collapsible.Panel className="mt-2 grid gap-3">
-          <CommandPreview label={labels.cloneWithCf} text={commands.cli} />
-          <CommandPreview label={labels.agentPrompt} text={commands.agent} />
-          {onCreateToken && (
-            <CommandPreview label={labels.gitWithToken} text={commands.git} />
-          )}
-        </Collapsible.Panel>
-      </Collapsible.Root>
+      {onCreateToken && (
+        <Collapsible.Root>
+          <Collapsible.DefaultTrigger className="text-xs font-medium text-kumo-subtle hover:text-kumo-default">
+            {labels.showCommand}
+          </Collapsible.DefaultTrigger>
+          <Collapsible.Panel className="mt-2">
+            <pre
+              // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
+              tabIndex={0}
+              className="m-0 max-h-40 overflow-auto rounded-md bg-kumo-recessed p-2.5 font-mono text-xs break-all whitespace-pre-wrap text-kumo-default ring ring-kumo-hairline"
+            >
+              {commands.git}
+            </pre>
+          </Collapsible.Panel>
+        </Collapsible.Root>
+      )}
     </>
   );
 }
@@ -1294,9 +1269,9 @@ export interface ArtifactsCloneButtonProps extends ArtifactsActionButtonProps {
 }
 
 /**
- * Clone, in a popover without an arrow (a bottom sheet below `sm`): one list
- * with `cf`, a coding-agent prompt, the Git URL, and a token-minting row when
- * `onCreateToken` is given.
+ * Clone, in a popover without an arrow (a bottom sheet below `sm`): Git-first
+ * list with a token-minting clone command when `onCreateToken` is given, and
+ * the Git URL.
  */
 export function ArtifactsCloneButton({
   variant = "primary",

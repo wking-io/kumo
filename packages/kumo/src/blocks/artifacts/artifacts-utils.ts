@@ -243,37 +243,19 @@ export function httpsRemote(remote: string | undefined): string | null {
 }
 
 /**
- * The default clone commands. `cli` and `agent` never contain a token: they
- * read `$ARTIFACTS_TOKEN` through a header scoped to the remote's host. When
- * `token` is given (from the token row), `git` puts `token.plaintext` in that
- * same one-off header so it is not written to `.git/config`; without a token
- * it reads `$ARTIFACTS_TOKEN`.
+ * The default clone command. When `token` is given, `git` puts
+ * `token.plaintext` in a one-off header scoped to the remote's host so it is
+ * not written to `.git/config`; without a token it reads `$ARTIFACTS_TOKEN`.
  */
 export function defaultCloneCommands({
-  repo,
   remote,
-  namespace,
   token,
 }: ArtifactsCloneInput): ArtifactsCloneCommands {
   const origin = new URL(remote).origin;
-  const envHeader = `http.${origin}/.extraHeader=Authorization: Bearer $ARTIFACTS_TOKEN`;
-  const envGit = `git -c "${envHeader}" clone ${shellQuote(remote)}`;
-  const git = token
-    ? `git -c ${shellQuote(`http.${origin}/.extraHeader=Authorization: Bearer ${token.plaintext}`)} clone ${shellQuote(remote)}`
-    : envGit;
-  const ns = namespace ?? repo.namespace ?? "<namespace>";
-  const mint = `ARTIFACTS_TOKEN=$(cf artifacts namespaces tokens create ${shellQuote(ns)} --repo ${shellQuote(repo.name)} --scope read --ttl 3600 \\
-  | node -pe 'JSON.parse(require("fs").readFileSync(0)).plaintext')`;
-  const cli = `${mint} && \\\n${envGit}`;
-  const agent = `Clone my Cloudflare Artifacts Git repository "${repo.name}"${(namespace ?? repo.namespace) ? ` (namespace "${ns}")` : ""}.
-
-Remote URL: ${remote}
-
-Use the Cloudflare CLI (cf). If "cf --version" fails, install it with "npm install --global cf". If cf says I'm not signed in, ask me to run "cf auth login" and wait.
-
-Mint a 1-hour read token and clone in one shell command, so the token only lives in a shell variable (use --scope write if I ask you to push):
-${cli}
-
-Never print the token, and never put it in the remote URL, .git/config, a file, a commit or your output. For a later pull or push, mint a new token the same way.`;
-  return { git, cli, agent };
+  const header = token
+    ? shellQuote(
+        `http.${origin}/.extraHeader=Authorization: Bearer ${token.plaintext}`,
+      )
+    : `"http.${origin}/.extraHeader=Authorization: Bearer $ARTIFACTS_TOKEN"`;
+  return { git: `git -c ${header} clone ${shellQuote(remote)}` };
 }

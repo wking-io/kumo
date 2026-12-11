@@ -72,7 +72,7 @@ export interface ArtifactsRepo {
   source?: string | null;
   /** HTTPS git remote. Needed for the clone commands. */
   remote?: string;
-  /** The namespace, for lists across several. Used in CLI commands. */
+  /** The namespace, for lists across several. */
   namespace?: string;
 }
 
@@ -277,26 +277,22 @@ export interface ArtifactsAuthor {
   href?: string;
 }
 
-/** What the clone menu shows for one repository. */
+/** What the clone popover builds its command from. */
 export interface ArtifactsCloneInput {
   repo: ArtifactsRepo;
   remote: string;
   namespace?: string;
   /**
-   * A token minted when the user copies the token row. `defaultCloneCommands`
-   * puts it in `git`'s one-off header and never puts it in `cli` or `agent`.
+   * A token minted when the user copies the clone command. `defaultCloneCommands`
+   * puts it in `git`'s one-off header so it is not written to `.git/config`.
    */
   token?: ArtifactsNewToken;
 }
 
-/** The clone popover's commands and agent prompt. */
+/** The clone popover's command. */
 export interface ArtifactsCloneCommands {
-  /** A `git clone` command. Called with `input.token` set when copying the token row. */
+  /** A `git clone` command. Called with `input.token` set when copying with a token. */
   git: string;
-  /** A shell command that mints a token with the `cf` CLI, then clones. Never contains a token. */
-  cli: string;
-  /** A prompt for a coding agent. Never contains a token. */
-  agent: string;
 }
 
 /**

@@ -723,7 +723,7 @@ describe("Artifacts", () => {
     expect(parseLocation("?view=create&mode=import")).toEqual(location);
   });
 
-  it("never puts the token in cli or agent commands, and puts it in git's one-off header only when given", () => {
+  it("puts the token in git's one-off header only when given, and uses $ARTIFACTS_TOKEN otherwise", () => {
     const withToken = defaultCloneCommands({
       repo: { name: "site" },
       remote: "https://x.artifacts.cloudflare.net/git/site.git",
@@ -733,8 +733,6 @@ describe("Artifacts", () => {
         expires_at: "2026-01-01T00:00:00Z",
       },
     });
-    expect(withToken.cli).not.toContain("art_secret");
-    expect(withToken.agent).not.toContain("art_secret");
     expect(withToken.git).toContain(
       "http.https://x.artifacts.cloudflare.net/.extraHeader=Authorization: Bearer art_secret",
     );
@@ -744,9 +742,10 @@ describe("Artifacts", () => {
       remote: "https://x.artifacts.cloudflare.net/git/site.git",
     });
     expect(withoutToken.git).toContain("$ARTIFACTS_TOKEN");
+    expect(withoutToken.git).not.toContain("art_secret");
   });
 
-  it("shows one clone list without an arrow, omits the token row without onCreateToken, and discloses non-secret commands", async () => {
+  it("shows Git URL row only without onCreateToken, with no arrow and no cf or Agent rows", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
@@ -765,29 +764,27 @@ describe("Artifacts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clone" }));
     expect(await screen.findByText("Clone site")).toBeTruthy();
     expect(document.querySelector('[data-kumo-part="arrow"]')).toBeNull();
-    expect(screen.getByText("Clone with cf")).toBeTruthy();
-    expect(screen.getByText("Prompt for your agent")).toBeTruthy();
     expect(screen.getByText("Git URL")).toBeTruthy();
-    expect(screen.queryByText("Git command with a token")).toBeNull();
+    expect(screen.queryByText("Git clone with a token")).toBeNull();
+    expect(screen.queryByText(/Clone with cf/i)).toBeNull();
+    expect(screen.queryByText(/Prompt for your agent/i)).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show command" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Copy Clone with cf" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy Git URL" }));
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledWith(
-        expect.stringContaining("cf artifacts namespaces tokens create"),
+        "https://x.artifacts.cloudflare.net/git/site.git",
       );
-      const live = screen.getByText("Copied. Paste into your terminal.");
-      expect(live.getAttribute("role")).toBe("status");
-      expect(live.getAttribute("aria-live")).toBe("polite");
+      const live = screen
+        .getAllByRole("status")
+        .find((el) => el.textContent === "Copied");
+      expect(live).toBeTruthy();
+      expect(live?.getAttribute("aria-live")).toBe("polite");
     });
-
-    fireEvent.click(screen.getByRole("button", { name: "Show commands" }));
-    expect(
-      (await screen.findAllByText(/cf artifacts namespaces tokens create/))
-        .length,
-    ).toBeGreaterThanOrEqual(2);
   });
 
-  it("mints on copy without showing the token, reuses it while open, and resets on scope change", async () => {
+  it("defaults to write scope with allowWriteTokens, unchecking switches to read and resets cached token, and never renders plaintext", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
@@ -796,13 +793,13 @@ describe("Artifacts", () => {
     const onCreateToken = vi
       .fn()
       .mockResolvedValueOnce({
-        plaintext: "art_read_secret",
-        scope: "read" as const,
+        plaintext: "art_write_secret",
+        scope: "write" as const,
         expires_at: "2026-01-01T13:57:00Z",
       })
       .mockResolvedValueOnce({
-        plaintext: "art_write_secret",
-        scope: "write" as const,
+        plaintext: "art_read_secret",
+        scope: "read" as const,
         expires_at: "2026-01-01T14:30:00Z",
       });
 
@@ -821,53 +818,118 @@ describe("Artifacts", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Clone" }));
     const copyToken = await screen.findByRole("button", {
-      name: "Copy Git command with a token",
+      name: "Copy Git clone with a token",
     });
+
+    // Defaults to read-write with the push checkbox checked.
+    const allowPush = screen.getByRole("checkbox", {
+      name: "Allow push with the token",
+    });
+    expect(allowPush.getAttribute("aria-checked")).toBe("true");
+    expect(
+      screen.getByText(
+        "Mints a 1-hour read-write token when you copy. Not shown.",
+      ),
+    ).toBeTruthy();
 
     fireEvent.click(copyToken);
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledWith(
-        expect.stringContaining("Authorization: Bearer art_read_secret"),
+        expect.stringContaining("Authorization: Bearer art_write_secret"),
       );
       const live = screen.getByText(/^Copied\. Works until .+\.$/);
       expect(live.getAttribute("role")).toBe("status");
       expect(live.getAttribute("aria-live")).toBe("polite");
     });
     expect(onCreateToken).toHaveBeenCalledTimes(1);
-    expect(onCreateToken).toHaveBeenLastCalledWith("read", {
+    expect(onCreateToken).toHaveBeenLastCalledWith("write", {
       namespace: "acme",
       repo: "site",
     });
-    // Plaintext token is never shown on screen, even inside "Show commands".
-    fireEvent.click(screen.getByRole("button", { name: "Show commands" }));
-    expect(document.body.textContent).not.toContain("art_read_secret");
+
+    // Plaintext token is never shown on screen, even inside "Show command".
+    fireEvent.click(screen.getByRole("button", { name: "Show command" }));
+    expect(await screen.findByText(/\$ARTIFACTS_TOKEN/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("art_write_secret");
 
     // Copying again while the popover stays open reuses the token.
     fireEvent.click(copyToken);
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
     expect(onCreateToken).toHaveBeenCalledTimes(1);
 
-    // Enabling push clears the cached token so the next copy mints with scope "write".
-    const allowPush = screen.getByRole("checkbox", {
-      name: "Allow push with the token",
-    });
+    // Unchecking push clears the cached token so the next copy mints with scope "read".
     fireEvent.click(screen.getByText("Allow push with the token"));
-    expect(allowPush.getAttribute("aria-checked")).toBe("true");
+    expect(allowPush.getAttribute("aria-checked")).toBe("false");
+    expect(
+      screen.getByText(
+        "Mints a 1-hour read-only token when you copy. Not shown.",
+      ),
+    ).toBeTruthy();
+
     fireEvent.click(copyToken);
     await waitFor(() => {
       expect(onCreateToken).toHaveBeenCalledTimes(2);
-      expect(onCreateToken).toHaveBeenLastCalledWith("write", {
+      expect(onCreateToken).toHaveBeenLastCalledWith("read", {
         namespace: "acme",
         repo: "site",
       });
       expect(writeText).toHaveBeenLastCalledWith(
-        expect.stringContaining("Authorization: Bearer art_write_secret"),
+        expect.stringContaining("Authorization: Bearer art_read_secret"),
       );
     });
-    expect(document.body.textContent).not.toContain("art_write_secret");
+    expect(document.body.textContent).not.toContain("art_read_secret");
   });
 
-  it("shows a red subline with Try again on mint error while other clone rows still work", async () => {
+  it("defaults to read scope and hides the push toggle without allowWriteTokens", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const onCreateToken = vi.fn().mockResolvedValue({
+      plaintext: "art_readonly_secret",
+      scope: "read" as const,
+      expires_at: "2026-01-01T13:57:00Z",
+    });
+
+    renderBlock({
+      namespace: "acme",
+      repo: {
+        data: {
+          name: "site",
+          remote: "https://x.artifacts.cloudflare.net/git/site.git",
+        },
+      },
+      defaultLocation: { repo: "site" },
+      onCreateToken,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Clone" }));
+    const copyToken = await screen.findByRole("button", {
+      name: "Copy Git clone with a token",
+    });
+
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(
+      screen.getByText(
+        "Mints a 1-hour read-only token when you copy. Not shown.",
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(copyToken);
+    await waitFor(() => {
+      expect(onCreateToken).toHaveBeenCalledWith("read", {
+        namespace: "acme",
+        repo: "site",
+      });
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringContaining("Authorization: Bearer art_readonly_secret"),
+      );
+    });
+    expect(document.body.textContent).not.toContain("art_readonly_secret");
+  });
+
+  it("shows a red subline with Try again on mint error while Git URL still works", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
@@ -896,7 +958,7 @@ describe("Artifacts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clone" }));
     fireEvent.click(
       await screen.findByRole("button", {
-        name: "Copy Git command with a token",
+        name: "Copy Git clone with a token",
       }),
     );
 
@@ -904,7 +966,7 @@ describe("Artifacts", () => {
     const retry = screen.getByRole("button", { name: "Try again" });
     expect(retry).toBeTruthy();
 
-    // Other rows still work while the token row is in error.
+    // Git URL row still works while the token row is in error.
     fireEvent.click(screen.getByRole("button", { name: "Copy Git URL" }));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(

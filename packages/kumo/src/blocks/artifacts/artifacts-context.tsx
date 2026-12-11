@@ -437,14 +437,18 @@ export interface ArtifactsProps {
   /** Shows Delete. Resolve once the repository is gone; the block goes back to the list. */
   onDeleteRepo?: (repo: string, target: ArtifactsRepoTarget) => Promise<void>;
   /**
-   * Shows the "Git command with a token" row in the clone popover. Mint the
+   * Shows the "Git clone with a token" row in the clone popover. Mint the
    * token on your server, after checking the user may use the repo.
    */
   onCreateToken?: (
     scope: ArtifactsTokenScope,
     target: ArtifactsRepoTarget,
   ) => Promise<ArtifactsNewToken>;
-  /** Offer read-write tokens in the clone menu. Default `false`. */
+  /**
+   * Allow read-write tokens in the clone popover. When `true`, cloning defaults
+   * to read-write with an "Allow push with the token" toggle. Default `false`
+   * (read-only, no toggle).
+   */
   allowWriteTokens?: boolean;
   /** Shows Revoke on active tokens. */
   onRevokeToken?: (id: string, target: ArtifactsRepoTarget) => Promise<void>;
@@ -460,11 +464,10 @@ export interface ArtifactsProps {
    * namespace's repositories. Several are listed together: each row shows its
    * namespace as a badge (a repository page doesn't), the filter matches
    * namespaces too, repository locations carry `namespace`, and the create
-   * form asks where. Loaders get the namespace in their arguments; it is
-   * also in the CLI and agent clone commands.
+   * form asks where. Loaders get the namespace in their arguments.
    */
   namespace?: string | readonly string[];
-  /** Replaces the clone menu's commands. Return only the ones to change. */
+  /** Replaces the clone popover's git command. */
   getCloneCommands?: (
     input: ArtifactsCloneInput,
   ) => Partial<ArtifactsCloneCommands>;

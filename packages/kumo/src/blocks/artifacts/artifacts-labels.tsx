@@ -72,23 +72,16 @@ export interface ArtifactsLabels {
   cloneTitle: (repo: string) => string;
   noRemote: string;
   noRemoteDescription: string;
-  gitRemote: string;
-  cloneWithCf: string;
-  cloneWithCfHint: string;
-  agentPrompt: string;
-  agentPromptHint: string;
   gitUrl: string;
   gitWithToken: string;
-  gitWithTokenHint: string;
+  gitWithTokenHint: (scope: "read" | "write") => string;
   allowPush: string;
   tokenFailed: string;
   copy: string;
   copyRow: (name: string) => string;
   copied: string;
   copiedUntil: (time: string) => string;
-  copiedPaste: string;
-  copiedAgent: string;
-  showCommands: string;
+  showCommand: string;
   // Tabs and path bar
   repositoryTabs: string;
   files: string;
@@ -282,23 +275,19 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   noRemote: "No remote",
   noRemoteDescription:
     "This repository has no git remote URL, so there is nothing to clone.",
-  gitRemote: "Git URL",
-  cloneWithCf: "Clone with cf",
-  cloneWithCfHint: "Mints a 1-hour token with your cf login, then clones.",
-  agentPrompt: "Prompt for your agent",
-  agentPromptHint: "Paste into Claude Code, Cursor or Codex.",
   gitUrl: "Git URL",
-  gitWithToken: "Git command with a token",
-  gitWithTokenHint: "Mints a 1-hour read token when you copy. Not shown.",
+  gitWithToken: "Git clone with a token",
+  gitWithTokenHint: (scope: "read" | "write") =>
+    scope === "write"
+      ? "Mints a 1-hour read-write token when you copy. Not shown."
+      : "Mints a 1-hour read-only token when you copy. Not shown.",
   allowPush: "Allow push with the token",
   tokenFailed: "Couldn't get a token",
   copy: "Copy",
   copyRow: (name: string) => `Copy ${name}`,
   copied: "Copied",
   copiedUntil: (time: string) => `Copied. Works until ${time}.`,
-  copiedPaste: "Copied. Paste into your terminal.",
-  copiedAgent: "Copied. Paste into your agent.",
-  showCommands: "Show commands",
+  showCommand: "Show command",
 
   // Tabs and path bar
   repositoryTabs: "Repository",
