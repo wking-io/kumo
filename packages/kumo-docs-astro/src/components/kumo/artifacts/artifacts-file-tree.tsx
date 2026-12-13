@@ -96,9 +96,11 @@ const indent = (depth: number) => ({ paddingLeft: 8 + depth * 14 });
 function FileListError({
   title,
   resource,
+  showIcon = false,
 }: {
   title: string;
   resource: ArtifactsResource<unknown>;
+  showIcon?: boolean;
 }) {
   const { labels } = useArtifacts();
   return (
@@ -106,7 +108,7 @@ function FileListError({
       role="alert"
       variant="error"
       className="mb-1.5 gap-2 px-3 py-2 text-sm wrap-anywhere"
-      icon={<WarningCircleIcon weight="fill" />}
+      icon={showIcon && <WarningCircleIcon weight="fill" />}
       title={title}
       description={
         <div className="grid justify-items-start gap-2">
@@ -139,6 +141,7 @@ function FolderLinks({ onPick }: { onPick?: () => void }) {
       <FileListError
         title={path ? labels.openFolderFailed(path) : labels.listFilesFailed}
         resource={tree}
+        showIcon={Boolean(onPick)}
       />
     ) : null;
   }
@@ -508,7 +511,11 @@ function FileSheetBody({
   if (pathIndex?.error && !paths) {
     return (
       <div className={SHEET_BODY_CLASSES}>
-        <FileListError title={labels.readFileListFailed} resource={pathIndex} />
+        <FileListError
+          title={labels.readFileListFailed}
+          resource={pathIndex}
+          showIcon
+        />
         <FolderLinks onPick={onPick} />
       </div>
     );
