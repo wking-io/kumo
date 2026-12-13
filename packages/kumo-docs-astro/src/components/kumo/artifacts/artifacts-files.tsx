@@ -9,6 +9,7 @@ import {
   TerminalIcon,
 } from "@phosphor-icons/react";
 import {
+  memo,
   useContext,
   useEffect,
   useMemo,
@@ -23,9 +24,9 @@ import { ArtifactsAuthorLabel, ArtifactsAvatar } from "./artifacts-commits";
 import {
   ArtifactsLink,
   useArrivalFocus,
+  useArtifactsView,
   useArtifacts,
 } from "./artifacts-context";
-import { ArtifactsFileTreeButton } from "./artifacts-file-tree";
 import { useLabels } from "./artifacts-labels";
 import {
   ArtifactsMarkdown,
@@ -40,6 +41,7 @@ import { useCurrentRef } from "./artifacts-refs";
 import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
+  ArtifactsFileLabel,
   ArtifactsSkeleton,
   ArtifactsSkeletonRows,
   ArtifactsSkeletonShape,
@@ -54,6 +56,7 @@ import {
   staleError,
   STATIC_BADGE_CLASSES,
   statusOf,
+  useCopyText,
 } from "./artifacts-shared";
 import type {
   ArtifactsFile,
@@ -125,7 +128,7 @@ export function ArtifactsFiles({
   emptyActions,
   className,
 }: ArtifactsFilesProps) {
-  const { queries, location, props, labels, repoState } = useArtifacts();
+  const { queries, location, props, labels, repoState } = useArtifactsView();
   const { tree } = queries;
   const [showAll, setShowAll] = useState<string | null>(null);
   const focus = useArrivalFocus(statusOf(tree) !== "loading" || !props.tree);
@@ -206,11 +209,22 @@ export function ArtifactsFiles({
 
 /** The open folder's README: its title bar and rendered contents, or its loading and error states. */
 function ReadmeSection() {
-  const { queries, location, labels, repoState } = useArtifacts();
+  const { queries, location, labels, repoState } = useArtifactsView();
   const previews = usePreviews();
   const readme = queries.file;
   const readmeData = readme?.data;
   const { readme: readmeEntry, readmePath } = repoState;
+  const readmeFile = useMemo(
+    () =>
+      readmeData && readmePath
+        ? { ...readmeData, path: readmePath }
+        : undefined,
+    [readmeData, readmePath],
+  );
+  const preview = useMemo(
+    () => readmeFile && findPreview(previews, readmeFile),
+    [previews, readmeFile],
+  );
   if (!location || !readmeEntry || !readmePath) return null;
   const titleClasses = cn(SECTION_TITLE_CLASSES, "border-t");
   if (readme?.error && !readmeData) {
@@ -219,15 +233,16 @@ function ReadmeSection() {
         title={labels.readmeFailed(readmeEntry.name)}
         error={readme.error}
         onRetry={readme.refetch}
+        retrying={readme.isFetching}
       />
     );
   }
-  if (!readmeData) {
+  if (!readmeFile) {
     return (
       <ArtifactsSkeleton>
         <div className={titleClasses}>
           <FileTextIcon className="size-3.5 shrink-0" />
-          <span className="min-w-0 truncate">{readmeEntry.name}</span>
+          <ArtifactsFileLabel name={readmeEntry.name} />
         </div>
         <div className="grid gap-2 px-6 py-5 text-sm">
           <ArtifactsSkeletonText size="base" width={40} />
@@ -242,13 +257,11 @@ function ReadmeSection() {
       </ArtifactsSkeleton>
     );
   }
-  const readmeFile = { ...readmeData, path: readmePath };
-  const preview = findPreview(previews, readmeFile);
   return (
     <section aria-label={readmeEntry.name}>
       <div className={titleClasses}>
         <FileTextIcon className="size-3.5 shrink-0" />
-        <span className="min-w-0 truncate">{readmeEntry.name}</span>
+        <ArtifactsFileLabel name={readmeEntry.name} />
       </div>
       <PreviewSlot
         preview={preview}
@@ -268,7 +281,7 @@ function ReadmeSection() {
 
 /**
  * @internal The current ref's latest commit as one row: author, message, hash and
- * time (below `sm`: avatar, message and time). The whole row opens the
+ * time (below 640px: avatar, message and time). The whole row opens the
  * commit. Reads `commits`.
  */
 export function ArtifactsHeadCommit({
@@ -279,9 +292,13 @@ export function ArtifactsHeadCommit({
   /** Phones hide the author name; skip rendering the hidden label when mobile-only. */
   avatarOnly?: boolean;
 } = {}) {
-  const { queries, location, labels } = useArtifacts();
+  const { queries, location, labels } = useArtifactsView();
   const head = queries.commits?.data?.items[0];
-  if (!location || !head) return null;
+  if (!location) return null;
+  if (!head)
+    return queries.commits?.isLoading ? (
+      <HeadCommitSkeleton className={className} />
+    ) : null;
   return (
     // The message link stretches over the row, so the whole row opens
     // the commit while only the message reacts on hover.
@@ -332,7 +349,7 @@ export function ArtifactsBranchCommit({
   variant: "line" | "chip";
   className?: string;
 }) {
-  const { queries, location, labels } = useArtifacts();
+  const { queries, location, labels } = useArtifactsView();
   const currentRef = useCurrentRef();
   const head = queries.commits?.data?.items[0];
   if (!location || !head) return null;
@@ -353,7 +370,7 @@ export function ArtifactsBranchCommit({
         title={tooltip}
         data-artifacts-branch-commit="chip"
         className={cn(
-          "inline-flex h-6.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-kumo-hairline bg-kumo-elevated px-2 text-xs text-kumo-subtle transition-colors hover:bg-kumo-tint hover:text-kumo-default focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none",
+          "inline-flex h-6.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-kumo-hairline bg-kumo-elevated px-2 text-xs text-kumo-default transition-colors hover:bg-kumo-tint focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none",
           className,
         )}
       >
@@ -410,27 +427,21 @@ export function ArtifactsBranchCommit({
   );
 }
 
-/** The folder's loading look: the head-commit row (with `commits`), then entries. */
+function HeadCommitSkeleton({ className }: { className?: string | undefined }) {
+  return (
+    <div aria-hidden className={cn(ROW_CLASSES, "text-xs", className)}>
+      <ArtifactsSkeletonShape className="size-[18px] shrink-0 rounded-full" />
+      <ArtifactsSkeletonText size="xs" width={60} className="flex-1" />
+      <ArtifactsSkeletonText size="xs" width={100} className="w-16 shrink-0" />
+    </div>
+  );
+}
+
+/** The folder's loading look: the head-commit row (with commits), then entries. */
 function FilesSkeleton({ head }: { head: boolean }) {
   return (
     <>
-      {head && (
-        <div
-          className={cn(ROW_CLASSES, "text-xs @min-[640px]/artifacts:hidden")}
-        >
-          {/* One line tall, like the real author label. */}
-          <span className="flex h-lh shrink-0 items-center gap-1.5">
-            <ArtifactsSkeletonShape className="size-[18px] rounded-full" />
-            <ArtifactsSkeletonText size="xs" width={100} className="w-24" />
-          </span>
-          <ArtifactsSkeletonText size="xs" width={60} className="flex-1" />
-          <ArtifactsSkeletonText
-            size="xs"
-            width={100}
-            className="w-16 shrink-0"
-          />
-        </div>
-      )}
+      {head && <HeadCommitSkeleton className="@min-[640px]/artifacts:hidden" />}
       <ArtifactsSkeletonRows
         count={6}
         row={(index) => (
@@ -452,12 +463,16 @@ function FilesSkeleton({ head }: { head: boolean }) {
 }
 
 /** The file view's loading look: the size bar with Copy path and Download, then code lines. */
-function FileViewSkeleton() {
+function FileViewSkeleton({ readme = false }: { readme?: boolean }) {
   return (
     <>
-      <div className={SECTION_TITLE_CLASSES}>
+      <div
+        className={cn(
+          SECTION_TITLE_CLASSES,
+          readme && "@max-[640px]/artifacts:hidden",
+        )}
+      >
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <ArtifactsFileTreeButton />
           <ArtifactsSkeletonText size="xs" width={100} className="w-24" />
         </div>
         <div className="flex shrink-0 items-center gap-1 @max-[640px]/artifacts:hidden">
@@ -492,7 +507,7 @@ function EntryRow({
   entry: ArtifactsTreeEntry;
   folder: string;
 }) {
-  const { location, labels, props } = useArtifacts();
+  const { location, labels, props } = useArtifactsView();
   const isFolder = entry.type === "tree";
   const path = joinPath(folder, entry.name);
   const inner = (
@@ -502,7 +517,11 @@ function EntryRow({
       ) : (
         <FileIcon className="size-4 shrink-0 text-kumo-subtle" />
       )}
-      <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+      {isFolder ? (
+        <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+      ) : (
+        <ArtifactsFileLabel name={entry.name} className="flex-1" />
+      )}
       {entry.type === "gitlink" && (
         <Badge variant="outline" className={STATIC_BADGE_CLASSES}>
           {labels.submodule}
@@ -567,6 +586,13 @@ export function downloadFile(data: ArtifactsFile) {
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = name;
+  // Cross-origin hosts can ignore download. Keep the repository page intact.
+  if (anchor.protocol === "http:" || anchor.protocol === "https:") {
+    if (anchor.origin !== window.location.origin) {
+      anchor.target = "_blank";
+      anchor.rel = "noopener noreferrer";
+    }
+  }
   anchor.click();
   if (!data.url) URL.revokeObjectURL(url);
 }
@@ -579,30 +605,22 @@ function CopyPathButton({
   className?: string;
 }) {
   const labels = useLabels();
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const { copy, copied, fallback } = useCopyText(path);
   const label = copied ? labels.copied : labels.copyPath;
   return (
-    <Button
-      size="sm"
-      shape="square"
-      variant="ghost"
-      className={cn(className)}
-      icon={copied ? <CheckIcon /> : <CopyIcon />}
-      aria-label={label}
-      title={label}
-      onClick={() => {
-        void navigator.clipboard.writeText(path).then(
-          () => {
-            setCopied(true);
-            clearTimeout(timer.current);
-            timer.current = setTimeout(() => setCopied(false), 1600);
-          },
-          () => {},
-        );
-      }}
-    />
+    <>
+      <Button
+        size="sm"
+        shape="square"
+        variant="ghost"
+        className={cn(className)}
+        icon={copied ? <CheckIcon /> : <CopyIcon />}
+        aria-label={label}
+        title={label}
+        onClick={copy}
+      />
+      {fallback}
+    </>
   );
 }
 
@@ -611,7 +629,7 @@ function CopyPathButton({
  * (see `previews`), Copy path and Download, then the contents. Reads `file`.
  */
 export function ArtifactsFileView(props: ArtifactsFileViewProps) {
-  const { location, repoState } = useArtifacts();
+  const { location, repoState } = useArtifactsView();
   const file = props.readme ? repoState.readmePath : location?.file;
   // The provider is scoped to the repository. Preserve README → Code for this
   // revision only, so downloads and size consent cannot cross revisions.
@@ -620,17 +638,47 @@ export function ArtifactsFileView(props: ArtifactsFileViewProps) {
   );
 }
 
+// Splitting and rendering thousands of lines is independent of the toolbar.
+const FileCode = memo(function FileCode({
+  path,
+  contents,
+  lines,
+  truncated,
+}: {
+  path: string;
+  contents: string;
+  lines: string[];
+  truncated: boolean;
+}) {
+  const Code = useContext(CodeView);
+  const shown = truncated ? lines.slice(0, MAX_LINES) : lines;
+  return (
+    <Code
+      path={path}
+      contents={truncated ? shown.join("\n") : contents}
+      lines={shown}
+      truncated={truncated}
+    />
+  );
+});
+
 function FileViewInner({
   readme: asReadme = false,
   className,
 }: ArtifactsFileViewProps) {
   const { queries, location, props, labels, navigate, repoState } =
-    useArtifacts();
+    useArtifactsView();
   const [showAll, setShowAll] = useState(false);
-  const Code = useContext(CodeView);
   const file = asReadme ? repoState.readmePath : location?.file;
   const resource = queries.file;
-  const data = resource?.data;
+  const loaded = resource?.data;
+  const data = useMemo(
+    () =>
+      loaded && file && file !== loaded.path
+        ? { ...loaded, path: file }
+        : loaded,
+    [file, loaded],
+  );
   const lines = useMemo(
     () => (data && !data.isBinary ? splitLines(data.file.contents) : []),
     [data],
@@ -667,7 +715,7 @@ function FileViewInner({
       queries.tree &&
       !queries.tree.data &&
       !queries.tree.error ? (
-      <FileViewSkeleton />
+      <FileViewSkeleton readme />
     ) : null;
   }
   if (!location) return null;
@@ -693,13 +741,12 @@ function FileViewInner({
   };
   const codeTooBig = size > MAX_PREVIEW_BYTES && !showAll;
   const truncated = lines.length > MAX_LINES && !showAll;
-  const shown = truncated ? lines.slice(0, MAX_LINES) : lines;
 
   const body =
     resourceState(resource, {
       title: labels.openFileFailed(name),
       configured,
-      skeleton: <FileViewSkeleton />,
+      skeleton: <FileViewSkeleton readme={asReadme} />,
     }) ??
     (data && (
       <>
@@ -712,12 +759,11 @@ function FileViewInner({
           )}
         >
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            <ArtifactsFileTreeButton />
             {asReadme && (
               // Nothing else names it: the path bar shows the folder.
               <span className="flex min-w-0 items-center gap-1.5">
                 <FileTextIcon className="size-3.5 shrink-0" />
-                <span className="truncate">{name}</span>
+                <ArtifactsFileLabel name={name} />
               </span>
             )}
             <span className="min-w-0 truncate font-normal whitespace-nowrap">
@@ -737,8 +783,16 @@ function FileViewInner({
                 value={view}
                 onValueChange={showView}
                 tabs={[
-                  { value: "preview", label: preview.label ?? labels.preview },
-                  { value: "code", label: labels.code },
+                  {
+                    value: "preview",
+                    label: preview.label ?? labels.preview,
+                    className: "text-kumo-default",
+                  },
+                  {
+                    value: "code",
+                    label: labels.code,
+                    className: "text-kumo-default",
+                  },
                 ]}
               />
             )}
@@ -764,7 +818,7 @@ function FileViewInner({
         {view === "preview" && preview ? (
           <PreviewSlot
             preview={preview}
-            file={{ ...data, path }}
+            file={data}
             size={size}
             onShowCode={kind === "text" ? () => showView("code") : undefined}
           />
@@ -792,10 +846,10 @@ function FileViewInner({
               aria-label={labels.contentsOf(name)}
               className="overflow-auto py-2.5 focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset"
             >
-              <Code
+              <FileCode
                 path={path}
-                contents={truncated ? shown.join("\n") : data.file.contents}
-                lines={shown}
+                contents={data.file.contents}
+                lines={lines}
                 truncated={truncated}
               />
             </section>
@@ -845,8 +899,8 @@ export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
     location,
     labels,
     setFinderOpen,
-    finderQuery: query,
     recentFiles,
+    finderQuery: query,
   } = useArtifacts();
   const list = useRef<HTMLUListElement>(null);
   const paths = queries.paths;
@@ -854,10 +908,10 @@ export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
     () => findPaths(paths?.data ?? [], query),
     [paths?.data, query],
   );
+  const known = useMemo(() => new Set(paths?.data), [paths?.data]);
   if (!location) return null;
   const status = statusOf(paths, (all) => all.length === 0);
   const count = paths?.data?.length ?? 0;
-  const known = new Set(paths?.data);
   const recent = recentFiles
     .filter((path) => path !== location.file && known.has(path))
     .slice(0, 5);
@@ -895,9 +949,16 @@ export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
           className={cn(ROW_CLASSES, INTERACTIVE_ROW_CLASSES)}
         >
           <FileIcon className="size-4 shrink-0 text-kumo-subtle" />
-          <span className="truncate">
-            {folder && <span className="text-kumo-subtle">{folder}/</span>}
-            {baseName(path)}
+          <span className="flex min-w-0">
+            {folder && (
+              <span className="min-w-0 truncate text-kumo-subtle">
+                {folder}/
+              </span>
+            )}
+            <ArtifactsFileLabel
+              name={baseName(path)}
+              className="max-w-full shrink-0"
+            />
           </span>
         </ArtifactsLink>
       </li>

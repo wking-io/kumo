@@ -3,9 +3,9 @@ import {
   forwardRef,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type AnchorHTMLAttributes,
-  type ComponentProps,
   type ReactNode,
   type MouseEvent,
 } from "react";
@@ -262,7 +262,7 @@ export function ArtifactsHeroDemo() {
       {/* A new API means new loaders: key the root so it loads again. */}
       <AuthorDirectory.Provider value={authors}>
         <Artifacts
-          key={`${mode}:${avatars}`}
+          key={mode}
           {...demoProps(api)}
           namespace={DEMO_NAMESPACES}
           location={location}
@@ -303,10 +303,18 @@ function useMiniRouter() {
           <a
             ref={ref}
             href={to}
+            data-astro-prefetch="false"
             {...rest}
             onClick={(event: MouseEvent<HTMLAnchorElement>) => {
               onClick?.(event);
-              if (event.defaultPrevented || event.metaKey || event.ctrlKey)
+              if (
+                event.defaultPrevented ||
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              )
                 return;
               event.preventDefault();
               setUrl(to);
@@ -436,16 +444,19 @@ const LANGS: Record<
   html: "html",
 };
 
-function HighlightedCode({ path, contents }: ArtifactsRenderCodeInput) {
+function HighlightedCode({ path, contents, lines }: ArtifactsRenderCodeInput) {
   const lang = LANGS[path.split(".").pop() ?? ""];
-  if (!lang) return <ArtifactsPlainCode lines={contents.split("\n")} />;
+  if (!lang) return <ArtifactsPlainCode lines={lines} />;
   return (
-    <CodeHighlighted
-      code={contents}
-      lang={lang}
-      showLineNumbers
-      className="rounded-none border-0"
-    />
+    // Load a grammar only when a file actually displays highlighted code.
+    <ShikiProvider engine="javascript" languages={[lang]}>
+      <CodeHighlighted
+        code={contents}
+        lang={lang}
+        showLineNumbers
+        className="rounded-none border-0 [&_.kumo-line-numbers]:text-kumo-subtle [&_.kumo-line-numbers]:opacity-100 [[data-mode=dark]_&_.kumo-shiki_span[style]]:[color:rgb(from_var(--shiki-dark)_r_g_b/1)]!"
+      />
+    </ShikiProvider>
   );
 }
 
@@ -455,6 +466,15 @@ function GfmMarkdown({ text, linkTo }: ArtifactsPreviewInput) {
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
+          li: ({ className, children }) => (
+            <li className={className}>
+              {className?.includes("task-list-item") ? (
+                <label>{children}</label>
+              ) : (
+                children
+              )}
+            </li>
+          ),
           a: ({ href = "", children }) => {
             const to = linkTo(href);
             if (to) return <ArtifactsLink to={to}>{children}</ArtifactsLink>;
@@ -476,16 +496,6 @@ function GfmMarkdown({ text, linkTo }: ArtifactsPreviewInput) {
     </article>
   );
 }
-
-const SHIKI_LANGUAGES: ComponentProps<typeof ShikiProvider>["languages"] = [
-  "tsx",
-  "typescript",
-  "javascript",
-  "json",
-  "bash",
-  "css",
-  "html",
-];
 
 /** A type the block doesn't know: `[x] done` / `[ ] open` lines as a checklist. */
 function TodoPreview({ text }: ArtifactsPreviewInput) {
@@ -536,13 +546,11 @@ const DEMO_PREVIEWS: readonly ArtifactsPreview[] = [
 
 function DemoRenderers({ children }: { children: ReactNode }) {
   return (
-    <ShikiProvider engine="javascript" languages={SHIKI_LANGUAGES}>
-      <CodeView.Provider value={HighlightedCode}>
-        <FilePreviews.Provider value={DEMO_PREVIEWS}>
-          {children}
-        </FilePreviews.Provider>
-      </CodeView.Provider>
-    </ShikiProvider>
+    <CodeView.Provider value={HighlightedCode}>
+      <FilePreviews.Provider value={DEMO_PREVIEWS}>
+        {children}
+      </FilePreviews.Provider>
+    </CodeView.Provider>
   );
 }
 
@@ -672,7 +680,31 @@ export function ArtifactsViewportFrame() {
   const params = new URLSearchParams(window.location.search);
   const mode = params.get("mode");
   const only = params.get("ns");
-  const avatars = params.get("avatars");
+  const [avatars, setAvatars] = useState(params.get("avatars"));
+  // The same-origin review page can change appearance without replacing
+  // the document, its history, or the in-memory mock repository.
+  useEffect(() => {
+    const apply = (event: MessageEvent) => {
+      if (
+        event.origin !== window.location.origin ||
+        event.source !== window.parent ||
+        event.data?.type !== "artifacts-appearance"
+      )
+        return;
+      const { theme, avatars: nextAvatars } = event.data;
+      if (theme === "light" || theme === "dark") {
+        document.documentElement.setAttribute("data-mode", theme);
+      }
+      if (
+        nextAvatars === "default" ||
+        nextAvatars === "async" ||
+        nextAvatars === "static"
+      )
+        setAvatars(nextAvatars);
+    };
+    window.addEventListener("message", apply);
+    return () => window.removeEventListener("message", apply);
+  }, []);
   const loadAuthors = useMemo(() => createDemoLoadAuthors(() => {}), []);
   const authors =
     avatars === "default"
@@ -776,6 +808,23 @@ function ViewportFrame({
   src: string;
   fit: boolean;
 }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  // Keep the original query for same-document hash navigation. A change of
+  // backend or an explicit Reload all creates a fresh frame.
+  const [initial] = useState(() => src.split("#")[0]);
+  const hash = src.split("#")[1] ?? "";
+  const updateAppearance = () => {
+    const params = new URL(src, window.location.href).searchParams;
+    frame.current?.contentWindow?.postMessage(
+      {
+        type: "artifacts-appearance",
+        theme: params.get("theme"),
+        avatars: params.get("avatars"),
+      },
+      window.location.origin,
+    );
+  };
+  useEffect(updateAppearance, [src]);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [room, setRoom] = useState(width);
   useEffect(() => {
@@ -812,7 +861,9 @@ function ViewportFrame({
         >
           <iframe
             title={`${name}, ${width} pixels wide`}
-            src={src}
+            ref={frame}
+            onLoad={updateAppearance}
+            src={initial + "#" + hash}
             width={width}
             height={height}
             className="block origin-top-left border-0"
@@ -915,7 +966,12 @@ export function ArtifactsViewportsReview() {
         </div>
       </div>
       {VIEWPORTS.map((viewport) => (
-        <ViewportFrame key={viewport.name} {...viewport} src={src} fit={fit} />
+        <ViewportFrame
+          key={`${viewport.name}:${mode}:${reload}`}
+          {...viewport}
+          src={src}
+          fit={fit}
+        />
       ))}
     </div>
   );

@@ -19,11 +19,23 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { Banner, Button, ClipboardText, Dialog, DropdownMenu, Input, LayerDialog, Loader, Popover, cn, type ButtonProps } from "@cloudflare/kumo";
-import { useActionLifetime, useArtifacts } from "./artifacts-context";
+import {
+  Banner,
+  Button,
+  ClipboardText,
+  Dialog,
+  DropdownMenu,
+  Input,
+  LayerDialog,
+  Loader,
+  Popover,
+  cn,
+  type ButtonProps,
+} from "@cloudflare/kumo";
+import { useActionLifetime, useArtifactsView } from "./artifacts-context";
 import { repoPath } from "./artifacts-data";
 import { canDownload, downloadFile } from "./artifacts-files";
-import { SHEET_ROW_CLASSES } from "./artifacts-shared";
+import { SHEET_ROW_CLASSES, useCopyText } from "./artifacts-shared";
 import type {
   ArtifactsNewToken,
   ArtifactsRepo,
@@ -56,7 +68,7 @@ export function ArtifactsForkButton({
   className,
   label,
 }: ArtifactsActionButtonProps) {
-  const { location, props, labels } = useArtifacts();
+  const { location, props, labels } = useArtifactsView();
   const [open, setOpen] = useState(false);
   if (!props.onForkRepo || !location) return null;
   return (
@@ -82,7 +94,7 @@ export function ArtifactsDeleteButton({
   className,
   label,
 }: ArtifactsActionButtonProps) {
-  const { location, props, labels } = useArtifacts();
+  const { location, props, labels } = useArtifactsView();
   const [open, setOpen] = useState(false);
   if (!props.onDeleteRepo || !location) return null;
   return (
@@ -105,18 +117,19 @@ export function ArtifactsDeleteButton({
   );
 }
 
-/** Use the same breakpoint as the header, even inside a narrow desktop panel. */
+// Let the same container query size the controls and choose their interaction.
+// clientWidth rounds fractional widths and can disagree with CSS near 640px.
+const ACTION_LAYOUT =
+  "@max-[640px]/artifacts:[--artifacts-compact:1] @min-[640px]/artifacts:[--artifacts-compact:0]";
+
 function isCompact(trigger: HTMLElement | null) {
-  const root = trigger?.closest<HTMLElement>("[data-artifacts-root]");
-  if (root?.clientWidth) {
-    const style = getComputedStyle(root);
-    return (
-      root.clientWidth -
-        parseFloat(style.paddingLeft || "0") -
-        parseFloat(style.paddingRight || "0") <
-      640
-    );
+  if (trigger) {
+    const compact = getComputedStyle(trigger)
+      .getPropertyValue("--artifacts-compact")
+      .trim();
+    if (compact) return compact === "1";
   }
+  // Standalone controls outside an Artifacts container follow the viewport.
   return (
     typeof window.matchMedia === "function" &&
     !window.matchMedia("(min-width: 640px)").matches
@@ -127,12 +140,12 @@ type RepoDialog = "actions" | "clone" | "fork" | "delete";
 
 /**
  * The ⋮ menu: Fork and Delete (with `onForkRepo`, `onDeleteRepo`), each
- * opening a dialog. Below `sm` the same button opens an action sheet instead:
+ * opening a dialog. Below 640px the same button opens an action sheet instead:
  * Clone (with `onCreateToken`), Fork and Tokens, then Copy path and Download
  * for the open file, then Delete.
  */
 export function ArtifactsRepoMenu({ className }: { className?: string }) {
-  const { location, props, labels, repoState } = useArtifacts();
+  const { location, props, labels, repoState } = useArtifactsView();
   const [menuOpen, setMenuOpen] = useState(false);
   const [dialog, setDialog] = useState<RepoDialog | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -162,6 +175,7 @@ export function ArtifactsRepoMenu({ className }: { className?: string }) {
               variant="ghost"
               // A thumb-sized target on phones; Button has no per-breakpoint size.
               className={cn(
+                ACTION_LAYOUT,
                 !hasDesktopActions && "@min-[640px]/artifacts:hidden",
                 "@max-[640px]/artifacts:size-10",
                 className,
@@ -199,7 +213,10 @@ export function ArtifactsRepoMenu({ className }: { className?: string }) {
         </DropdownMenu.Content>
       </DropdownMenu>
       <LayerDialog open={dialog === "actions"} onOpenChange={onOpenChange}>
-        <LayerDialog.Content finalFocus={trigger}>
+        {/* During a handoff the next dialog owns focus, including through the exit animation. */}
+        <LayerDialog.Content
+          finalFocus={dialog && dialog !== "actions" ? false : trigger}
+        >
           <LayerDialog.Title>{labels.repositoryActions}</LayerDialog.Title>
           <LayerDialog.Body>
             <RepoActionRows choose={setDialog} />
@@ -284,12 +301,12 @@ function RepoActionRows({
   choose: (next: RepoDialog | null) => void;
 }) {
   const { queries, location, props, labels, navigate, repoState } =
-    useArtifacts();
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  if (!location) return null;
+    useArtifactsView();
   const file = repoState.openFile;
+  const { copy, copied, fallback } = useCopyText(
+    file ? repoPath(file.path) : "",
+  );
+  if (!location) return null;
   const groups: ReactNode[] = [];
   const canClone = Boolean(props.onCreateToken);
   if (canClone || props.onForkRepo || Boolean(props.tokens)) {
@@ -333,16 +350,7 @@ function RepoActionRows({
           icon={copied ? CheckIcon : CopyIcon}
           label={copied ? labels.copied : labels.copyPath}
           hint={repoPath(file.path)}
-          onClick={() => {
-            void navigator.clipboard.writeText(repoPath(file.path)).then(
-              () => {
-                setCopied(true);
-                clearTimeout(timer.current);
-                timer.current = setTimeout(() => setCopied(false), 1600);
-              },
-              () => {},
-            );
-          }}
+          onClick={copy}
         />
         {canDownload(file) && (
           <SheetAction
@@ -368,6 +376,7 @@ function RepoActionRows({
   }
   return (
     <>
+      {fallback}
       {groups.map((group, index) => (
         <div key={index}>
           {index > 0 && <LayerDialog.Separator />}
@@ -380,7 +389,7 @@ function RepoActionRows({
 
 /** Clone in a LayerDialog: a bottom sheet on phones. */
 function CloneSheet({ open, onOpenChange, finalFocus }: ActionDialogProps) {
-  const { location, labels } = useArtifacts();
+  const { location, labels } = useArtifactsView();
   return (
     <LayerDialog open={open} onOpenChange={onOpenChange}>
       <LayerDialog.Content finalFocus={finalFocus}>
@@ -435,7 +444,7 @@ function ForkForm({
   setPending: (pending: boolean) => void;
   close: () => void;
 }) {
-  const { location, props, labels, navigate, target } = useArtifacts();
+  const { location, props, labels, navigate, target } = useArtifactsView();
   const active = useActionLifetime();
   const source = location?.repo ?? "";
   const [name, setName] = useState(
@@ -502,34 +511,19 @@ function ForkForm({
  * DeleteResource block; uses `alertdialog` so an outside click does not close it.
  */
 function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
-  const { location, props, labels, navigate, target } = useArtifacts();
+  const { location, props, labels, navigate, target } = useArtifactsView();
   const active = useActionLifetime();
   const [confirmationInput, setConfirmationInput] = useState("");
-  const [copied, setCopied] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
-  const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(copyTimer.current), []);
-
   const name = location?.repo ?? "";
+  const { copy, copied, resetCopy, fallback } = useCopyText(name);
   const isConfirmed = confirmationInput === name && name.length > 0;
 
   const reset = () => {
     setConfirmationInput("");
-    setCopied(false);
-    clearTimeout(copyTimer.current);
+    resetCopy();
     setError(undefined);
-  };
-
-  const handleCopy = () => {
-    void navigator.clipboard.writeText(name).then(
-      () => {
-        setCopied(true);
-        clearTimeout(copyTimer.current);
-        copyTimer.current = setTimeout(() => setCopied(false), 1500);
-      },
-      () => {},
-    );
   };
 
   const remove = async (event: FormEvent) => {
@@ -588,6 +582,7 @@ function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
           />
         </div>
 
+        {fallback}
         <form onSubmit={remove}>
           <div className="flex flex-col gap-4 p-6">
             <div className="flex flex-col gap-2">
@@ -611,7 +606,7 @@ function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
                     <button
                       type="button"
                       className="group inline max-w-full rounded-md bg-kumo-tint px-2 py-1 font-mono text-sm font-semibold break-all hover:cursor-pointer hover:bg-kumo-fill"
-                      onClick={handleCopy}
+                      onClick={copy}
                       aria-label={labels.copyToClipboard(name)}
                     >
                       {name}
@@ -688,7 +683,7 @@ function ClonePanel({
   repo: ArtifactsRepo;
   size?: "base" | "lg";
 }) {
-  const { queries, props, labels, target, namespace } = useArtifacts();
+  const { queries, props, labels, target, namespace } = useArtifactsView();
   const { onCreateToken, allowWriteTokens } = props;
   const active = useActionLifetime();
   const [token, setToken] = useState<ArtifactsNewToken>();
@@ -731,7 +726,7 @@ function ClonePanel({
         ) {
           throw new Error(labels.tokenFailed);
         }
-        queries.tokens?.refetch?.();
+        void queries.tokens?.refetch?.();
         minted = created;
         setToken(created);
       }
@@ -746,6 +741,15 @@ function ClonePanel({
 
     try {
       const clipboard = navigator.clipboard;
+      if (
+        !clipboard ||
+        (typeof clipboard.writeText !== "function" &&
+          (typeof ClipboardItem !== "function" ||
+            typeof clipboard.write !== "function"))
+      ) {
+        setTokenError(labels.cloneCopyFailed);
+        return;
+      }
       if (
         !minted &&
         typeof ClipboardItem === "function" &&
@@ -785,7 +789,9 @@ function ClonePanel({
       }
     } catch (cause) {
       setCopiedText(undefined);
-      setTokenError(errorText(cause, labels.tokenFailed));
+      setTokenError(
+        minted ? labels.cloneCopyFailed : errorText(cause, labels.tokenFailed),
+      );
     } finally {
       setMinting(false);
     }
@@ -850,12 +856,12 @@ function ClonePanel({
 }
 
 export interface ArtifactsCloneButtonProps extends ArtifactsActionButtonProps {
-  /** Below `sm`, render as an icon-only button with `aria-label`. Used in `RepoHeader`. */
+  /** Below 640px, render as an icon-only button with `aria-label`. Used in `RepoHeader`. */
   compactOnPhone?: boolean;
 }
 
 /**
- * Clone, in a popover without an arrow (a bottom sheet below `sm`): primary
+ * Clone, in a popover without an arrow (a LayerDialog in compact layouts): primary
  * "Copy clone command" CTA that mints a short-lived token lazily on click,
  * followed by Kumo's `ClipboardText` for the Git URL. Hidden when
  * `onCreateToken` is not provided.
@@ -867,7 +873,7 @@ export function ArtifactsCloneButton({
   label,
   compactOnPhone = false,
 }: ArtifactsCloneButtonProps) {
-  const { queries, location, props, labels } = useArtifacts();
+  const { queries, location, props, labels } = useArtifactsView();
   const [popover, setPopover] = useState(false);
   const [sheet, setSheet] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -880,7 +886,7 @@ export function ArtifactsCloneButton({
       <Popover.Root
         open={popover}
         onOpenChange={(open) => {
-          // Below `sm` it opens as a bottom sheet instead.
+          // Compact layouts use LayerDialog instead.
           if (open && isCompact(trigger.current)) setSheet(true);
           else setPopover(open);
         }}
@@ -892,6 +898,7 @@ export function ArtifactsCloneButton({
               variant={variant}
               size={size}
               className={cn(
+                ACTION_LAYOUT,
                 // A thumb-sized icon-only target on phones; Button has no per-breakpoint size.
                 compactOnPhone &&
                   "@max-[640px]/artifacts:size-10 @max-[640px]/artifacts:px-0",
@@ -940,7 +947,7 @@ export function ArtifactsCloneButton({
 
 /** The clone panel once the repository has loaded. */
 function CloneBody({ size = "base" }: { size?: "base" | "lg" }) {
-  const { queries, props } = useArtifacts();
+  const { queries, props } = useArtifactsView();
   const repo = queries.repo;
   return repo?.data ? (
     // The root scopes us to a target. A new remote or permission also invalidates the command.

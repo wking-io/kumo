@@ -1,23 +1,24 @@
 import { CodeIcon, GitCommitIcon, RobotIcon } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Badge } from "../../components/badge";
-import { Button, buttonVariants } from "../../components/button";
+import { buttonVariants } from "../../components/button";
 import { Link } from "../../components/link";
 import { cn } from "../../utils/cn";
 import { useAuthor, type ArtifactsShownAuthor } from "./artifacts-authors";
 import {
   ArtifactsLink,
   useArrivalFocus,
-  useArtifacts,
+  useArtifactsView,
 } from "./artifacts-context";
 import type { ArtifactsResource } from "./artifacts-data";
 import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
+  ArtifactsFileLabel,
   ArtifactsSkeletonRows,
   ArtifactsSkeletonShape,
   ArtifactsSkeletonText,
-  FOOTER_CLASSES,
+  ArtifactsListFooter,
   LIST_CLASSES,
   onRowKeyDown,
   resourceState,
@@ -192,7 +193,7 @@ export function ArtifactsAuthorLabel({
   /** On the name and agent label, to hide them where only the avatar fits. */
   nameClassName?: string;
 }) {
-  const { labels } = useArtifacts();
+  const { labels } = useArtifactsView();
   const author = useAuthor(person);
   const nameClasses = "truncate font-medium text-kumo-default";
   return (
@@ -248,7 +249,7 @@ export type ArtifactsCommitsProps = { className?: string };
 
 /** History at the current ref, newest first, with Load more. Reads `commits`. */
 export function ArtifactsCommits({ className }: ArtifactsCommitsProps) {
-  const { queries, location, props, labels } = useArtifacts();
+  const { queries, location, props, labels } = useArtifactsView();
   const commits = queries.commits;
   const status = statusOf(commits, (data) => data.items.length === 0);
   const focus = useArrivalFocus(status !== "loading" || !props.commits);
@@ -262,6 +263,7 @@ export function ArtifactsCommits({ className }: ArtifactsCommitsProps) {
       title={labels.loadCommitsFailed}
       error={commits.error}
       onRetry={commits.retry}
+      retrying={commits.isFetching}
     />
   ) : (
     (resourceState(commits, {
@@ -276,10 +278,7 @@ export function ArtifactsCommits({ className }: ArtifactsCommitsProps) {
       />
     ) : (
       <>
-        {staleListError(commits, {
-          initial: labels.loadCommitsFailed,
-          more: labels.loadMoreCommitsFailed,
-        })}
+        {staleListError(commits, labels.loadCommitsFailed)}
         <ul className={LIST_CLASSES} data-artifacts-rows="">
           {items?.map((commit) => (
             <li key={commit.hash}>
@@ -287,17 +286,10 @@ export function ArtifactsCommits({ className }: ArtifactsCommitsProps) {
             </li>
           ))}
         </ul>
-        {commits?.data?.hasMore && (
-          <div className={FOOTER_CLASSES}>
-            <Button
-              size="sm"
-              loading={Boolean(commits.isFetching)}
-              onClick={commits.loadMore}
-            >
-              {labels.loadMore}
-            </Button>
-          </div>
-        )}
+        <ArtifactsListFooter
+          list={commits}
+          title={labels.loadMoreCommitsFailed}
+        />
       </>
     )))
   );
@@ -350,7 +342,7 @@ function CommitRowSkeleton(index: number) {
 }
 
 function CommitRow({ commit }: { commit: ArtifactsCommit }) {
-  const { location, labels } = useArtifacts();
+  const { location, labels } = useArtifactsView();
   if (!location) return null;
   const short = shortHash(commit.hash);
   return (
@@ -464,7 +456,7 @@ export type ArtifactsCommitViewProps = { className?: string };
  * Reads `commit`.
  */
 export function ArtifactsCommitView({ className }: ArtifactsCommitViewProps) {
-  const { queries, location, props, labels } = useArtifacts();
+  const { queries, location, props, labels } = useArtifactsView();
   // Without a `commit` prop, show the commit from the loaded history,
   // without its files.
   const listed = queries.commits?.data?.items.find(
@@ -630,7 +622,7 @@ function ChangedFileRow({
   hash: string;
   parent: string | undefined;
 }) {
-  const { location, labels } = useArtifacts();
+  const { location, labels } = useArtifactsView();
   if (!location) return null;
   // A deleted file still exists at the parent, so open it there.
   const at = file.status === "deleted" ? parent : hash;
@@ -639,7 +631,7 @@ function ChangedFileRow({
     <div className={ROW_CLASSES}>
       <Badge
         variant={STATUS_BADGE[file.status]}
-        className={STATIC_BADGE_CLASSES}
+        className={cn(STATIC_BADGE_CLASSES, "text-kumo-default")}
       >
         {labels.fileStatus[file.status]}
       </Badge>
@@ -655,12 +647,12 @@ function ChangedFileRow({
           }}
           data-artifacts-row=""
           onKeyDown={onRowKeyDown}
-          className="min-w-0 truncate font-mono text-xs text-kumo-default hover:underline focus-visible:underline focus-visible:outline-none"
+          className="min-w-0 font-mono text-xs text-kumo-default hover:underline focus-visible:underline focus-visible:outline-none"
         >
-          {name}
+          <ArtifactsFileLabel name={name} />
         </ArtifactsLink>
       ) : (
-        <span className="min-w-0 truncate font-mono text-xs">{name}</span>
+        <ArtifactsFileLabel className="font-mono text-xs" name={name} />
       )}
     </div>
   );

@@ -3,7 +3,6 @@ import {
   CaretRightIcon,
   FileIcon,
   FolderIcon,
-  TreeViewIcon,
   WarningCircleIcon,
 } from "@phosphor-icons/react";
 import {
@@ -16,12 +15,16 @@ import {
 import { Banner } from "../../components/banner";
 import { Button } from "../../components/button";
 import { LayerDialog } from "../../components/layer-dialog";
-import { Popover } from "../../components/popover";
 import { cn } from "../../utils/cn";
-import { ArtifactsLink, useArtifacts, useFileIndex } from "./artifacts-context";
+import {
+  ArtifactsLink,
+  useArtifactsView,
+  useFileIndex,
+} from "./artifacts-context";
 import type { ArtifactsResource } from "./artifacts-data";
 import { useCurrentRef } from "./artifacts-refs";
 import {
+  ArtifactsFileLabel,
   ArtifactsLoading,
   ArtifactsSheetGroup,
   ArtifactsSheetSearch,
@@ -93,9 +96,6 @@ function folderEntries(folder: TreeFolder) {
 const TREE_ROW_CLASSES =
   "flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md py-1 pr-2 text-left text-sm text-kumo-default no-underline hover:bg-kumo-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-brand data-current:bg-kumo-tint data-current:font-medium data-shown:bg-kumo-tint data-shown:font-medium";
 
-/** Indent per level; no token fits a depth-based inset. */
-const indent = (depth: number) => ({ paddingLeft: 8 + depth * 14 });
-
 /** Keep retry below the message in the narrow tree and file sheet. */
 function FileListError({
   title,
@@ -106,7 +106,7 @@ function FileListError({
   resource: ArtifactsResource<unknown>;
   showIcon?: boolean;
 }) {
-  const { labels } = useArtifacts();
+  const { labels } = useArtifactsView();
   return (
     <Banner
       role="alert"
@@ -134,7 +134,7 @@ function FileListError({
 
 /** A failed full index need not prevent navigation within the current folder. */
 function FolderLinks({ onPick }: { onPick?: () => void }) {
-  const { queries, location, props, labels, repoState } = useArtifacts();
+  const { queries, location, props, labels, repoState } = useArtifactsView();
   if (!location || !props.tree) return null;
   const { repo, ref, path } = location;
   const tree = queries.tree;
@@ -180,7 +180,11 @@ function FolderLinks({ onPick }: { onPick?: () => void }) {
                   folder ? "text-kumo-brand" : "text-kumo-subtle",
                 )}
               />
-              <span className="truncate">{entry.name}</span>
+              {folder ? (
+                <span className="truncate">{entry.name}</span>
+              ) : (
+                <ArtifactsFileLabel name={entry.name} />
+              )}
             </ArtifactsLink>
           </li>
         );
@@ -190,8 +194,6 @@ function FolderLinks({ onPick }: { onPick?: () => void }) {
 }
 
 export interface ArtifactsFileTreeProps {
-  /** Pause index requests while the sidebar is collapsed. */
-  active?: boolean;
   className?: string;
   /**
    * The file to mark as showing. Default `location.file`; a layout that
@@ -207,12 +209,11 @@ export interface ArtifactsFileTreeProps {
  * folder and Left closes it.
  */
 export function ArtifactsFileTree({
-  active = true,
   current,
   className,
 }: ArtifactsFileTreeProps) {
-  const { location, props, labels } = useArtifacts();
-  const pathIndex = useFileIndex(active);
+  const { location, props, labels, sidebarOpen } = useArtifactsView();
+  const pathIndex = useFileIndex(sidebarOpen);
   const paths = pathIndex?.data;
   const tree = useMemo(() => buildTree(paths ?? []), [paths]);
   const file = current ?? location?.file;
@@ -249,6 +250,12 @@ export function ArtifactsFileTree({
       else set.delete(path);
       return set;
     });
+
+  // Keep at least 100px for filenames in the 256px sidebar. Deep trees
+  // use smaller steps so parent and child rows still line up by depth.
+  let step = 14;
+  for (const path of open) step = Math.min(step, 84 / path.split("/").length);
+  const indent = (depth: number) => ({ paddingLeft: 8 + depth * step });
 
   const level = (folder: TreeFolder, base: string, depth: number) => {
     const { folders, files, extra } = folderEntries(folder);
@@ -317,7 +324,7 @@ export function ArtifactsFileTree({
                 {/* Lines up with the folder names after their caret. */}
                 <span className="size-3 shrink-0" />
                 <FileIcon className="size-4 shrink-0 text-kumo-subtle" />
-                <span className="truncate">{name}</span>
+                <ArtifactsFileLabel name={name} />
               </ArtifactsLink>
             </li>
           );
@@ -365,59 +372,14 @@ export function ArtifactsFileTree({
 }
 
 /**
- * From `sm` to `lg`, where the tree has no column: a button in the file bar
- * that opens it in a popover. Picking a file closes it. Phones use the path
- * bar's file button instead.
- */
-export function ArtifactsFileTreeButton() {
-  const { location, props, labels } = useArtifacts();
-  const [open, setOpen] = useState(false);
-  const file = location?.file;
-  const [shown, setShown] = useState(file);
-  if (file !== shown) {
-    setShown(file);
-    setOpen(false);
-  }
-  if (!props.paths) return null;
-  return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger
-        render={
-          <Button
-            size="sm"
-            shape="square"
-            variant="ghost"
-            className="shrink-0 @max-[640px]/artifacts:hidden @min-[1024px]/artifacts:hidden"
-            icon={<TreeViewIcon />}
-            aria-label={labels.files}
-            title={labels.files}
-          />
-        }
-      />
-      <Popover.Portal>
-        <Popover.Positioner side="bottom" align="start" sideOffset={6}>
-          <Popover.Popup className="w-[min(20rem,calc(100vw-2rem))] p-0">
-            <ArtifactsFileTree className="max-h-[60vh]" />
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
-  );
-}
-
-// =============================================================================
-// FileSheet: changing file on a phone
-// =============================================================================
-
-/**
- * Below `sm`, in place of the breadcrumbs, the tree and Find a file: one
- * button naming what is open (its folder muted, the name bold) that opens a
+ * Below 640px, in place of the breadcrumbs, the tree and Find a file: one
+ * button showing only the current file or folder name that opens a
  * Kumo `LayerDialog` sheet. The sheet has Find a file on top, the files
  * opened recently, then the open folder's entries; folders drill in, and
  * picking a file closes it. Reads `paths`; without it, renders nothing.
  */
 export function ArtifactsFileSheet({ className }: { className?: string }) {
-  const { queries, location, props, labels, repoState } = useArtifacts();
+  const { queries, location, props, labels, repoState } = useArtifactsView();
   const [open, setOpen] = useState(false);
   // Picking a file sends focus into it, so closing must not pull it back.
   const picked = useRef(false);
@@ -434,7 +396,6 @@ export function ArtifactsFileSheet({ className }: { className?: string }) {
   // A folder shows its README as the open file, so the button names that.
   const file = location.file ?? repoState.readmePath;
   const path = file ?? location.path;
-  const folder = parentPath(path);
   const name = baseName(path) || location.repo;
   const count = queries.paths?.data?.length;
 
@@ -452,15 +413,11 @@ export function ArtifactsFileSheet({ className }: { className?: string }) {
           setOpen(true);
         }}
       >
-        <span className="flex min-w-0 flex-1 items-baseline">
-          {/* The folder gives way first, so the name stays readable. */}
-          {folder && (
-            <span className="min-w-0 shrink-[999] truncate text-kumo-subtle">
-              {folder}/
-            </span>
-          )}
-          <span className="min-w-0 truncate font-medium">{name}</span>
-        </span>
+        <ArtifactsFileLabel
+          key={name}
+          name={name}
+          className="flex-1 font-medium"
+        />
         <CaretDownIcon className="size-4 shrink-0 text-kumo-subtle" />
       </Button>
       <LayerDialog open={open} onOpenChange={setOpen}>
@@ -498,7 +455,7 @@ function FileSheetBody({
   current: string | undefined;
   onPick: () => void;
 }) {
-  const { location, labels, recentFiles } = useArtifacts();
+  const { location, labels, recentFiles } = useArtifactsView();
   const pathIndex = useFileIndex();
   const paths = pathIndex?.data;
   const known = useMemo(() => new Set(paths), [paths]);
@@ -574,7 +531,7 @@ function FileSheetBody({
       >
         <FileIcon className="size-5 shrink-0 text-kumo-subtle" />
         <span className="grid min-w-0 flex-1">
-          <span className="truncate">{baseName(path)}</span>
+          <ArtifactsFileLabel name={baseName(path)} />
           {folderPath && (
             <span className="truncate text-sm font-normal text-kumo-subtle">
               {folderPath}

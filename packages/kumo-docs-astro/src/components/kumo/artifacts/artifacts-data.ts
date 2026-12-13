@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   ArtifactsCommit,
   ArtifactsError,
@@ -7,6 +7,8 @@ import type {
   ArtifactsLoader,
   ArtifactsLoaders,
   ArtifactsPage,
+  ArtifactsProps,
+  ArtifactsToken,
   ArtifactsRefs,
   ArtifactsRepo,
   ArtifactsRepoTarget,
@@ -78,65 +80,75 @@ export function deriveRepoState(
   };
 }
 
-/** The list and the switcher each load only while mounted. */
+/** The list loads on mount. The switcher waits for its first open. */
 export function useRepositories(
   load: ArtifactsLoaders["repos"],
   namespaces: readonly string[],
   generation: number,
+  paused = false,
 ) {
-  return usePage(load, { namespaces }, generation, (repo) =>
-    JSON.stringify([repo.namespace, repo.name]),
+  return usePage(
+    load,
+    { namespaces },
+    generation,
+    (repo) => JSON.stringify([repo.namespace, repo.name]),
+    undefined,
+    paused,
   );
 }
 
 /** Share the current revision across the header, tabs and file views. */
 export function useArtifactsData(
-  loaders: ArtifactsLoaders,
+  loaders: ArtifactsProps,
   target: ArtifactsRepoTarget | null,
   location: ArtifactsResolvedLocation | null,
   showIndex: boolean,
   generation: number,
 ) {
   const revision = target && location && { ...target, ref: location.ref };
-  const files = location?.tab === "files" ? revision : null;
+  const files = location?.tab === "files";
   const repo = useLoader(loaders.repo, target, generation);
   const refs = useLoader(loaders.refs, target, generation);
   const commits = usePage(
     loaders.commits,
-    location?.tab === "tokens" ? null : revision,
+    revision,
     generation,
     (commit) => commit.hash,
     (head) => ({ ref: head.hash }),
+    location?.tab === "tokens",
   );
   const commit = useLoader(
     loaders.commit,
     target && location?.commit ? { ...target, hash: location.commit } : null,
     generation,
   );
-  const tokens = useLoader(
-    loaders.tokens,
-    location?.tab === "tokens" ? target : null,
+  const tokens = useTokens(
+    loaders,
+    target,
+    location?.tab === "tokens",
     generation,
   );
-  // Keep the fallback folder usable until the index retry succeeds.
-  const paths = useLoader(loaders.paths, files, generation, {
-    paused: !showIndex,
-    keepErrorWhileFetching: true,
+  // A tab change hides these resources. Keep the last exact key so returning
+  // to the same revision can display it without another loading screen.
+  const paths = useLoader(loaders.paths, revision, generation, {
+    paused: !files || !showIndex,
   });
-  // On a file, only a failed index needs a fallback list of siblings.
-  const folder =
-    files && location && (!location.file || (paths?.error && !paths.data))
-      ? { ...files, path: location.path }
-      : null;
-  const tree = useLoader(loaders.tree, folder, generation);
+  // A file only needs its siblings when the full index is unavailable.
+  const folder = revision && location && { ...revision, path: location.path };
+  const needTree =
+    files && (!location.file || Boolean(paths?.error && !paths.data));
+  const tree = useLoader(loaders.tree, folder, generation, {
+    paused: !needTree,
+  });
   const readme = location?.file ? undefined : findReadme(tree?.data);
   const path =
     location?.file || (folder && readme && joinPath(folder.path, readme.name));
   // One request identity for the README preview and its Code tab.
   const file = useLoader(
     loaders.file,
-    files && path ? { ...files, path } : null,
+    revision && path ? { ...revision, path } : null,
     generation,
+    { paused: !files },
   );
   return {
     repoState: deriveRepoState(location, {
@@ -153,12 +165,81 @@ export function useArtifactsData(
     paths,
     tree,
     file,
-    tokens: tokens && {
-      ...tokens,
-      data:
-        tokens.data && "items" in tokens.data ? tokens.data.items : tokens.data,
-    },
+    tokens,
   };
+}
+
+/** A write belongs to the repository, even if its Tokens tab is temporarily hidden. */
+function useTokens(
+  { tokens: loader, onRevokeToken }: ArtifactsProps,
+  target: ArtifactsRepoTarget | null,
+  visible: boolean,
+  generation: number,
+) {
+  const scope = loader && target ? JSON.stringify(target) : null;
+  const resource = useRequest<readonly ArtifactsToken[]>(
+    visible ? scope : null,
+    generation,
+    async (signal) => {
+      const page = await loader!(target!, { signal });
+      // Snapshot each answer. An in-memory loader can mutate and return the
+      // same array after minting a token, even when its contents have changed.
+      return ("items" in page ? page.items : page).map((token) => ({
+        ...token,
+      }));
+    },
+  );
+
+  const [mutation, setMutation] = useState<{
+    scope: string;
+    pending: string | null;
+    revoked: ReadonlySet<string>;
+  }>();
+  if (mutation && mutation.scope !== scope) setMutation(undefined);
+  const inFlight = useRef<symbol | null>(null);
+  useEffect(
+    () => () => {
+      inFlight.current = null;
+    },
+    [scope],
+  );
+
+  // A successful revoke is final, even if a following read fails or lags.
+  const revoked = mutation?.revoked;
+  const data = useMemo(() => {
+    if (!revoked?.size) return resource?.data;
+    return resource?.data?.map((token) =>
+      token.state === "active" && revoked.has(token.id)
+        ? { ...token, state: "revoked" as const }
+        : token,
+    );
+  }, [resource?.data, revoked]);
+  if (!resource || !scope || !target) return undefined;
+
+  const revoke = async (id: string) => {
+    if (!onRevokeToken || inFlight.current || revoked?.has(id)) return;
+    const request = Symbol();
+    inFlight.current = request;
+    setMutation({ scope, pending: id, revoked: revoked ?? new Set() });
+    try {
+      await onRevokeToken(id, target);
+      if (inFlight.current !== request) return;
+      await resource.refetch();
+      if (inFlight.current === request) {
+        setMutation({
+          scope,
+          pending: null,
+          revoked: new Set(revoked).add(id),
+        });
+      }
+    } catch (cause) {
+      if (inFlight.current === request) setMutation(mutation);
+      throw cause;
+    } finally {
+      if (inFlight.current === request) inFlight.current = null;
+    }
+  };
+  return { ...resource, data, revoke, revoking: mutation?.pending };
 }
 
 /** Internal request state. Consumers only supply async functions. */
@@ -167,7 +248,7 @@ export interface ArtifactsResource<T> {
   error?: ArtifactsError;
   isLoading?: boolean;
   isFetching?: boolean;
-  refetch?: () => void;
+  refetch?: () => Promise<void>;
 }
 
 export interface ArtifactsLoadedList<T> extends ArtifactsResource<
@@ -181,6 +262,7 @@ export interface ArtifactsLoadedList<T> extends ArtifactsResource<
 type LoadMode = "first" | "refresh" | "more";
 interface Result<T> extends ArtifactsResource<T> {
   key: string | null;
+  fetching?: LoadMode;
   failed?: LoadMode;
 }
 function toError(cause: unknown): ArtifactsError {
@@ -205,7 +287,15 @@ function mergeItems<T>(
   getKey: (item: T) => string,
 ) {
   const seen = new Set(before.map(getKey));
-  return [...before, ...after.filter((item) => !seen.has(getKey(item)))];
+  const merged = [...before];
+  for (const item of after) {
+    const key = getKey(item);
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(item);
+    }
+  }
+  return merged;
 }
 
 function usePage<T, Args extends object>(
@@ -214,19 +304,25 @@ function usePage<T, Args extends object>(
   generation: number,
   getKey: (item: T) => string,
   pin?: (head: T) => Partial<Args>,
+  paused = false,
 ): ArtifactsLoadedList<T> | undefined {
-  type Page = ArtifactsPage<T> & { paged?: boolean };
+  // The pinned ref, raw offset and cursor describe the same server snapshot.
+  // A newer first page can change both the visible head and the row count.
+  type Page = ArtifactsPage<T> & {
+    continuation?: { head: T | undefined; offset: number };
+  };
   const result = useRequest<Page>(
     loader && args ? JSON.stringify(args) : null,
     generation,
     async (signal, mode, old) => {
       const more = mode === "more" && old;
-      const head = more && old.items[0];
+      const head = more ? (old.continuation?.head ?? old.items[0]) : undefined;
+      const offset = more ? (old.continuation?.offset ?? old.items.length) : 0;
       const page = await loader!(
         {
           ...args!,
           ...(head && pin?.(head)),
-          offset: more ? old.items.length : 0,
+          offset,
           cursor: more ? old.cursor : undefined,
         },
         { signal },
@@ -234,19 +330,25 @@ function usePage<T, Args extends object>(
       if (more)
         return {
           ...page,
-          paged: true,
+          continuation: { head, offset: offset + page.items.length },
           items: mergeItems(old.items, page.items, getKey),
         };
-      if (mode === "refresh" && old?.paged) {
-        // Keep the cursor and tail of a list whose older pages are already visible.
+      if (mode === "refresh" && old?.continuation && page.hasMore) {
+        // Only an incomplete first page needs the previously loaded tail.
+        const items = mergeItems(page.items, old.items, getKey);
         return {
           ...old,
           ...(page.totalCount !== undefined && { totalCount: page.totalCount }),
-          items: mergeItems(page.items, old.items, getKey),
+          items,
+          continuation:
+            pin || old.cursor
+              ? old.continuation
+              : { head: items[0], offset: items.length },
         };
       }
       return page;
     },
+    { paused },
   );
   if (!result) return undefined;
   const { load, failed, ...resource } = result;
@@ -260,7 +362,6 @@ function usePage<T, Args extends object>(
 
 interface RequestOptions {
   paused?: boolean;
-  keepErrorWhileFetching?: boolean;
 }
 
 function useLoader<T, Args>(
@@ -289,9 +390,12 @@ function useRequest<T>(
     mode: LoadMode,
     previous: T | undefined,
   ) => Promise<T>,
-  { keepErrorWhileFetching = false, paused = false }: RequestOptions = {},
+  { paused = false }: RequestOptions = {},
 ) {
   const [state, setState] = useState<Result<T>>({ key: null });
+  // Drop the previous key before rendering children. A quick A → B → A
+  // must not reuse A just because B never finished loading.
+  if (state.key !== null && state.key !== key) setState({ key: null });
   const latest = useRef({ key, state, request });
   latest.current = { key, state, request };
   const pending = useRef<AbortController | null>(null);
@@ -301,16 +405,20 @@ function useRequest<T>(
       if (key === null || key !== latest.current.key) return;
       const { state: previous, request: run } = latest.current;
       const data = previous.key === key ? previous.data : undefined;
-      if (mode === "refresh" && pending.current) return;
+      if (pending.current && (mode !== "first" || previous.failed)) return;
       if (mode === "more" && !data) return;
       pending.current?.abort();
       const controller = new AbortController();
       pending.current = controller;
-      setState(
-        keepErrorWhileFetching && previous.key === key
-          ? { ...previous, isFetching: true }
-          : { key, data, isFetching: true },
-      );
+      // A new key already renders as loading. Only a reload has a visible
+      // transition. Keep the previous error and controls mounted on retry.
+      if (previous.key === key) {
+        setState(
+          previous.failed === mode
+            ? { ...previous, fetching: mode }
+            : { key, data, fetching: mode },
+        );
+      }
       try {
         const next = await run(controller.signal, mode, data);
         if (!controller.signal.aborted) setState({ key, data: next });
@@ -321,20 +429,20 @@ function useRequest<T>(
         if (pending.current === controller) pending.current = null;
       }
     },
-    [key, keepErrorWhileFetching],
+    [key],
   );
 
   const refreshed = useRef(generation);
   useEffect(() => {
     const cached = latest.current.state;
-    if (key === null || (paused && cached.key !== key)) {
-      setState((previous) =>
-        previous.key === null ? previous : { key: null },
-      );
-    } else if (!paused && (cached.key !== key || cached.isFetching)) {
-      // Reuse a finished index on reopen. Restart an interrupted request.
+    if (
+      key !== null &&
+      !paused &&
+      (cached.fetching || cached.data === undefined)
+    ) {
+      // A paused continuation resumes at its own cursor, never at page one.
       refreshed.current = generation;
-      void load("first");
+      void load(cached.fetching ?? "first");
     }
     return () => {
       pending.current?.abort();
@@ -349,12 +457,13 @@ function useRequest<T>(
 
   if (key === null) return undefined;
   const current: Result<T> =
-    state.key === key ? state : { key, isFetching: true };
+    state.key === key ? state : { key, fetching: "first" };
   // Keep mounted rows (and the sidebar's scroll position) while paused.
   if (paused && current.data === undefined) return undefined;
   return {
     ...current,
     isLoading: current.data === undefined && !current.error,
+    isFetching: Boolean(current.fetching) && !paused,
     load,
     refetch: () => load("first"),
   };

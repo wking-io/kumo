@@ -236,6 +236,180 @@ describe("Artifacts", () => {
     await screen.findByRole("tab", { name: /Files/ });
   });
 
+  it("validates the same trimmed HTTPS remote it submits", async () => {
+    const onImportRepo = vi.fn().mockResolvedValue({ name: "docs" });
+    await mount(
+      <Artifacts
+        defaultLocation={{ view: "create", mode: "import" }}
+        onImportRepo={onImportRepo}
+      />,
+    );
+    const url = screen.getByRole("textbox", { name: /Source URL/ });
+    const submit = screen.getByRole("button", {
+      name: "Import repository",
+    }) as HTMLButtonElement;
+    fireEvent.change(screen.getByPlaceholderText("my-repo"), {
+      target: { value: "docs" },
+    });
+    for (const value of [
+      "https://?",
+      "https://bad host",
+      "https:///repo",
+      "https://user:secret@repo.test",
+      "http://repo.test",
+    ]) {
+      fireEvent.change(url, { target: { value } });
+      expect(submit.disabled).toBe(true);
+      fireEvent.submit(submit.form!);
+    }
+    expect(onImportRepo).not.toHaveBeenCalled();
+    fireEvent.change(url, {
+      target: { value: "  HTTPS://example.org/repo  " },
+    });
+    await act(async () => {
+      fireEvent.click(submit);
+    });
+    expect(onImportRepo).toHaveBeenCalledWith(
+      expect.objectContaining({ url: "HTTPS://example.org/repo" }),
+    );
+  });
+
+  it("qualifies a miss until the last page of repositories", async () => {
+    await mount(
+      <Artifacts
+        repos={async ({ offset }) => ({
+          items: [{ name: offset ? "b" : "a" }],
+          hasMore: !offset,
+        })}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filter repositories" }),
+    );
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "missing" },
+    });
+    expect(screen.getByText(/in loaded repositories/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText(/No repositories match/);
+    expect(screen.queryByText("Load more")).toBeNull();
+  });
+
+  it("keeps revocation on its original row through the follow-up token load", async () => {
+    const rows = ["one", "two"].map((id) => ({
+      id,
+      scope: "read" as const,
+      state: "active" as const,
+      created_at: "2026-01-01",
+      expires_at: "2027-01-01",
+    }));
+    let finish!: () => void;
+    let refresh!: (next: typeof rows) => void;
+    const revoke = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const tokens = vi
+      .fn()
+      .mockResolvedValueOnce(rows)
+      .mockImplementationOnce(
+        () =>
+          new Promise<typeof rows>((resolve) => {
+            refresh = resolve;
+          }),
+      );
+    await mount(
+      <Artifacts
+        defaultLocation={{ repo: "site", tab: "tokens" }}
+        tokens={tokens}
+        onRevokeToken={revoke}
+      />,
+    );
+    const [first, second] = screen.getAllByRole("button", {
+      name: "Revoke",
+    }) as HTMLButtonElement[];
+    fireEvent.click(first!);
+    const confirm = screen.getByRole("button", {
+      name: "Revoke token",
+    }) as HTMLButtonElement;
+    fireEvent.click(confirm);
+    expect(first!.textContent).toBe("Keep");
+    expect(first!.disabled && second!.disabled && confirm.disabled).toBe(true);
+    fireEvent.click(second!);
+    expect(revoke).toHaveBeenCalledWith("one", { namespace: "", repo: "site" });
+    await act(async () => finish());
+    expect(tokens).toHaveBeenCalledTimes(2);
+    expect(first!.disabled && second!.disabled && confirm.disabled).toBe(true);
+    await act(async () => refresh(rows.slice(1)));
+    expect(second!.disabled).toBe(false);
+    expect(screen.queryByText("Keep")).toBeNull();
+  });
+
+  it.each(["absent", "denied"])(
+    "offers manual copy when clipboard access is %s",
+    async (reason) => {
+      const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value:
+          reason === "absent"
+            ? undefined
+            : { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
+      });
+      onTestFinished(() => {
+        if (original) Object.defineProperty(navigator, "clipboard", original);
+        else Reflect.deleteProperty(navigator, "clipboard");
+      });
+      await openFile("src/hello.txt", "Hello");
+      fireEvent.click(screen.getByRole("button", { name: "Copy path" }));
+      const dialog = await screen.findByRole("dialog");
+      expect(
+        (within(dialog).getByRole("textbox") as HTMLInputElement).value,
+      ).toBe("src/hello.txt");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    },
+  );
+
+  it("skips repeated locations and keeps the current file mounted while searching", async () => {
+    const onLocationChange = vi.fn();
+    const renderPreview = vi.fn(() => <strong>File body</strong>);
+    const paths = vi.fn(async () => ["README.md", "guide.md"]);
+    await mount(
+      <FilePreviews.Provider
+        value={[{ ...builtins.markdown, render: renderPreview }]}
+      >
+        <Artifacts
+          location={{ repo: "site", file: "README.md" }}
+          file={async () => file}
+          paths={paths}
+          getHref={(next) => "#" + formatLocation(next)}
+          onLocationChange={onLocationChange}
+        />
+      </FilePreviews.Provider>,
+    );
+    const body = screen.getByText("File body");
+    renderPreview.mockClear();
+    const current = within(
+      screen.getByRole("navigation", { name: "Files" }),
+    ).getByRole("link", { name: "README.md" });
+    expect(fireEvent.click(current)).toBe(false);
+    expect(fireEvent.click(current, { metaKey: true })).toBe(true);
+    expect(onLocationChange).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Find a file by name" }),
+    );
+    const input = screen.getByRole("searchbox");
+    fireEvent.change(input, { target: { value: "guide" } });
+    expect(body.isConnected).toBe(true);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.getByText("File body")).toBe(body);
+    expect(paths).toHaveBeenCalledOnce();
+    expect(renderPreview).not.toHaveBeenCalled();
+  });
+
   it("omits list navigation when browsing a single repository", async () => {
     await mount(
       <Artifacts
@@ -983,6 +1157,19 @@ describe("Artifacts", () => {
     });
   });
 
+  it("suppresses current-page navigation without taking over the host router", async () => {
+    await renderBlock({
+      location: { repo: "site" },
+      getHref: (next) => "/repos?" + formatLocation(next),
+    });
+    const active = screen.getByRole("tab", { name: "Files" });
+    expect(fireEvent.click(active)).toBe(false);
+    expect(fireEvent.click(active, { ctrlKey: true })).toBe(true);
+    expect(fireEvent.click(screen.getByRole("tab", { name: "Commits" }))).toBe(
+      true,
+    );
+  });
+
   it("prevents default link navigation when clicking RepoTabs with getHref", async () => {
     const onLocationChange = vi.fn();
     await renderBlock({
@@ -1262,6 +1449,20 @@ describe("Artifacts", () => {
     );
   });
 
+  it("loads the repository switcher once across repeated opens", async () => {
+    const list = vi.fn(async () => repos);
+    await renderBlock({ defaultLocation: { repo: "site" }, repos: list });
+    expect(list).not.toHaveBeenCalled();
+    const trigger = screen.getByRole("button", { name: "site" });
+    fireEvent.click(trigger);
+    const item = await screen.findByRole("menuitem", { name: "agent" });
+    fireEvent.keyDown(item, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    fireEvent.click(trigger);
+    expect(await screen.findByRole("menuitem", { name: "agent" })).toBeTruthy();
+    expect(list).toHaveBeenCalledOnce();
+  });
+
   it("offers All repositories when the open repository is the only one loaded", async () => {
     await renderBlock({
       defaultLocation: { repo: "site" },
@@ -1303,7 +1504,7 @@ describe("Artifacts", () => {
         target: { value: "txt" },
       },
     );
-    await screen.findByText("new.txt");
+    await screen.findByRole("button", { name: "new.txt" });
     expect(paths).toHaveBeenCalledTimes(2);
     expect(screen.queryByText("old.txt")).toBeNull();
     expect(screen.queryByRole("button", { name: /file sidebar/ })).toBeNull();
@@ -1858,6 +2059,329 @@ describe("Artifacts", () => {
       refresh = useArtifacts().refresh;
       return null;
     }
+    it("doesn't resurrect a previous namespace when returning during a slow read", async () => {
+      let finish!: (file: ArtifactsFile) => void;
+      const load = vi
+        .fn()
+        .mockResolvedValueOnce({
+          path: "notes.txt",
+          file: { contents: "First alpha" },
+        })
+        .mockImplementationOnce(
+          () =>
+            new Promise<ArtifactsFile>((resolve) => {
+              finish = resolve;
+            }),
+        )
+        .mockResolvedValueOnce({
+          path: "notes.txt",
+          file: { contents: "Updated alpha" },
+        });
+      const view = (namespace: string) => (
+        <Artifacts
+          namespace={["alpha", "beta"]}
+          location={{ namespace, repo: "site", file: "notes.txt" }}
+          file={load}
+        />
+      );
+      const { rerender } = await mount(view("alpha"));
+      expect(screen.getByText("First alpha")).toBeTruthy();
+      await rerender(view("beta"));
+      expect(screen.queryByText("First alpha")).toBeNull();
+      await rerender(view("alpha"));
+      await act(async () =>
+        finish({ path: "notes.txt", file: { contents: "Late beta" } }),
+      );
+      expect(screen.queryByText("Late beta")).toBeNull();
+      expect(screen.getByText("Updated alpha")).toBeTruthy();
+    });
+
+    it("resumes an interrupted continuation after the Tokens tab without dropping loaded history", async () => {
+      let finish!: (page: typeof commits) => void;
+      const load = vi
+        .fn()
+        .mockResolvedValueOnce({
+          items: [commit("a")],
+          hasMore: true,
+          cursor: "first",
+        })
+        .mockResolvedValueOnce({
+          items: [commit("b")],
+          hasMore: true,
+          cursor: "second",
+        })
+        .mockImplementationOnce(
+          () =>
+            new Promise<typeof commits>((resolve) => {
+              finish = resolve;
+            }),
+        )
+        .mockResolvedValueOnce({ items: [commit("c")], hasMore: false });
+      const view = (tab: "commits" | "tokens") => (
+        <Artifacts
+          location={{ repo: "site", tab }}
+          commits={load}
+          tokens={async () => []}
+        />
+      );
+      const { rerender } = await mount(view("commits"));
+      fireEvent.click(screen.getByText("Load more"));
+      await screen.findByText("Commit b");
+      fireEvent.click(screen.getByText("Load more"));
+      await rerender(view("tokens"));
+      expect(load.mock.calls[2]![1].signal.aborted).toBe(true);
+      await rerender(view("commits"));
+      await act(async () => finish(commits));
+      expect(load).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          ref: commit("a").hash,
+          offset: 2,
+          cursor: "second",
+        }),
+        expect.anything(),
+      );
+      for (const id of ["a", "b", "c"])
+        expect(screen.getByText("Commit " + id)).toBeTruthy();
+      expect(screen.queryByText("Add the site")).toBeNull();
+    });
+
+    it("keeps the original history ref, raw offset and cursor together across a push", async () => {
+      const load = vi
+        .fn()
+        .mockResolvedValueOnce({
+          items: [commit("a"), commit("b")],
+          hasMore: true,
+        })
+        .mockResolvedValueOnce({
+          items: [commit("c"), commit("d")],
+          hasMore: true,
+          cursor: "older",
+        })
+        .mockResolvedValueOnce({
+          items: [commit("e"), commit("a")],
+          hasMore: true,
+          cursor: "fresh",
+        })
+        .mockResolvedValueOnce({ items: [commit("f")], hasMore: false });
+      await mount(
+        <Fixture location={{ repo: "site", tab: "commits" }} commits={load}>
+          <ArtifactsLayout />
+          <RefreshHandle />
+        </Fixture>,
+      );
+      fireEvent.click(screen.getByText("Load more"));
+      await screen.findByText("Commit d");
+      await act(async () => refresh());
+      expect(screen.getByText("Commit e")).toBeTruthy();
+      fireEvent.click(screen.getByText("Load more"));
+      await screen.findByText("Commit f");
+      expect(load).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          ref: commit("a").hash,
+          offset: 4,
+          cursor: "older",
+        }),
+        expect.anything(),
+      );
+      expect(
+        screen.getAllByText(/^Commit [a-f]$/).map((node) => node.textContent),
+      ).toEqual(["e", "a", "b", "c", "d", "f"].map((id) => "Commit " + id));
+    });
+
+    it("accepts an authoritative empty refresh after loading multiple pages", async () => {
+      const load = vi
+        .fn()
+        .mockResolvedValueOnce({ items: [commit("a")], hasMore: true })
+        .mockResolvedValueOnce({ items: [commit("b")], hasMore: false })
+        .mockResolvedValueOnce({ items: [], hasMore: false });
+      await mount(
+        <Fixture location={{ repo: "site", tab: "commits" }} commits={load}>
+          <ArtifactsLayout />
+          <RefreshHandle />
+        </Fixture>,
+      );
+      fireEvent.click(screen.getByText("Load more"));
+      await screen.findByText("Commit b");
+      await act(async () => refresh());
+      expect(screen.queryAllByText(/^Commit [ab]$/)).toHaveLength(0);
+    });
+
+    const activeToken = {
+      id: "alpha-token",
+      scope: "read",
+      state: "active",
+      created_at: "2026-01-01",
+      expires_at: "2028-01-01",
+    } as const;
+    it("does not offer to revoke an already revoked token if reloading fails", async () => {
+      const load = vi
+        .fn()
+        .mockResolvedValueOnce({ items: [activeToken] })
+        .mockRejectedValueOnce(new Error("Reload unavailable"))
+        .mockResolvedValueOnce({
+          items: [{ ...activeToken, state: "revoked" }],
+        });
+      const revoke = vi.fn().mockResolvedValue(undefined);
+      await mount(
+        <Artifacts
+          location={{ repo: "site", tab: "tokens" }}
+          tokens={load}
+          onRevokeToken={revoke}
+        />,
+      );
+      fireEvent.click(screen.getByText("Revoke"));
+      fireEvent.click(screen.getByText("Revoke token"));
+      await screen.findByText("Reload unavailable");
+      expect(screen.queryByText("Revoke")).toBeNull();
+      expect(screen.getByText("No active tokens")).toBeTruthy();
+      fireEvent.click(screen.getByText("Try again"));
+      await waitFor(() =>
+        expect(screen.queryByText("Reload unavailable")).toBeNull(),
+      );
+      expect(revoke).toHaveBeenCalledOnce();
+    });
+
+    it("keeps a rejected revocation retryable", async () => {
+      const revoke = vi.fn().mockRejectedValue(new Error("Mutation rejected"));
+      const load = vi.fn().mockResolvedValue([activeToken]);
+      await mount(
+        <Artifacts
+          location={{ repo: "site", tab: "tokens" }}
+          tokens={load}
+          onRevokeToken={revoke}
+        />,
+      );
+      fireEvent.click(screen.getByText("Revoke"));
+      fireEvent.click(screen.getByText("Revoke token"));
+      await screen.findByText("Mutation rejected");
+      expect(screen.getByText("Revoke token").closest("button")!.disabled).toBe(
+        false,
+      );
+      expect(load).toHaveBeenCalledOnce();
+    });
+
+    it("keeps the same revocation in flight when returning to Tokens and isolates it from other namespaces", async () => {
+      let finish!: () => void;
+      const revoke = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      const load = vi.fn(async () => [activeToken]);
+      const view = (namespace: string, tab: "tokens" | "files") => (
+        <Artifacts
+          namespace={["alpha", "beta"]}
+          location={{ namespace, repo: "site", tab }}
+          tokens={load}
+          onRevokeToken={revoke}
+        />
+      );
+      const { rerender } = await mount(view("alpha", "tokens"));
+      fireEvent.click(screen.getByText("Revoke"));
+      fireEvent.click(screen.getByText("Revoke token"));
+      await rerender(view("alpha", "files"));
+      await rerender(view("alpha", "tokens"));
+      expect(screen.queryByText("Revoke")).toBeNull();
+      expect(screen.getByText("Revoke token").closest("button")!.disabled).toBe(
+        true,
+      );
+      await act(async () => finish());
+      expect(screen.getByText("No active tokens")).toBeTruthy();
+      await rerender(view("beta", "tokens"));
+      expect(screen.getByText("Revoke").closest("button")!.disabled).toBe(
+        false,
+      );
+      expect(revoke).toHaveBeenCalledOnce();
+    });
+
+    it("ignores a late revocation after switching to a different repository", async () => {
+      let finish!: () => void;
+      const revoke = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      const load = vi.fn(async () => [activeToken]);
+      const view = (repo: string) => (
+        <Artifacts
+          location={{ repo, tab: "tokens" }}
+          tokens={load}
+          onRevokeToken={revoke}
+        />
+      );
+      const { rerender } = await mount(view("site"));
+      fireEvent.click(screen.getByText("Revoke"));
+      fireEvent.click(screen.getByText("Revoke token"));
+      await rerender(view("agent"));
+      await act(async () => finish());
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("Revoke").closest("button")!.disabled).toBe(
+        false,
+      );
+    });
+
+    it("reflects new tokens when a loader reuses its array after a mutation", async () => {
+      const rows = [{ ...activeToken, id: "alpha-token" }];
+      await mount(
+        <Fixture
+          location={{ repo: "site", tab: "tokens" }}
+          tokens={async () => rows}
+        >
+          <ArtifactsLayout />
+          <RefreshHandle />
+        </Fixture>,
+      );
+      rows.unshift({ ...activeToken, id: "second-token" });
+      await act(async () => refresh());
+      expect(screen.getByText("second-token")).toBeTruthy();
+    });
+
+    it("reuses exact revision results across tabs and refreshes hidden data only on return", async () => {
+      const loaders = {
+        tree: vi.fn(async () => tree),
+        file: vi.fn(async () => file),
+        commits: vi.fn(async () => commits),
+        paths: vi.fn(async () => ["README.md"]),
+        tokens: vi.fn(async () => []),
+      };
+      const view = (tab: "files" | "commits" | "tokens", ref = "main") => (
+        <Fixture {...loaders} location={{ repo: "site", ref, tab }}>
+          <ArtifactsLayout />
+          <RefreshHandle />
+        </Fixture>
+      );
+      const { rerender } = await mount(view("files"));
+      await rerender(view("commits"));
+      await rerender(view("tokens"));
+      await rerender(view("files"));
+      expect(screen.getByRole("heading", { name: "Site" })).toBeTruthy();
+      for (const loader of Object.values(loaders))
+        expect(loader).toHaveBeenCalledOnce();
+      await rerender(view("commits"));
+      await act(async () => refresh());
+      expect(loaders.tree).toHaveBeenCalledOnce();
+      expect(loaders.paths).toHaveBeenCalledOnce();
+      expect(loaders.file).toHaveBeenCalledOnce();
+      await rerender(view("files"));
+      for (const loader of [
+        loaders.tree,
+        loaders.paths,
+        loaders.file,
+        loaders.commits,
+      ])
+        expect(loader).toHaveBeenCalledTimes(2);
+      await rerender(view("files", "next"));
+      for (const loader of [
+        loaders.tree,
+        loaders.paths,
+        loaders.file,
+        loaders.commits,
+      ])
+        expect(loader).toHaveBeenCalledTimes(3);
+    });
+
     it("refreshes only resources needed by the current view and skips busy ones", async () => {
       const hidden = vi.fn(),
         busy = vi.fn(() => new Promise<never>(() => {})),
@@ -1902,7 +2426,7 @@ describe("Artifacts", () => {
       await screen.findByText("Page 2 down");
       const list = document.querySelector("[data-artifacts-rows]")!;
       expect(
-        isAbove(failedBanner("Couldn't load more repositories"), list),
+        isAbove(list, failedBanner("Couldn't load more repositories")),
       ).toBe(true);
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       expect(loadRepos).toHaveBeenLastCalledWith(
@@ -1928,7 +2452,7 @@ describe("Artifacts", () => {
       expect(screen.getByText("agent")).toBeTruthy();
     });
 
-    it("shows a failed Commits Load more above the list, and retries the same page", async () => {
+    it("shows a failed Commits Load more below the list, and retries the same page", async () => {
       const loadCommits = vi
         .fn()
         .mockResolvedValueOnce({ items: [commit("a")], hasMore: true })
@@ -1947,7 +2471,7 @@ describe("Artifacts", () => {
       const list = document.querySelector(
         "[data-artifacts-part=commits] [data-artifacts-rows]",
       )!;
-      expect(isAbove(failedBanner("Couldn't load older commits"), list)).toBe(
+      expect(isAbove(list, failedBanner("Couldn't load older commits"))).toBe(
         true,
       );
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));

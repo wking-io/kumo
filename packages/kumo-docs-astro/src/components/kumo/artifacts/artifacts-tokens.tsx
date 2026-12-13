@@ -1,11 +1,7 @@
 import { LockSimpleIcon } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Badge, Button, cn } from "@cloudflare/kumo";
-import {
-  useActionLifetime,
-  useArrivalFocus,
-  useArtifacts,
-} from "./artifacts-context";
+import { useArrivalFocus, useArtifactsView } from "./artifacts-context";
 import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
@@ -21,6 +17,15 @@ import {
   statusOf,
 } from "./artifacts-shared";
 
+// Give actions their own line on small screens, even before confirmation.
+const TOKEN_ROW = cn(
+  ROW_CLASSES,
+  "@max-[420px]/artifacts:flex-wrap @max-[420px]/artifacts:gap-y-1",
+);
+const TOKEN_DETAILS =
+  "grid min-w-0 flex-1 gap-0.5 @max-[420px]/artifacts:basis-[calc(100%-2rem)]";
+const TOKEN_ACTIONS = "ml-auto flex shrink-0 items-center gap-1.5";
+
 const STATE_BADGE = {
   active: "success",
   expired: "neutral",
@@ -31,9 +36,9 @@ const STATE_BADGE = {
 function TokenRowSkeleton(index: number) {
   const delay = index * 0.08;
   return (
-    <div className={ROW_CLASSES}>
+    <div className={TOKEN_ROW}>
       <ArtifactsSkeletonShape className="size-4 rounded-sm" delay={delay} />
-      <span className="grid min-w-0 flex-1 gap-0.5">
+      <span className={TOKEN_DETAILS}>
         <span className="flex items-center gap-2">
           <ArtifactsSkeletonText width={100} delay={delay} className="w-24" />
           <ArtifactsSkeletonShape
@@ -53,7 +58,10 @@ function TokenRowSkeleton(index: number) {
         delay={delay}
         className="hidden w-28 shrink-0 @min-[640px]/artifacts:flex"
       />
-      <ArtifactsSkeletonShape className="h-6.5 w-16 rounded-md" delay={delay} />
+      <ArtifactsSkeletonShape
+        className="ml-auto h-6.5 w-16 rounded-md"
+        delay={delay}
+      />
     </div>
   );
 }
@@ -66,29 +74,31 @@ export type ArtifactsTokensProps = { className?: string };
  * Reads `tokens`. The block never shows a token's secret here.
  */
 export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
-  const { queries, props, labels, target } = useArtifacts();
+  const { queries, props, labels } = useArtifactsView();
   const { onRevokeToken } = props;
   const { tokens } = queries;
-  const active = useActionLifetime();
   const [confirming, setConfirming] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const pending = Boolean(tokens?.revoking);
+  const confirmation = tokens?.revoking ?? confirming;
   const [failure, setFailure] = useState<string>();
   const [showInactive, setShowInactive] = useState(false);
   const status = statusOf(tokens, (list) => list.length === 0);
   const focus = useArrivalFocus(status !== "loading" || !props.tokens);
 
+  const newestFirst = useMemo(() => {
+    const rows = [...(tokens?.data ?? [])];
+    rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return rows;
+  }, [tokens?.data]);
+
   const revoke = async (id: string) => {
-    if (!onRevokeToken || !target) return;
-    setPending(true);
+    if (pending || !tokens) return;
     setFailure(undefined);
     try {
-      await onRevokeToken(id, target);
+      await tokens.revoke(id);
       setConfirming(null);
-      if (active.current) tokens?.refetch?.();
     } catch (cause) {
       setFailure(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setPending(false);
     }
   };
 
@@ -98,8 +108,6 @@ export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
     configured: Boolean(props.tokens),
   });
   if (!body && tokens?.data) {
-    const newestFirst = [...tokens.data];
-    newestFirst.sort((a, b) => b.created_at.localeCompare(a.created_at));
     const inactive = newestFirst.filter((t) => t.state !== "active").length;
     const visible = showInactive
       ? newestFirst
@@ -137,9 +145,9 @@ export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
           <ul className={LIST_CLASSES}>
             {visible.map((token) => (
               <li key={token.id}>
-                <div className={ROW_CLASSES} data-state={token.state}>
+                <div className={TOKEN_ROW} data-state={token.state}>
                   <LockSimpleIcon className="size-4 shrink-0 text-kumo-subtle" />
-                  <span className="grid min-w-0 flex-1 gap-0.5">
+                  <span className={TOKEN_DETAILS}>
                     <span className="flex items-center gap-2">
                       <span className="font-medium">
                         {labels.tokenScope(token.scope)}
@@ -176,14 +184,26 @@ export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
                   >
                     {token.id}
                   </span>
-                  {token.state === "active" &&
-                    onRevokeToken &&
-                    (confirming === token.id ? (
-                      <span className="flex items-center gap-1.5">
-                        <Button size="sm" onClick={() => setConfirming(null)}>
-                          {labels.keep}
-                        </Button>
+                  {token.state === "active" && onRevokeToken && (
+                    <span className={TOKEN_ACTIONS}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={pending}
+                        onClick={() => {
+                          setFailure(undefined);
+                          setConfirming(
+                            confirmation === token.id ? null : token.id,
+                          );
+                        }}
+                      >
+                        {confirmation === token.id
+                          ? labels.keep
+                          : labels.revoke}
+                      </Button>
+                      {confirmation === token.id && (
                         <Button
+                          type="button"
                           size="sm"
                           variant="destructive"
                           loading={pending}
@@ -191,12 +211,9 @@ export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
                         >
                           {labels.revokeToken}
                         </Button>
-                      </span>
-                    ) : (
-                      <Button size="sm" onClick={() => setConfirming(token.id)}>
-                        {labels.revoke}
-                      </Button>
-                    ))}
+                      )}
+                    </span>
+                  )}
                 </div>
               </li>
             ))}

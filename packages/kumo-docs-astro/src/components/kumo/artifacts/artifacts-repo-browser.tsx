@@ -1,8 +1,8 @@
 import {
-  CaretDownIcon,
   CaretLeftIcon,
   CaretUpDownIcon,
   CheckIcon,
+  DotsThreeIcon,
   FolderIcon,
   GitBranchIcon,
   GitCommitIcon,
@@ -11,16 +11,35 @@ import {
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type HTMLAttributes,
   type MouseEvent,
   type ReactNode,
 } from "react";
-import { Banner, Breadcrumbs, Button, buttonVariants, Combobox, DropdownMenu, LayerCard, LayerDialog, Tabs, cn, useLinkComponent } from "@cloudflare/kumo";
+import {
+  Banner,
+  Breadcrumbs,
+  Button,
+  buttonVariants,
+  Combobox,
+  DropdownMenu,
+  LayerCard,
+  LayerDialog,
+  Popover,
+  Tabs,
+  cn,
+  useLinkComponent,
+} from "@cloudflare/kumo";
 import { ArtifactsCloneButton, ArtifactsRepoMenu } from "./artifacts-actions";
 import { ArtifactsCommits, ArtifactsCommitView } from "./artifacts-commits";
-import { ArtifactsLink, useArtifacts } from "./artifacts-context";
+import {
+  ArtifactsLink,
+  useArtifactsView,
+  useArtifacts,
+  isModifiedClick,
+} from "./artifacts-context";
 import { useRepositories } from "./artifacts-data";
 import { ArtifactsFileSheet, ArtifactsFileTree } from "./artifacts-file-tree";
 import {
@@ -37,8 +56,8 @@ import {
   type RefChoiceGroup,
 } from "./artifacts-refs";
 import {
-  ARTIFACTS_MORPH_CLASSES,
   ArtifactsErrorBanner,
+  ArtifactsFileLabel,
   ArtifactsSearchMorph,
   ArtifactsSheetGroup,
   ArtifactsSheetSearch,
@@ -50,7 +69,7 @@ import {
 } from "./artifacts-shared";
 import { ArtifactsTokens } from "./artifacts-tokens";
 import type { ArtifactsTab } from "./artifacts-types";
-import { refLabel } from "./artifacts-utils";
+import { baseName, formatLocation, refLabel } from "./artifacts-utils";
 
 /**
  * One row, always 44px: Kumo's smallest breadcrumbs are 40px, so with padding
@@ -79,15 +98,15 @@ export interface ArtifactsRepoBrowserProps {
  */
 export function ArtifactsRepoContent() {
   const { queries, location, finderOpen, props, repoState, hasFileSidebar } =
-    useArtifacts();
+    useArtifactsView();
   if (!location) return null;
   if (location.tab === "tokens") return <ArtifactsTokens />;
   if (location.tab === "commits") {
     return location.commit ? <ArtifactsCommitView /> : <ArtifactsCommits />;
   }
-  if (finderOpen) return <ArtifactsFinder />;
   // An empty repository has no tree to show: just its empty state.
   if (!hasFileSidebar) {
+    if (finderOpen) return <ArtifactsFinder />;
     return location.file ? <ArtifactsFileView /> : <ArtifactsFiles />;
   }
   // A folder with a README shows it as an open file, under the latest
@@ -98,33 +117,40 @@ export function ArtifactsRepoContent() {
   const listing = Boolean(props.tree) && !tree?.data && !tree?.error;
   const asReadme =
     Boolean(props.file) && !location.file && (readme !== undefined || listing);
-  // From `lg`, the tree sits beside the view; below, the file bar opens it.
+  // The compact path bar opens the file sheet in place of the sidebar.
   return (
-    <div className="@min-[1024px]/artifacts:grid @min-[1024px]/artifacts:grid-cols-[auto_minmax(0,1fr)]">
-      {/* The column runs the full height, so its border does; the tree sticks inside it. */}
-      <TreeColumn current={readme} />
-      <div className="min-w-0">
-        {location.file || asReadme ? (
-          <>
-            {!location.file && (
-              <ArtifactsHeadCommit
-                className="@min-[640px]/artifacts:hidden"
-                avatarOnly
-              />
-            )}
-            <ArtifactsFileView readme={!location.file} />
-          </>
-        ) : (
-          <ArtifactsFiles />
-        )}
+    <>
+      {finderOpen && <ArtifactsFinder />}
+      {/* Keep the file mounted so canceling a search preserves media, scroll and tree state. */}
+      <div
+        hidden={finderOpen}
+        className="@min-[640px]/artifacts:grid @min-[640px]/artifacts:grid-cols-[auto_minmax(0,1fr)]"
+      >
+        {/* The column runs the full height, so its border does; the tree sticks inside it. */}
+        <TreeColumn current={readme} />
+        <div className="min-w-0">
+          {location.file || asReadme ? (
+            <>
+              {!location.file && (
+                <ArtifactsHeadCommit
+                  className="@min-[640px]/artifacts:hidden"
+                  avatarOnly
+                />
+              )}
+              <ArtifactsFileView readme={!location.file} />
+            </>
+          ) : (
+            <ArtifactsFiles />
+          )}
+        </div>
       </div>
-    </div>
+    </>
   );
 }
 
 // Follow the CSS column's visibility so hidden trees never request the full index.
 function TreeColumn({ current }: { current: string | undefined }) {
-  const { sidebarId, sidebarOpen } = useArtifacts();
+  const { sidebarId, sidebarOpen } = useArtifactsView();
   const column = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -138,7 +164,7 @@ function TreeColumn({ current }: { current: string | undefined }) {
     return () => observer.disconnect();
   }, []);
   return (
-    <div ref={column} className="@max-[1024px]/artifacts:hidden">
+    <div ref={column} className="@max-[640px]/artifacts:hidden">
       {/* Keep the tree mounted so reopening restores expanded folders and scroll. */}
       <div
         id={sidebarId}
@@ -147,7 +173,6 @@ function TreeColumn({ current }: { current: string | undefined }) {
       >
         {visible && (
           <ArtifactsFileTree
-            active={sidebarOpen}
             current={current}
             className="sticky top-0 max-h-svh"
           />
@@ -165,7 +190,7 @@ export function ArtifactsRepoBrowser({
   back = true,
   className,
 }: ArtifactsRepoBrowserProps) {
-  const { queries, location, labels } = useArtifacts();
+  const { queries, location, labels } = useArtifactsView();
   if (!location) return null;
   const { repo } = queries;
 
@@ -180,6 +205,7 @@ export function ArtifactsRepoBrowser({
           title={labels.openFailed(location.repo)}
           error={repo.error}
           onRetry={repo.refetch}
+          retrying={repo.isFetching}
           actions={
             back ? (
               <ArtifactsLink
@@ -212,7 +238,10 @@ const SWITCHER_LIMIT = 50;
  * `repos` it is text.
  */
 function RepoSwitcher() {
-  const { location, props, labels } = useArtifacts();
+  const { location, props, labels, namespaces, generation } =
+    useArtifactsView();
+  const [open, setOpen] = useState(false);
+  const repos = useRepositories(props.repos, namespaces, generation, !open);
   if (!location) return null;
   const name = (
     <span className="truncate font-medium text-kumo-default">
@@ -223,7 +252,7 @@ function RepoSwitcher() {
     return <span className="flex min-w-0 px-2 text-sm">{name}</span>;
   }
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenu.Trigger
         render={
           <Button
@@ -238,17 +267,21 @@ function RepoSwitcher() {
         <CaretUpDownIcon className="size-3.5 shrink-0 text-kumo-subtle" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Content align="start">
-        <RepoSwitcherItems current={location.repo} />
+        <RepoSwitcherItems current={location.repo} repos={repos} />
       </DropdownMenu.Content>
     </DropdownMenu>
   );
 }
 
-/** Mounted only while the menu is open, so the list loads on first open. */
-function RepoSwitcherItems({ current }: { current: string }) {
-  const { props, labels, navigate, namespace, namespaces, generation } =
-    useArtifacts();
-  const repos = useRepositories(props.repos, namespaces, generation);
+/** The switcher owns the request so reopening the popup can reuse its rows. */
+function RepoSwitcherItems({
+  current,
+  repos,
+}: {
+  current: string;
+  repos: ReturnType<typeof useRepositories>;
+}) {
+  const { labels, navigate, namespace, namespaces } = useArtifactsView();
   const items = repos?.data?.items;
   if (!items) {
     return (
@@ -306,7 +339,7 @@ export interface ArtifactsRepoHeaderProps {
   className?: string;
   /**
    * Show the `Repositories / repo` crumbs: the first goes back to the list,
-   * the name switches repository (with `repos`). Below `sm`, a back arrow
+   * the name switches repository (with `repos`). Below 640px, a back arrow
    * instead. Default `true`.
    */
   back?: boolean;
@@ -328,7 +361,7 @@ function RepoDescription({
   description: string;
   reading: boolean;
 }) {
-  const { labels } = useArtifacts();
+  const { labels } = useArtifactsView();
   const id = useId();
   const ref = useRef<HTMLParagraphElement>(null);
   const [expanded, setExpanded] = useState(false);
@@ -384,7 +417,7 @@ function RepoDescription({
 /**
  * `Repositories / repo` crumbs with the ⋮ menu and Clone on their row, then
  * the name and the description (no namespace: the list and switcher show it).
- * Below `sm`: a back arrow, the name and the ⋮ action sheet trigger on one
+ * Below 640px: a back arrow, the name and the ⋮ action sheet trigger on one
  * row (Clone lives inside the ⋮ sheet), the description on one line, and only
  * on folders.
  */
@@ -393,7 +426,7 @@ export function ArtifactsRepoHeader({
   actions,
   className,
 }: ArtifactsRepoHeaderProps) {
-  const { queries, location, props, labels, namespace } = useArtifacts();
+  const { queries, location, props, labels, namespace } = useArtifactsView();
   if (!location) return null;
   const info = queries.repo?.data;
   const name = location.repo;
@@ -506,7 +539,8 @@ export function ArtifactsRepoHeader({
  * `tokens`), as Kumo underline tabs. With `getHref` each tab is a link.
  */
 export function ArtifactsRepoTabs({ className }: { className?: string }) {
-  const { location, navigate, hrefFor, props, labels } = useArtifacts();
+  const { location, navigate, hrefFor, withNamespace, place, props, labels } =
+    useArtifactsView();
   const LinkComponent = useLinkComponent();
   if (!location) return null;
 
@@ -558,7 +592,7 @@ export function ArtifactsRepoTabs({ className }: { className?: string }) {
           const href = hrefFor(target(value));
           return {
             value,
-            className: phoneHidden(value) ?? "",
+            className: cn("text-kumo-default", phoneHidden(value)),
             label: (
               <span className="inline-flex items-center gap-1.5">
                 <Icon className="size-3.5" />
@@ -572,13 +606,14 @@ export function ArtifactsRepoTabs({ className }: { className?: string }) {
                   {...tabProps}
                   href={href}
                   onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-                    const modified =
-                      event.button !== 0 ||
-                      event.metaKey ||
-                      event.ctrlKey ||
-                      event.shiftKey ||
-                      event.altKey;
-                    if (modified || routerOwnsClicks) return;
+                    if (isModifiedClick(event)) return;
+                    if (routerOwnsClicks) {
+                      if (
+                        formatLocation(withNamespace(target(value))) === place
+                      )
+                        event.preventDefault();
+                      return;
+                    }
                     event.preventDefault();
                     tabProps.onClick?.(event);
                   }}
@@ -597,46 +632,115 @@ export function ArtifactsRepoTabs({ className }: { className?: string }) {
 // =============================================================================
 
 const CRUMB_LINK =
-  "flex shrink-0 items-center gap-1 whitespace-nowrap text-kumo-subtle no-underline hover:text-kumo-default";
+  "min-w-0 truncate text-kumo-subtle no-underline hover:text-kumo-default";
 
-/** The path as Kumo breadcrumbs, from the repository root. */
-export function ArtifactsBreadcrumbs({ className }: { className?: string }) {
-  const { location, labels } = useArtifacts();
+function ParentFolderPopover({
+  folders,
+}: {
+  folders: { name: string; path: string }[];
+}) {
+  const { location, labels } = useArtifactsView();
   if (!location) return null;
-  const crumbs = (location.file ?? location.path).split("/").filter(Boolean);
   const root = { repo: location.repo, ref: location.ref };
+  return (
+    <Popover.Root>
+      <Popover.Trigger
+        render={
+          <Button
+            variant="ghost"
+            shape="square"
+            size="sm"
+            className="shrink-0"
+            icon={<DotsThreeIcon weight="bold" />}
+            aria-label={labels.parentFolders}
+            title={labels.parentFolders}
+          />
+        }
+      />
+      <Popover.Portal>
+        <Popover.Positioner align="start" sideOffset={6}>
+          <Popover.Popup className="grid max-h-[min(22rem,var(--available-height))] w-52 overflow-y-auto p-1">
+            <Popover.Title className="sr-only">
+              {labels.parentFolders}
+            </Popover.Title>
+            {folders.map((folder) => (
+              <ArtifactsLink
+                key={folder.path}
+                to={{ ...root, path: folder.path }}
+                title={folder.path}
+                className={cn(
+                  buttonVariants({ size: "sm", variant: "ghost" }),
+                  "min-w-0 justify-start gap-2",
+                )}
+              >
+                <FolderIcon className="size-3.5 shrink-0 text-kumo-subtle" />
+                <span className="truncate">{folder.name}</span>
+              </ArtifactsLink>
+            ))}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+/** Keep the root and current page visible. More than two folders use one popover. */
+export function ArtifactsBreadcrumbs({ className }: { className?: string }) {
+  const { location, labels } = useArtifactsView();
+  if (!location) return null;
+  const path = location.file ?? location.path;
+  const parts = path.split("/").filter(Boolean);
+  // The last part counts toward folder depth only when viewing a folder.
+  const depth = location.file ? parts.length - 1 : parts.length;
+  const current = parts.pop();
+  const root = { repo: location.repo, ref: location.ref };
+  const folders = parts.map((name, index) => ({
+    name,
+    path: parts.slice(0, index + 1).join("/"),
+  }));
 
   return (
     <Breadcrumbs
+      key={path}
       size="sm"
       aria-label={labels.path}
       className={cn("min-w-0 flex-[1_1_12rem]", className)}
     >
-      {crumbs.length === 0 ? (
-        <Breadcrumbs.Current>{location.repo}</Breadcrumbs.Current>
-      ) : (
-        <ArtifactsLink to={root} className={CRUMB_LINK}>
-          {location.repo}
-        </ArtifactsLink>
-      )}
-      {crumbs.map((part, index) => {
-        const target = crumbs.slice(0, index + 1).join("/");
-        const last = index === crumbs.length - 1;
-        return [
-          <Breadcrumbs.Separator key={`${target}-sep`} />,
-          last ? (
-            <Breadcrumbs.Current key={target}>{part}</Breadcrumbs.Current>
+      {current ? (
+        <>
+          <ArtifactsLink
+            to={root}
+            title={location.repo}
+            className={cn(CRUMB_LINK, "max-w-[25%] shrink-0")}
+          >
+            {location.repo}
+          </ArtifactsLink>
+          <Breadcrumbs.Separator />
+          {depth > 2 ? (
+            <>
+              <ParentFolderPopover folders={folders} />
+              <Breadcrumbs.Separator />
+            </>
           ) : (
-            <ArtifactsLink
-              key={target}
-              to={{ ...root, path: target }}
-              className={CRUMB_LINK}
-            >
-              {part}
-            </ArtifactsLink>
-          ),
-        ];
-      })}
+            folders.map((folder) => [
+              <ArtifactsLink
+                key={folder.path}
+                to={{ ...root, path: folder.path }}
+                className={cn(CRUMB_LINK, "max-w-[18%]")}
+                title={folder.path}
+              >
+                {folder.name}
+              </ArtifactsLink>,
+              <Breadcrumbs.Separator key={`${folder.path}-sep`} />,
+            ])
+          )}
+          <Breadcrumbs.Current>
+            {location.file ? <ArtifactsFileLabel name={current} /> : current}
+          </Breadcrumbs.Current>
+        </>
+      ) : (
+        <Breadcrumbs.Current>{location.repo}</Breadcrumbs.Current>
+      )}
     </Breadcrumbs>
   );
 }
@@ -649,22 +753,25 @@ export function ArtifactsBreadcrumbs({ className }: { className?: string }) {
  */
 export function ArtifactsRefPicker({
   className,
+  iconOnly = false,
   open: popupOpen,
   onOpenChange,
 }: {
   className?: string;
+  /** Show the current ref in the accessible name and title instead of the button. */
+  iconOnly?: boolean;
   /** Whether the list is open. Pair with `onOpenChange`. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
-  const { location, labels } = useArtifacts();
+  const { location, labels } = useArtifactsView();
   const [query, setQuery] = useState("");
   const { current, currentChoice, groups, pick, refsError, refetchRefs } =
     useRefChoices(query);
   if (!location) return null;
 
   return (
-    <div className={cn("w-44 min-w-0", className)}>
+    <div className={cn("min-w-0", iconOnly ? "w-fit" : "w-44", className)}>
       <Combobox
         items={groups}
         filter={null}
@@ -686,28 +793,44 @@ export function ArtifactsRefPicker({
         itemToStringLabel={(value: RefChoice) => refLabel(value.ref)}
         itemToStringValue={(value: RefChoice) => value.key}
       >
-        <Combobox.TriggerValue
-          className="w-full"
-          aria-label={labels.branchOrTag}
-        >
-          {(value: unknown) => {
-            const shown =
-              value &&
-              typeof value === "object" &&
-              "ref" in value &&
-              typeof value.ref === "string"
-                ? value.ref
-                : current;
-            return (
-              <span className="flex min-w-0 items-center gap-1.5">
-                <GitBranchIcon className="size-3.5 shrink-0 text-kumo-subtle" />
-                <span className="truncate font-mono text-xs">
-                  {refLabel(shown)}
+        {iconOnly ? (
+          <Combobox.Trigger
+            render={
+              <Button
+                variant="secondary"
+                size="sm"
+                shape="square"
+                icon={<GitBranchIcon />}
+                aria-label={labels.refButton(refLabel(current))}
+                title={labels.refButton(refLabel(current))}
+              />
+            }
+          />
+        ) : (
+          <Combobox.TriggerValue
+            className="w-full"
+            aria-label={labels.branchOrTag}
+            title={labels.refButton(refLabel(current))}
+          >
+            {(value: unknown) => {
+              const shown =
+                value &&
+                typeof value === "object" &&
+                "ref" in value &&
+                typeof value.ref === "string"
+                  ? value.ref
+                  : current;
+              return (
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <GitBranchIcon className="size-3.5 shrink-0 text-kumo-subtle" />
+                  <span className="truncate font-mono text-xs">
+                    {refLabel(shown)}
+                  </span>
                 </span>
-              </span>
-            );
-          }}
-        </Combobox.TriggerValue>
+              );
+            }}
+          </Combobox.TriggerValue>
+        )}
         <Combobox.Content className="w-72" align="start">
           <Combobox.Input
             placeholder={labels.findRef}
@@ -760,13 +883,13 @@ export function ArtifactsRefPicker({
 }
 
 /**
- * Below `sm`, in place of the ref picker: a button naming the branch that
+ * Below 640px, in place of the ref picker: an icon button that
  * opens a Kumo `LayerDialog` sheet of branches and tags, with the short hash
  * under each. The sheet does not focus its field, so the keyboard stays down
  * until you tap it; typing filters, and any ref or hash can be opened.
  */
 export function ArtifactsBranchSheet({ className }: { className?: string }) {
-  const { location, labels } = useArtifacts();
+  const { location, labels } = useArtifactsView();
   const [open, setOpen] = useState(false);
   const ref = location?.ref;
   const [shown, setShown] = useState(ref);
@@ -781,17 +904,14 @@ export function ArtifactsBranchSheet({ className }: { className?: string }) {
       <Button
         variant="secondary"
         size="lg"
+        shape="square"
         icon={<GitBranchIcon />}
-        className={cn("max-w-[45%] min-w-0 shrink-0 px-3", className)}
+        className={cn("shrink-0", className)}
         aria-label={labels.refButton(refLabel(current))}
+        title={labels.refButton(refLabel(current))}
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
-      >
-        <span className="min-w-0 truncate font-mono text-sm">
-          {refLabel(current)}
-        </span>
-        <CaretDownIcon className="size-4 shrink-0 text-kumo-subtle" />
-      </Button>
+      />
       <LayerDialog open={open} onOpenChange={setOpen}>
         <LayerDialog.Content>
           <LayerDialog.Title>{labels.switchBranch}</LayerDialog.Title>
@@ -805,7 +925,7 @@ export function ArtifactsBranchSheet({ className }: { className?: string }) {
 }
 
 function BranchSheetBody({ close }: { close: () => void }) {
-  const { location, labels } = useArtifacts();
+  const { location, labels } = useArtifactsView();
   const [query, setQuery] = useState("");
   const rows = useRef<HTMLDivElement>(null);
   const { groups, pick, refsError, refetchRefs } = useRefChoices(query);
@@ -895,28 +1015,49 @@ const firstFinderResult = (from: HTMLElement) =>
     );
 
 /**
- * Under the tabs: the ref picker, then on the files tab the breadcrumbs
- * (below the root) and Find a file (when the root has `paths`). Below `sm`:
- * the branch button, then the file button (with `paths`; else the
- * breadcrumbs), each opening a bottom sheet.
+ * The branch picker, path and file finder sit under the tabs. From 640px
+ * to just under 768px only the branch icon and current name are shown.
+ * Below 640px the branch and file buttons open
+ * LayerDialogs. Without `paths`, phones retain breadcrumbs for navigation.
  */
 export function ArtifactsPathBar({ className }: { className?: string }) {
   const {
     location,
     labels,
     finderOpen,
-    setFinderOpen,
     finderQuery,
     setFinderQuery,
+    setFinderOpen,
     hasFileSidebar,
     sidebarId,
+    narrowDesktop,
+    setNarrowDesktop,
     sidebarOpen,
     setSidebarOpen,
     props,
   } = useArtifacts();
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // Observe the bar, which still resizes when its picker and sidebar are
+  // hidden. CSS determines the mode from the Artifacts container width.
+  const bar = useRef<HTMLDivElement>(null);
+  const hasBar = Boolean(location && location.tab !== "tokens");
+  useLayoutEffect(() => {
+    const element = bar.current;
+    if (!element) return undefined;
+    const sync = () => {
+      const mode = getComputedStyle(element)
+        .getPropertyValue("--artifacts-toolbar")
+        .trim();
+      setNarrowDesktop(mode === "narrow");
+      // A hidden finder would leave the user stuck on the results screen.
+      if (mode === "mobile" && finderOpen) setFinderOpen(false);
+    };
+    sync();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(sync);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [hasBar, finderOpen, setFinderOpen, setNarrowDesktop]);
+
   if (!location || location.tab === "tokens") return null;
   const files = location.tab === "files";
   const searching = files && finderOpen;
@@ -927,16 +1068,22 @@ export function ArtifactsPathBar({ className }: { className?: string }) {
 
   return (
     <div
+      ref={bar}
       data-artifacts-part="path-bar"
-      className={cn(cn(BAR_CLASSES, "@max-[640px]/artifacts:h-14"), className)}
+      className={cn(
+        BAR_CLASSES,
+        "@max-[640px]/artifacts:h-14 @max-[640px]/artifacts:[--artifacts-toolbar:mobile]",
+        "@min-[640px]/artifacts:@max-[768px]/artifacts:[--artifacts-toolbar:narrow]",
+        className,
+      )}
     >
-      {hasFileSidebar && (
+      {hasFileSidebar && !searching && (
         <Button
           type="button"
           size="sm"
           shape="square"
-          variant="ghost"
-          className="group/sidebar shrink-0 @max-[1024px]/artifacts:hidden"
+          variant="secondary"
+          className="group/sidebar shrink-0 @max-[640px]/artifacts:hidden"
           icon={
             // Split the 12px sidebar outline so only its divider moves.
             <svg
@@ -966,50 +1113,33 @@ export function ArtifactsPathBar({ className }: { className?: string }) {
           onClick={() => setSidebarOpen(!sidebarOpen)}
         />
       )}
-      {/* Searching shrinks the picker to a branch button, as in the explorer. */}
-      <div
-        className={cn(
-          "-m-px shrink-0 overflow-hidden p-px @max-[640px]/artifacts:hidden",
-          ARTIFACTS_MORPH_CLASSES,
-          // The picker's width plus the 1px each side that keeps its ring.
-          searching ? "w-[calc(1.625rem+2px)]" : "w-[calc(11rem+2px)]",
-        )}
-      >
-        {searching ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            shape="square"
-            icon={<GitBranchIcon />}
-            aria-label={labels.branchOrTag}
-            title={labels.branchOrTag}
-            onClick={() => {
-              setFinderOpen(false);
-              // Let the picker grow back before it opens.
-              timer.current = setTimeout(() => setPickerOpen(true), 210);
-            }}
+      <ArtifactsRefPicker
+        iconOnly={narrowDesktop}
+        className="w-fit max-w-44 shrink-0 @max-[640px]/artifacts:hidden"
+        onOpenChange={(open) => {
+          if (open && searching) setFinderOpen(false);
+        }}
+      />
+      <ArtifactsBranchSheet className="@min-[640px]/artifacts:hidden" />
+      {/* Keep the filename when the tree starts closed. The mobile file
+          sheet supplies its own label, and wider panels show the full trail. */}
+      {files &&
+        deep &&
+        !searching &&
+        (narrowDesktop ? (
+          <ArtifactsFileLabel
+            key={location.file ?? location.path}
+            className="flex-1 font-medium"
+            name={baseName(location.file ?? location.path)}
           />
         ) : (
-          <ArtifactsRefPicker
-            className="w-44"
-            open={pickerOpen}
-            onOpenChange={setPickerOpen}
+          <ArtifactsBreadcrumbs
+            className={cn(
+              "flex-1",
+              Boolean(props.paths) && "@max-[640px]/artifacts:hidden",
+            )}
           />
-        )}
-      </div>
-      <ArtifactsBranchSheet className="@min-[640px]/artifacts:hidden" />
-      {/* The header names the repository, so the path shows only below
-            the root. Phones with `paths` get the file button instead. */}
-      {files && deep && !searching && (
-        <ArtifactsBreadcrumbs
-          className={cn(
-            // 12px from the picker, a step more than the bar's gap, so
-            // the crumbs don't read as part of the picker.
-            "ml-1 flex-1",
-            Boolean(props.paths) && "@max-[640px]/artifacts:hidden",
-          )}
-        />
-      )}
+        ))}
       {/* On desktop, the newest commit sits on the branch bar: inline
             beside the picker at the root, or a compact chip beside search when
             breadcrumbs take the middle. */}
@@ -1031,8 +1161,8 @@ export function ArtifactsPathBar({ className }: { className?: string }) {
             (!deep || searching) && "ml-auto",
             "@max-[640px]/artifacts:hidden",
           )}
-          // The row less the branch button and the gap.
-          openClassName="w-[calc(100%-2.125rem-2px)]"
+          // Grow into the space left by the variable-width branch picker.
+          openClassName="w-full min-w-0 shrink"
           open={searching}
           onOpenChange={setFinderOpen}
           value={finderQuery}

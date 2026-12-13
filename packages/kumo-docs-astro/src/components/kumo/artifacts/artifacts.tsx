@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@cloudflare/kumo";
-import { ArtifactsProvider, useArtifacts } from "./artifacts-context";
+import { ArtifactsProvider, useArtifactsView } from "./artifacts-context";
 import { ArtifactsRepoBrowser } from "./artifacts-repo-browser";
 import { ArtifactsCreateRepo, ArtifactsRepoList } from "./artifacts-repo-list";
 import type { ArtifactsProps } from "./artifacts-types";
@@ -16,7 +16,7 @@ export function Artifacts(props: ArtifactsProps) {
 
 /** Edit the repository layout here without losing the list and create routes. */
 export function ArtifactsLayout({ repository }: { repository?: ReactNode }) {
-  const { props, location, creating, namespace } = useArtifacts();
+  const { props, location, creating, namespace } = useArtifactsView();
   return (
     <div
       data-artifacts-root=""

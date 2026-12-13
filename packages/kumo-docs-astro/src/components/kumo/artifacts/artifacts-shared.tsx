@@ -3,11 +3,217 @@ import {
   WarningCircleIcon,
   XIcon,
 } from "@phosphor-icons/react";
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
-import { Banner, Empty, InputGroup, Loader, SkeletonLine, cn } from "@cloudflare/kumo";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import {
+  Banner,
+  Button,
+  Dialog,
+  Empty,
+  InputGroup,
+  Loader,
+  SkeletonLine,
+  cn,
+} from "@cloudflare/kumo";
 import type { ArtifactsLoadedList, ArtifactsResource } from "./artifacts-data";
 import { useLabels } from "./artifacts-labels";
 import type { ArtifactsError } from "./artifacts-types";
+
+// Many rows can share a single observer. Only overflowing names need measuring.
+const labelUpdates = new WeakMap<Element, () => void>();
+let labelObserver: ResizeObserver | undefined;
+let segmenter: Intl.Segmenter | undefined;
+
+function shortenFilename(text: Text, space: number) {
+  const name = text.data;
+  const range = text.ownerDocument.createRange();
+  function width(start: number, end: number) {
+    range.setStart(text, start);
+    range.setEnd(text, end);
+    return range.getBoundingClientRect().width;
+  }
+
+  // Reserve the extension before splitting the remaining space. For compound
+  // endings such as .test.tsx, .module.css and .tar.gz, keep both if possible.
+  const end = name.length;
+  const dot = name.lastIndexOf(".");
+  const compound = dot > 0 ? name.lastIndexOf(".", dot - 1) : -1;
+  let suffix = dot > 0 ? dot : end;
+  if (compound > 0 && dot - compound <= 8 && width(compound, end) <= space) {
+    suffix = compound;
+  }
+
+  segmenter ??= new Intl.Segmenter();
+  const starts = Array.from(segmenter.segment(name), (part) => part.index);
+  // Include a stem character before the dot when possible, so the
+  // ellipsis and extension don't run together. Leave room for a prefix.
+  const stem = starts[starts.indexOf(suffix) - 1];
+  if (stem && width(stem, end) + width(0, starts[1]!) <= space) {
+    suffix = stem;
+  }
+
+  // Allocate the tail first. Measure rendered glyphs instead of counting
+  // characters, since fonts, tracking and emoji all affect what fits.
+  const tailBudget = Math.min(
+    space,
+    Math.max(space * 0.6, width(suffix, end), width(starts.at(-1)!, end)),
+  );
+  let left = 0;
+  let right = starts.length;
+  while (left < right) {
+    const mid = Math.floor((left + right) / 2);
+    if (width(starts[mid]!, end) <= tailBudget) right = mid;
+    else left = mid + 1;
+  }
+  const tail = starts[left] ?? end;
+  const remaining = space - width(tail, end);
+  right = Math.max(0, left - 1);
+  left = 0;
+  while (left < right) {
+    const mid = Math.ceil((left + right) / 2);
+    if (width(0, starts[mid]!) <= remaining) left = mid;
+    else right = mid - 1;
+  }
+  return name.slice(0, starts[left]) + "…" + name.slice(tail);
+}
+
+/** A filename with a single middle ellipsis. The full text remains accessible. */
+export function ArtifactsFileLabel({
+  name,
+  className,
+}: {
+  name: string;
+  className?: string;
+}) {
+  const box = useRef<HTMLSpanElement>(null);
+  const full = useRef<HTMLSpanElement>(null);
+  const ellipsis = useRef<HTMLSpanElement>(null);
+  const [short, setShort] = useState("");
+
+  useLayoutEffect(() => {
+    const element = box.current;
+    const source = full.current;
+    const dots = ellipsis.current;
+    if (!element || !source || !dots || typeof ResizeObserver === "undefined")
+      return undefined;
+    const update = () => {
+      const available = element.getBoundingClientRect().width;
+      const text = source.firstChild;
+      if (!available || !(text instanceof Text)) return;
+      setShort(
+        source.getBoundingClientRect().width <= available
+          ? ""
+          : shortenFilename(
+              text,
+              available - dots.getBoundingClientRect().width - 1,
+            ),
+      );
+    };
+    labelObserver ??= new ResizeObserver((entries) => {
+      const updates = new Set(
+        entries.map(({ target }) => labelUpdates.get(target)),
+      );
+      for (const refresh of updates) refresh?.();
+    });
+    // The unshortened span keeps intrinsic sizing stable when the panel
+    // grows, and also reports late font loads and weight changes.
+    for (const node of [element, source]) {
+      labelUpdates.set(node, update);
+      labelObserver.observe(node);
+    }
+    return () => {
+      for (const node of [element, source]) {
+        labelObserver?.unobserve(node);
+        labelUpdates.delete(node);
+      }
+    };
+  }, [name]);
+
+  return (
+    <span
+      ref={box}
+      className={cn(
+        "relative flex min-w-0 justify-end overflow-hidden whitespace-pre",
+        className,
+      )}
+      title={short ? name : undefined}
+    >
+      <span
+        ref={full}
+        className={cn("me-auto w-max shrink-0", short && "opacity-0")}
+      >
+        {name}
+      </span>
+      <span
+        ref={ellipsis}
+        aria-hidden
+        className="invisible absolute top-0 left-0 w-max after:content-['…']"
+      />
+      {short && (
+        <span
+          aria-hidden
+          data-artifacts-part="short-filename"
+          className="pointer-events-none absolute inset-y-0 right-0 w-max min-w-full text-left select-none"
+        >
+          {short}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** For public text only. A browser may hide the API or deny the write. */
+export function useCopyText(text: string) {
+  const labels = useLabels();
+  const [result, setResult] = useState<"copied" | "manual">();
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const copy = async () => {
+    clearTimeout(timer.current);
+    try {
+      await navigator.clipboard.writeText(text);
+      setResult("copied");
+      timer.current = setTimeout(() => setResult(undefined), 1600);
+    } catch {
+      setResult("manual");
+    }
+  };
+  return {
+    copy,
+    copied: result === "copied",
+    resetCopy: () => setResult(undefined),
+    fallback: result === "manual" && (
+      <Dialog.Root open onOpenChange={(open) => !open && setResult(undefined)}>
+        <Dialog className="grid gap-4 p-6" initialFocus={input}>
+          <Dialog.Title className="text-base font-medium">
+            {labels.copyFailed}
+          </Dialog.Title>
+          <input
+            ref={input}
+            aria-label={labels.copyFailed}
+            readOnly
+            value={text}
+            onFocus={(event) => event.currentTarget.select()}
+            className="w-full min-w-0 rounded-md bg-kumo-recessed p-2 font-mono text-sm text-kumo-default"
+          />
+          <Dialog.Close
+            render={<Button type="button" className="justify-self-end" />}
+          >
+            {labels.close}
+          </Dialog.Close>
+        </Dialog>
+      </Dialog.Root>
+    ),
+  };
+}
 
 export const HEADER_CLASSES =
   "flex flex-wrap items-center gap-3 border-b border-kumo-hairline px-4 py-3";
@@ -165,6 +371,7 @@ export interface ArtifactsErrorProps {
   error?: ArtifactsError | null | undefined;
   /** Shows "Try again". */
   onRetry?: (() => void) | undefined;
+  retrying?: boolean | undefined;
   /** Extra actions next to "Try again". */
   actions?: ReactNode;
   className?: string | undefined;
@@ -175,6 +382,7 @@ export function ArtifactsErrorBanner({
   title,
   error,
   onRetry,
+  retrying,
   actions,
   className,
 }: ArtifactsErrorProps) {
@@ -185,18 +393,26 @@ export function ArtifactsErrorBanner({
         variant="error"
         icon={<WarningCircleIcon weight="fill" />}
         title={title ?? labels.somethingWentWrong}
-        description={error?.message || labels.somethingWentWrong}
-        action={
-          onRetry || actions ? (
-            <>
-              {actions}
-              {onRetry && (
-                <Banner.Action variant="secondary" onClick={onRetry}>
-                  {labels.tryAgain}
-                </Banner.Action>
-              )}
-            </>
-          ) : undefined
+        role="alert"
+        className="min-w-0 wrap-anywhere"
+        description={
+          <div className="grid min-w-0 gap-2">
+            <span>{error?.message || labels.somethingWentWrong}</span>
+            {(onRetry || actions) && (
+              <div className="flex flex-wrap gap-2">
+                {actions}
+                {onRetry && (
+                  <Banner.Action
+                    variant="secondary"
+                    disabled={retrying}
+                    onClick={onRetry}
+                  >
+                    {labels.tryAgain}
+                  </Banner.Action>
+                )}
+              </div>
+            )}
+          </div>
         }
       />
     </div>
@@ -258,6 +474,7 @@ export function resourceState<T>(
         title={title}
         error={resource.error}
         onRetry={resource.refetch}
+        retrying={resource.isFetching}
       />
     );
   }
@@ -294,26 +511,60 @@ export function staleError<T>(
       title={title}
       error={resource.error}
       onRetry={resource.refetch}
+      retrying={resource.isFetching}
       className="pb-0"
     />
   );
 }
 
-/**
- * `staleError` for a paged list with rows on screen: a failed Load more or
- * reload, above the rows, whose Try again repeats the request that failed.
- */
+/** Keep page-one errors above the rows and continuation errors at the cursor. */
 export function staleListError<T>(
   list: ArtifactsLoadedList<T> | undefined,
-  titles: { initial: string; more: string },
+  title: string,
 ): ReactNode {
-  if (!list?.error || !list.data?.items.length) return null;
+  if (!list?.error || !list.data?.items.length || list.failed === "more")
+    return null;
   return (
     <ArtifactsErrorBanner
-      title={titles[list.failed ?? "initial"]}
+      title={title}
       error={list.error}
       onRetry={list.retry}
+      retrying={list.isFetching}
     />
+  );
+}
+
+export function ArtifactsListFooter<T>({
+  list,
+  title,
+}: {
+  list: ArtifactsLoadedList<T> | undefined;
+  title: string;
+}) {
+  const labels = useLabels();
+  if (!list?.data?.hasMore) return null;
+  const error = list.failed === "more" && list.error;
+  return (
+    <div className={cn(FOOTER_CLASSES, "items-start gap-2")}>
+      {error && (
+        <div
+          role="alert"
+          className="min-w-0 text-sm wrap-anywhere text-kumo-danger"
+        >
+          <span className="block font-medium">{title}</span>
+          <span>{error.message}</span>
+        </div>
+      )}
+      <Button
+        type="button"
+        size="sm"
+        className="shrink-0"
+        loading={Boolean(list.isFetching)}
+        onClick={error ? list.retry : list.loadMore}
+      >
+        {error ? labels.tryAgain : labels.loadMore}
+      </Button>
+    </div>
   );
 }
 

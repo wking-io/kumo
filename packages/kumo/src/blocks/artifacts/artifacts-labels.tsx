@@ -28,6 +28,8 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   noRepositoriesCanCreate: "Create one, or import an existing git repository.",
   noRepositoriesHint:
     "Repositories created in this namespace will show up here.",
+  noLoadedRepositoryMatches: (query: string) =>
+    `No matches for “${query}” in loaded repositories`,
   noRepositoryMatches: (query: string) => `No repositories match “${query}”`,
   pushed: (ago: string) => `Pushed ${ago}`,
   noPushes: "No pushes yet",
@@ -102,6 +104,7 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   commits: "Commits",
   tokens: "Tokens",
   path: "Path",
+  parentFolders: "Parent folders",
   findFile: "Find a file",
   branchOrTag: "Branch or tag",
   branches: "Branches",
@@ -138,6 +141,9 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   view: "View",
   preview: "Preview",
   code: "Code",
+  copyFailed: "Couldn't access the clipboard. Copy the text manually.",
+  cloneCopyFailed:
+    "Couldn't copy the command. Allow clipboard access and try again.",
   copyPath: "Copy path",
   download: "Download",
   contentsOf: (name: string) => `Contents of ${name}`,

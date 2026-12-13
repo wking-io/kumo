@@ -9,6 +9,8 @@ import {
   useState,
   type AnchorHTMLAttributes,
   type ButtonHTMLAttributes,
+  type Dispatch,
+  type SetStateAction,
   type MouseEvent,
   type ReactNode,
 } from "react";
@@ -27,7 +29,6 @@ import {
   formatLocation,
   isCreateLocation,
   resolveLocation,
-  sameLocation,
 } from "./artifacts-utils";
 
 type ArtifactsContextValue = ReturnType<typeof useArtifactsState>;
@@ -37,7 +38,14 @@ const ArtifactsContext = createContext<ArtifactsContextValue | null>(null);
  * The block's state, for parts you write yourself: the location, `navigate`,
  * `hrefFor` and the root's data. Call it inside `Artifacts`.
  */
-export function useArtifacts(): ArtifactsContextValue {
+export function useArtifacts() {
+  const view = useArtifactsView();
+  const [finderQuery, setFinderQuery] = useContext(FinderQuery)!;
+  return { ...view, finderQuery, setFinderQuery };
+}
+
+/** Parts that do not read the query can skip updates for each keystroke. */
+export function useArtifactsView(): ArtifactsContextValue {
   const context = useContext(ArtifactsContext);
   if (!context) {
     throw new Error("Artifacts parts must be rendered inside <Artifacts>.");
@@ -45,20 +53,43 @@ export function useArtifacts(): ArtifactsContextValue {
   return context;
 }
 
+// Search keystrokes update the input and results without rebuilding the
+// repository header, tree or preview. Closing the finder clears its draft.
+type FinderState = [string, Dispatch<SetStateAction<string>>];
+const FinderQuery = createContext<FinderState | null>(null);
+
+function FinderDraft({
+  open,
+  children,
+}: {
+  open: boolean;
+  children: ReactNode;
+}) {
+  const [query, setQuery] = useState("");
+  if (!open && query) setQuery("");
+  const value = useMemo<FinderState>(() => [query, setQuery], [query]);
+  return <FinderQuery.Provider value={value}>{children}</FinderQuery.Provider>;
+}
+
 function useArtifactsState(props: ArtifactsProps) {
   const { onLocationChange, getHref, refreshInterval } = props;
   const [ownLocation, setCurrent] = useState(props.defaultLocation ?? null);
   const controlled = props.location !== undefined;
-  const current = controlled ? props.location : ownLocation;
-  const [finderOpen, setOwnFinder] = useState(false);
+  const current = controlled ? (props.location ?? null) : ownLocation;
+  const [finderAt, setFinderAt] = useState<string | null>(null);
   const sidebarId = useId();
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  // Resizing a panel should not overwrite the user's choice at either width.
+  const [narrowDesktop, setNarrowDesktop] = useState(false);
+  const wideSidebar = useState(true);
+  const narrowSidebar = useState(false);
+  const [sidebarOpen, setSidebarOpen] = narrowDesktop
+    ? narrowSidebar
+    : wideSidebar;
   const [indexUsers, setIndexUsers] = useState(0);
   const [generation, setGeneration] = useState(0);
   const refresh = useCallback(() => setGeneration((n) => n + 1), []);
   const arrival = useRef(false);
   const [recent, setRecent] = useState({
-    seen: "",
     repo: "",
     files: [] as string[],
   });
@@ -92,25 +123,37 @@ function useArtifactsState(props: ArtifactsProps) {
         : next,
     [several, active],
   );
-  const [finderQuery, setFinderQuery] = useState("");
-  const setFinderOpen = useCallback((open: boolean) => {
-    if (!open) setFinderQuery("");
-    setOwnFinder(open);
-  }, []);
+  const place = formatLocation(withNamespace(current));
+  const finderOpen =
+    finderAt !== null && finderAt === place && Boolean(props.paths);
+  if (finderAt !== null && !finderOpen) setFinderAt(null);
+  const setFinderOpen = useCallback(
+    (open: boolean) => {
+      setFinderAt(open ? place : null);
+    },
+    [place],
+  );
 
   const navigate = useCallback(
     (
       next: ArtifactsLocation | null,
       options?: { replace?: boolean | undefined; focus?: boolean | undefined },
     ) => {
-      arrival.current = options?.focus ?? true;
-      // Going anywhere closes the finder, as in the reference.
       if (finderOpen) setFinderOpen(false);
       const to = withNamespace(next);
+      if (formatLocation(to) === place) return;
+      arrival.current = options?.focus ?? true;
       onLocationChange?.(to, { replace: options?.replace ?? false });
       if (!controlled) setCurrent(to);
     },
-    [onLocationChange, controlled, finderOpen, setFinderOpen, withNamespace],
+    [
+      onLocationChange,
+      controlled,
+      finderOpen,
+      setFinderOpen,
+      withNamespace,
+      place,
+    ],
   );
 
   const hrefFor = useCallback(
@@ -128,12 +171,10 @@ function useArtifactsState(props: ArtifactsProps) {
   const recentRepo = location
     ? JSON.stringify([repoNamespace, location.repo])
     : "";
-  const seen = `${recentRepo}\n${location?.file ?? ""}`;
-  if (seen !== recent.seen) {
+  const file = location?.file;
+  if (recentRepo !== recent.repo || (file && recent.files[0] !== file)) {
     const kept = recent.repo === recentRepo ? recent.files : [];
-    const file = location?.file;
     setRecent({
-      seen,
       repo: recentRepo,
       files: file
         ? [file, ...kept.filter((f) => f !== file)].slice(0, 5)
@@ -166,6 +207,7 @@ function useArtifactsState(props: ArtifactsProps) {
     setIndexUsers,
     unavailable,
     current,
+    place,
     scopeKey: creating ? "create:" + namespaceKey : recentRepo,
     labels: useLabels(),
     location,
@@ -178,17 +220,16 @@ function useArtifactsState(props: ArtifactsProps) {
     creating,
     createLocation: creating ? current : null,
     setCreating: (open: boolean) => navigate(open ? { view: "create" } : null),
-    finderOpen: finderOpen && Boolean(props.paths) && location !== null,
+    finderOpen,
     setFinderOpen,
-    finderQuery,
-    setFinderQuery,
     sidebarId,
+    narrowDesktop,
+    setNarrowDesktop,
     sidebarOpen,
     setSidebarOpen,
     hasFileSidebar: Boolean(
       props.paths &&
       location?.tab === "files" &&
-      !finderOpen &&
       (location.file || !repoState.isEmptyRepo),
     ),
     refresh,
@@ -210,20 +251,22 @@ export function ArtifactsProvider({
   return (
     <Authors>
       <ArtifactsContext.Provider key={scopeKey} value={value}>
-        {unavailable ? (
-          <ArtifactsEmpty
-            title={labels.namespaceUnavailable}
-            contents={
-              current && (
-                <ArtifactsLink to={null}>
-                  {labels.backToRepositories}
-                </ArtifactsLink>
-              )
-            }
-          />
-        ) : (
-          children
-        )}
+        <FinderDraft open={value.finderOpen}>
+          {unavailable ? (
+            <ArtifactsEmpty
+              title={labels.namespaceUnavailable}
+              contents={
+                current && (
+                  <ArtifactsLink to={null}>
+                    {labels.backToRepositories}
+                  </ArtifactsLink>
+                )
+              }
+            />
+          ) : (
+            children
+          )}
+        </FinderDraft>
       </ArtifactsContext.Provider>
     </Authors>
   );
@@ -243,7 +286,7 @@ export function useActionLifetime() {
 
 /** The sidebar and phone sheet share an index and only request it while visible. */
 export function useFileIndex(active = true) {
-  const { setIndexUsers, queries } = useArtifacts();
+  const { setIndexUsers, queries } = useArtifactsView();
   useEffect(() => {
     if (!active) return undefined;
     setIndexUsers((n) => n + 1);
@@ -259,7 +302,7 @@ export function useFileIndex(active = true) {
  * row, else the element.
  */
 export function useArrivalFocus(ready: boolean) {
-  const { arrival, location, creating } = useArtifacts();
+  const { arrival, location, creating } = useArtifactsView();
   const id = useId();
   const place = creating ? "create" : formatLocation(location);
   useEffect(() => {
@@ -296,7 +339,7 @@ export interface ArtifactsLinkProps extends Omit<
 }
 
 /** True when a click should be left to the browser (new tab, new window, download). */
-function isModifiedClick(event: MouseEvent) {
+export function isModifiedClick(event: MouseEvent) {
   return (
     event.button !== 0 ||
     event.metaKey ||
@@ -324,12 +367,12 @@ export function ArtifactsLink({
     navigate,
     hrefFor,
     withNamespace,
-    location,
+    place,
     props: root,
-  } = useArtifacts();
+  } = useArtifactsView();
   const LinkComponent = useLinkComponent();
   const href = hrefFor(to);
-  const current = sameLocation(location, withNamespace(to));
+  const current = place === formatLocation(withNamespace(to));
   // A controlled root with no `onLocationChange` leaves links to the router.
   const routerOwnsClicks =
     href !== undefined &&
@@ -338,8 +381,15 @@ export function ArtifactsLink({
 
   const handleClick = (event: MouseEvent<HTMLElement>) => {
     onClick?.(event as MouseEvent<HTMLAnchorElement>);
-    if (event.defaultPrevented || routerOwnsClicks) return;
-    if (href !== undefined && isModifiedClick(event)) return;
+    if (event.defaultPrevented) return;
+    if (
+      href !== undefined &&
+      (isModifiedClick(event) ||
+        (rest.download !== undefined && rest.download !== false) ||
+        (rest.target && rest.target !== "_self"))
+    )
+      return;
+    if (routerOwnsClicks && !current) return;
     event.preventDefault();
     navigate(to, { replace, focus });
   };

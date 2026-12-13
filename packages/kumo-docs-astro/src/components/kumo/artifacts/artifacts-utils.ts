@@ -254,7 +254,8 @@ export function shellQuote(value: string): string {
 
 /** `remote` when it is an HTTPS URL, else `null`: it goes into commands people paste into a shell. */
 export function httpsRemote(remote: string | undefined): string | null {
-  if (!remote) return null;
+  if (!remote || !/^https:\/\/[^/?#]/i.test(remote) || /[\\\s]/.test(remote))
+    return null;
   try {
     const url = new URL(remote);
     return url.protocol === "https:" && !url.username && !url.password

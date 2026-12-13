@@ -16,7 +16,7 @@ import { cn } from "../../utils/cn";
 import {
   ArtifactsLink,
   useArrivalFocus,
-  useArtifacts,
+  useArtifactsView,
 } from "./artifacts-context";
 import { useRepositories } from "./artifacts-data";
 import {
@@ -27,7 +27,7 @@ import {
   ArtifactsSkeletonRows,
   ArtifactsSkeletonShape,
   ArtifactsSkeletonText,
-  FOOTER_CLASSES,
+  ArtifactsListFooter,
   HEADER_CLASSES,
   INTERACTIVE_ROW_CLASSES,
   LIST_CLASSES,
@@ -43,6 +43,7 @@ import {
 import type { ArtifactsRepo } from "./artifacts-types";
 import {
   DESCRIPTION_MAX_LENGTH,
+  httpsRemote,
   NAME_MAX_LENGTH,
   NAME_PATTERN,
   toMillis,
@@ -57,7 +58,7 @@ import {
  * `repos`. With several namespaces, rows show theirs and the filter matches it.
  */
 export function ArtifactsRepoList() {
-  const { props, labels, namespaces, generation } = useArtifacts();
+  const { props, labels, namespaces, generation } = useArtifactsView();
   const repos = useRepositories(props.repos, namespaces, generation);
   const several = namespaces.length > 1;
   const canCreate = Boolean(props.onCreateRepo || props.onImportRepo);
@@ -69,6 +70,7 @@ export function ArtifactsRepoList() {
   // Without a total, a count of the first page would understate it.
   const total =
     repos?.data?.totalCount ?? (hasMore ? undefined : items?.length) ?? 0;
+  const filterOpen = filtering || filter !== "";
   const query = filter.trim().toLowerCase();
 
   const visible = useMemo(() => {
@@ -91,6 +93,7 @@ export function ArtifactsRepoList() {
       title={labels.loadRepositoriesFailed}
       error={repos.error}
       onRetry={repos.retry}
+      retrying={repos.isFetching}
     />
   ) : !items ? (
     <ArtifactsSkeleton>
@@ -111,7 +114,11 @@ export function ArtifactsRepoList() {
   ) : visible.length === 0 ? (
     <ArtifactsEmpty
       icon={<MagnifyingGlassIcon size={32} />}
-      title={labels.noRepositoryMatches(filter.trim())}
+      title={
+        hasMore
+          ? labels.noLoadedRepositoryMatches(filter.trim())
+          : labels.noRepositoryMatches(filter.trim())
+      }
     />
   ) : (
     <ul className={LIST_CLASSES} data-artifacts-rows="">
@@ -130,18 +137,28 @@ export function ArtifactsRepoList() {
       data-status={status}
       className="outline-none"
     >
-      <div className={HEADER_CLASSES}>
-        <h2 className={TITLE_CLASSES}>
+      <div className={cn(HEADER_CLASSES, "flex-nowrap")}>
+        <h2
+          className={cn(
+            TITLE_CLASSES,
+            filterOpen && "@max-[640px]/artifacts:hidden",
+          )}
+        >
           <span className="truncate">{labels.repositories}</span>
           {total > 0 && <Badge variant="secondary">{total}</Badge>}
         </h2>
-        <span className="flex-1" />
+        <span
+          className={cn(
+            "flex-1",
+            filterOpen && "@max-[640px]/artifacts:hidden",
+          )}
+        />
         {/* Shown (disabled) while loading, so it doesn't pop in. */}
         {(!items || items.length > 0) && (
           <ArtifactsSearchMorph
-            openClassName="w-44 @min-[640px]/artifacts:w-64"
+            openClassName="min-w-0 flex-1 @min-[640px]/artifacts:w-64 @min-[640px]/artifacts:flex-none"
             disabled={!items}
-            open={filtering || filter !== ""}
+            open={filterOpen}
             onOpenChange={setFiltering}
             value={filter}
             onValueChange={setFilter}
@@ -170,22 +187,12 @@ export function ArtifactsRepoList() {
           </ArtifactsLink>
         )}
       </div>
-      {staleListError(repos, {
-        initial: labels.loadRepositoriesFailed,
-        more: labels.loadMoreRepositoriesFailed,
-      })}
+      {staleListError(repos, labels.loadRepositoriesFailed)}
       {body}
-      {hasMore && repos && (
-        <div className={FOOTER_CLASSES}>
-          <Button
-            size="sm"
-            loading={Boolean(repos.isFetching)}
-            onClick={repos.loadMore}
-          >
-            {labels.loadMore}
-          </Button>
-        </div>
-      )}
+      <ArtifactsListFooter
+        list={repos}
+        title={labels.loadMoreRepositoriesFailed}
+      />
     </LayerCard>
   );
 }
@@ -213,7 +220,7 @@ function RepoRowSkeleton(index: number) {
 
 /** A repository's namespace as a grey Badge, after its name in a row. */
 function ArtifactsNamespaceBadge({ namespace }: { namespace: string }) {
-  const { labels } = useArtifacts();
+  const { labels } = useArtifactsView();
   return (
     <Badge
       variant="secondary"
@@ -232,7 +239,7 @@ function RepoRow({
   repo: ArtifactsRepo;
   showNamespace: boolean;
 }) {
-  const { labels } = useArtifacts();
+  const { labels } = useArtifactsView();
   return (
     <ArtifactsLink
       to={{ namespace: repo.namespace, repo: repo.name }}
@@ -289,7 +296,7 @@ export function ArtifactsCreateRepo({ className }: ArtifactsCreateRepoProps) {
     creating,
     createLocation,
     namespaces,
-  } = useArtifacts();
+  } = useArtifactsView();
   const { onCreateRepo, onImportRepo } = props;
   const submission = useRef<symbol | null>(null);
   const namespace = createLocation?.namespace ?? namespaces[0] ?? "";
@@ -330,15 +337,14 @@ export function ArtifactsCreateRepo({ className }: ArtifactsCreateRepoProps) {
     trimmedName && !NAME_PATTERN.test(trimmedName)
       ? labels.nameRule
       : undefined;
-  const urlError =
-    url.trim() && !/^https:\/\/.+/.test(url.trim())
-      ? labels.sourceUrlRule
-      : undefined;
+  const trimmedUrl = url.trim();
+  const remote = httpsRemote(trimmedUrl);
+  const urlError = trimmedUrl && !remote ? labels.sourceUrlRule : undefined;
   const canSubmit =
     Boolean(submitRepo) &&
     !pending &&
     NAME_PATTERN.test(trimmedName) &&
-    (mode === "empty" || (/^https:\/\/.+/.test(url.trim()) && !urlError));
+    (mode === "empty" || remote !== null);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -354,7 +360,7 @@ export function ArtifactsCreateRepo({ className }: ArtifactsCreateRepoProps) {
         name: trimmedName,
         description: description.trim() || undefined,
         ...(mode === "import"
-          ? { url: url.trim(), branch: branch.trim() || undefined }
+          ? { url: trimmedUrl, branch: branch.trim() || undefined }
           : {}),
       });
       if (submission.current !== request) return;
@@ -408,11 +414,13 @@ export function ArtifactsCreateRepo({ className }: ArtifactsCreateRepoProps) {
                 value: "empty",
                 label: labels.startEmpty,
                 disabled: pending,
+                className: "text-kumo-default",
               },
               {
                 value: "import",
                 label: labels.startImport,
                 disabled: pending,
+                className: "text-kumo-default",
               },
             ]}
           />

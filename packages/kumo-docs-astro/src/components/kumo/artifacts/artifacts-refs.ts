@@ -1,4 +1,4 @@
-import { useArtifacts } from "./artifacts-context";
+import { useArtifactsView } from "./artifacts-context";
 import { resolveCurrentRef, resolveDefaultBranch } from "./artifacts-data";
 import type { ArtifactsLabels } from "./artifacts-labels";
 import type {
@@ -178,12 +178,12 @@ export function buildRefChoices({
 
 /** The active ref name for the current location, with default-branch fallback. */
 export function useCurrentRef(): string {
-  return useArtifacts().repoState.currentRef;
+  return useArtifactsView().repoState.currentRef;
 }
 
 /** Shared ref-choice state and navigation action for desktop and phone pickers. */
 export function useRefChoices(query: string) {
-  const { queries, location, labels, navigate } = useArtifacts();
+  const { queries, location, labels, navigate } = useArtifactsView();
   const model = buildRefChoices({
     refs: queries.refs?.data,
     repo: queries.repo?.data,

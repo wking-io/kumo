@@ -53,13 +53,11 @@ function fakePhoto(from: string, to: string) {
 const DIRECTORY: Record<string, ArtifactsAuthor> = {
   "maya@example.com": {
     avatarUrl: fakePhoto("#f97316", "#db2777"),
-    href: "#people/maya",
   },
   "devon@example.com": {
     avatarUrl: fakePhoto("#0ea5e9", "#6366f1"),
-    href: "#people/devon",
   },
-  "priya@example.com": { href: "#people/priya" },
+  "priya@example.com": {},
 };
 
 /** Static map recipe: agents and people from one record you already have. */
@@ -807,9 +805,7 @@ export function createDemoApi({
       // Across namespaces, newest push first, as a merged list would come back.
       if (namespaces.length > 1) {
         all.sort((a, b) =>
-          String(b.last_push_at ?? "").localeCompare(
-            String(a.last_push_at ?? ""),
-          ),
+          (b.last_push_at ?? "").localeCompare(a.last_push_at ?? ""),
         );
       }
       const page = all.slice(offset, offset + 4);

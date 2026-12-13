@@ -2,7 +2,9 @@ import { FileIcon } from "@phosphor-icons/react";
 import {
   Component,
   createContext,
+  memo,
   Suspense,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -10,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { Button, Link, Table, cn } from "@cloudflare/kumo";
-import { ArtifactsLink, useArtifacts } from "./artifacts-context";
+import { ArtifactsLink, useArtifactsView } from "./artifacts-context";
 import { useLabels } from "./artifacts-labels";
 import {
   ArtifactsEmpty,
@@ -144,38 +146,35 @@ function resolveRelative(from: string, href: string): string | null {
 
 /** `linkTo` for a file at `path`: where its relative links point inside the repository. */
 function useLinkTo(path: string) {
-  const { queries, location } = useArtifacts();
-  const at = (
-    target: string,
-    options?: { folder?: boolean },
-  ): ArtifactsLocation | null => {
-    if (!location) return null;
-    // A link to an entry of the open folder, or a path under it in `paths`,
-    // knows whether it is a folder. Otherwise it opens as a file, and the
-    // file view turns it into the folder if the load says so.
-    const known =
-      parentPath(target) === location.path
-        ? queries.tree?.data?.find((entry) => entry.name === baseName(target))
-        : undefined;
-    const folder =
-      options?.folder ??
-      (known
-        ? known.type === "tree"
-        : Boolean(
-            queries.paths?.data?.some((p) => p.startsWith(`${target}/`)),
-          ));
-    return folder
-      ? { repo: location.repo, ref: location.ref, path: target }
-      : { repo: location.repo, ref: location.ref, file: target };
-  };
-  const linkTo = (href: string) => {
-    if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("#")) return null;
-    const clean = href.split(/[?#]/, 1)[0] ?? "";
-    const target = resolveRelative(path, clean);
-    if (target === null) return null;
-    return at(target, clean.endsWith("/") ? { folder: true } : undefined);
-  };
-  return linkTo;
+  const { queries, location } = useArtifactsView();
+  const repo = location?.repo;
+  const ref = location?.ref ?? "";
+  const folder = location?.path;
+  const tree = queries.tree?.data;
+  const paths = queries.paths?.data;
+  return useCallback(
+    (href: string): ArtifactsLocation | null => {
+      if (!repo || /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("#"))
+        return null;
+      const clean = href.split(/[?#]/, 1)[0] ?? "";
+      const target = resolveRelative(path, clean);
+      if (target === null) return null;
+      // Unknown links open as files. The loader can redirect to a folder.
+      const known =
+        parentPath(target) === folder
+          ? tree?.find((entry) => entry.name === baseName(target))
+          : undefined;
+      const directory =
+        clean.endsWith("/") ||
+        (known
+          ? known.type === "tree"
+          : paths?.some((p) => p.startsWith(`${target}/`)));
+      return directory
+        ? { repo, ref, path: target }
+        : { repo, ref, file: target };
+    },
+    [repo, ref, folder, tree, paths, path],
+  );
 }
 
 /**
@@ -183,15 +182,18 @@ function useLinkTo(path: string) {
  * renders raw HTML, fetches no images, and turns relative links into links
  * to the repository's own files.
  */
-export function ArtifactsMarkdown({
+export function ArtifactsMarkdown(props: ArtifactsMarkdownProps) {
+  const linkTo = useLinkTo(props.path);
+  return <MarkdownContent {...props} linkTo={linkTo} />;
+}
+
+const MarkdownContent = memo(function MarkdownContent({
   className,
   source,
-  path,
   plain,
-}: ArtifactsMarkdownProps) {
+  linkTo,
+}: ArtifactsMarkdownProps & { linkTo: ArtifactsPreviewInput["linkTo"] }) {
   const labels = useLabels();
-  const linkTo = useLinkTo(path);
-
   if (plain) {
     return (
       <pre
@@ -236,7 +238,7 @@ export function ArtifactsMarkdown({
       })}
     </article>
   );
-}
+});
 
 type LinkRenderer = (
   href: string,
@@ -511,6 +513,7 @@ function PdfPreview({ url, path }: ArtifactsPreviewInput) {
         return response.blob();
       })
       .then((blob) => {
+        if (abort.signal.aborted) return;
         src = URL.createObjectURL(
           new Blob([blob], { type: "application/pdf" }),
         );
@@ -903,16 +906,17 @@ class PreviewBoundary extends Component<
 }
 
 /** Calls `render` as a child, so the boundary above catches what it throws. */
-function PreviewRender({
+const PreviewRender = memo(function PreviewRender({
+  linkTo,
   preview,
   file,
   size,
 }: {
+  linkTo: ArtifactsPreviewInput["linkTo"];
   preview: ArtifactsPreview;
   file: ArtifactsFile;
   size: number;
 }) {
-  const linkTo = useLinkTo(file.path);
   return (
     <>
       {preview.render({
@@ -925,7 +929,7 @@ function PreviewRender({
       })}
     </>
   );
-}
+});
 
 /**
  * One preview, with its `maxBytes` consent gate, a loading state while it
@@ -945,7 +949,8 @@ export function PreviewSlot({
   onShowCode?: (() => void) | undefined;
   fallback?: ReactNode;
 }) {
-  const { location } = useArtifacts();
+  const { location } = useArtifactsView();
+  const linkTo = useLinkTo(file.path);
   const labels = useLabels();
   const [shownKey, setShownKey] = useState<string | null>(null);
   const size = useMemo(
@@ -981,7 +986,12 @@ export function PreviewSlot({
       )}
     >
       <Suspense fallback={<ArtifactsLoading label={labels.loadingPreview} />}>
-        <PreviewRender preview={preview} file={file} size={size} />
+        <PreviewRender
+          linkTo={linkTo}
+          preview={preview}
+          file={file}
+          size={size}
+        />
       </Suspense>
     </PreviewBoundary>
   );
