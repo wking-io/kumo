@@ -50,6 +50,11 @@ If the index fails, the sidebar or file sheet shows the current folder's
 entries and a retry button below the error. The open file or README stays
 in place while the tree recovers.
 
+The button beside the branch picker collapses or expands the file sidebar.
+Each mounted browser starts expanded and remembers its own choice. Hiding
+the tree pauses index requests. Reopening it on the same revision reuses
+the loaded index and keeps expanded folders open.
+
 Polling skips busy requests. On a failed refresh or next page, the current rows
 stay visible and retry repeats the failed operation. Additional history pages
 use the original head hash to avoid duplicates after a push.

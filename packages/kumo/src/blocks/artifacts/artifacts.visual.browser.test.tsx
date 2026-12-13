@@ -3,6 +3,50 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "vitest-browser-react";
 import { Artifacts } from "./artifacts";
 
+test("the desktop file sidebar gives its width to the open file and restores expanded folders", async () => {
+  await page.viewport(1280, 780);
+  const paths = vi.fn(async () => ["src/main.ts", "docs/guide.md"]);
+  const file = vi.fn(async () => ({
+    path: "src/main.ts",
+    file: { contents: "export const value = 1;" },
+  }));
+  const screen = await render(
+    <Artifacts
+      defaultLocation={{ repo: "site", file: "src/main.ts" }}
+      paths={paths}
+      file={file}
+    />,
+  );
+  const sidebar = screen.getByRole("navigation", { name: "Files" });
+  const viewer = screen.getByRole("region", { name: "Contents of main.ts" });
+  const collapse = screen.getByRole("button", {
+    name: "Collapse file sidebar",
+  });
+  const expand = screen.getByRole("button", { name: "Expand file sidebar" });
+  await sidebar.getByRole("button", { name: "docs" }).click();
+  await expect.element(sidebar.getByText("guide.md")).toBeVisible();
+  const before = viewer.element().getBoundingClientRect();
+  const column = document.getElementById(
+    collapse.element().getAttribute("aria-controls")!,
+  )!;
+  expect(column.contains(sidebar.element())).toBe(true);
+  const width = column.getBoundingClientRect().width;
+  await expect.element(collapse).toHaveAttribute("aria-expanded", "true");
+  await collapse.click();
+  expect(column).not.toBeVisible();
+  await expect.element(expand).toHaveAttribute("aria-expanded", "false");
+  await expect.element(expand).toHaveFocus();
+  expect(viewer.element().getBoundingClientRect().width).toBeCloseTo(
+    before.width + width,
+    0,
+  );
+  await userEvent.keyboard("{Enter}");
+  await expect.element(sidebar.getByText("guide.md")).toBeVisible();
+  expect(viewer.element().getBoundingClientRect().width).toBe(before.width);
+  expect(paths).toHaveBeenCalledTimes(1);
+  expect(file).toHaveBeenCalledTimes(1);
+});
+
 test("an index error stacks retry above the folder links and leaves the README in place", async () => {
   await page.viewport(1100, 780);
   const paths = vi

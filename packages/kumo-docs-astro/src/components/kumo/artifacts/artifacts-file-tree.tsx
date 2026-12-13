@@ -186,6 +186,8 @@ function FolderLinks({ onPick }: { onPick?: () => void }) {
 }
 
 export interface ArtifactsFileTreeProps {
+  /** Pause index requests while the sidebar is collapsed. */
+  active?: boolean;
   className?: string;
   /**
    * The file to mark as showing. Default `location.file`; a layout that
@@ -201,11 +203,12 @@ export interface ArtifactsFileTreeProps {
  * folder and Left closes it.
  */
 export function ArtifactsFileTree({
+  active = true,
   current,
   className,
 }: ArtifactsFileTreeProps) {
   const { location, props, labels } = useArtifacts();
-  const pathIndex = useFileIndex();
+  const pathIndex = useFileIndex(active);
   const paths = pathIndex?.data;
   const tree = useMemo(() => buildTree(paths ?? []), [paths]);
   const file = current ?? location?.file;

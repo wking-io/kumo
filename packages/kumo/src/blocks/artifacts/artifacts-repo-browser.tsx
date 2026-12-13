@@ -87,7 +87,8 @@ export interface ArtifactsRepoBrowserProps {
  * of copying the switch.
  */
 export function ArtifactsRepoContent() {
-  const { queries, location, finderOpen, props, repoState } = useArtifacts();
+  const { queries, location, finderOpen, props, repoState, hasFileSidebar } =
+    useArtifacts();
   if (!location) return null;
   if (location.tab === "tokens") return <ArtifactsTokens />;
   if (location.tab === "commits") {
@@ -95,7 +96,7 @@ export function ArtifactsRepoContent() {
   }
   if (finderOpen) return <ArtifactsFinder />;
   // An empty repository has no tree to show: just its empty state.
-  if (!props.paths || (repoState.isEmptyRepo && !location.file)) {
+  if (!hasFileSidebar) {
     return location.file ? <ArtifactsFileView /> : <ArtifactsFiles />;
   }
   // A folder with a README shows it as an open file, under the latest
@@ -108,7 +109,7 @@ export function ArtifactsRepoContent() {
     Boolean(props.file) && !location.file && (readme !== undefined || listing);
   // From `lg`, the tree sits beside the view; below, the file bar opens it.
   return (
-    <div className="@min-[1024px]/artifacts:grid @min-[1024px]/artifacts:grid-cols-[16rem_minmax(0,1fr)]">
+    <div className="@min-[1024px]/artifacts:grid @min-[1024px]/artifacts:grid-cols-[auto_minmax(0,1fr)]">
       {/* The column runs the full height, so its border does; the tree sticks inside it. */}
       <TreeColumn current={readme} />
       <div className="min-w-0">
@@ -132,6 +133,7 @@ export function ArtifactsRepoContent() {
 
 // Follow the CSS column's visibility so hidden trees never request the full index.
 function TreeColumn({ current }: { current: string | undefined }) {
+  const { sidebarId, sidebarOpen } = useArtifacts();
   const column = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -145,16 +147,21 @@ function TreeColumn({ current }: { current: string | undefined }) {
     return () => observer.disconnect();
   }, []);
   return (
-    <div
-      ref={column}
-      className="border-r border-kumo-hairline @max-[1024px]/artifacts:hidden"
-    >
-      {visible && (
-        <ArtifactsFileTree
-          current={current}
-          className="sticky top-0 max-h-svh"
-        />
-      )}
+    <div ref={column} className="@max-[1024px]/artifacts:hidden">
+      {/* Keep the tree mounted so reopening restores expanded folders and scroll. */}
+      <div
+        id={sidebarId}
+        hidden={!sidebarOpen}
+        className="h-full w-64 border-r border-kumo-hairline"
+      >
+        {visible && (
+          <ArtifactsFileTree
+            active={sidebarOpen}
+            current={current}
+            className="sticky top-0 max-h-svh"
+          />
+        )}
+      </div>
     </div>
   );
 }
@@ -910,6 +917,10 @@ export function ArtifactsPathBar({ className }: { className?: string }) {
     setFinderOpen,
     finderQuery,
     setFinderQuery,
+    hasFileSidebar,
+    sidebarId,
+    sidebarOpen,
+    setSidebarOpen,
     props,
   } = useArtifacts();
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -919,12 +930,51 @@ export function ArtifactsPathBar({ className }: { className?: string }) {
   const files = location.tab === "files";
   const searching = files && finderOpen;
   const deep = Boolean(location.file ?? location.path);
+  const sidebarLabel = sidebarOpen
+    ? labels.collapseFileSidebar
+    : labels.expandFileSidebar;
 
   return (
     <div
       data-artifacts-part="path-bar"
       className={cn(cn(BAR_CLASSES, "@max-[640px]/artifacts:h-14"), className)}
     >
+      {hasFileSidebar && (
+        <Button
+          type="button"
+          size="sm"
+          shape="square"
+          variant="ghost"
+          className="group/sidebar shrink-0 @max-[1024px]/artifacts:hidden"
+          icon={
+            // Split the 12px sidebar outline so only its divider moves.
+            <svg
+              aria-hidden
+              width="12"
+              height="12"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="0.75"
+            >
+              <rect x="1.5" y="2.25" width="9" height="7.5" rx="0.375" />
+              <path
+                d="M4.125 2.25v7.5"
+                className={cn(
+                  "transition-transform duration-200 ease-in-out motion-reduce:transition-none",
+                  sidebarOpen
+                    ? "group-hover/sidebar:-translate-x-px"
+                    : "group-hover/sidebar:translate-x-px",
+                )}
+              />
+            </svg>
+          }
+          aria-label={sidebarLabel}
+          title={sidebarLabel}
+          aria-expanded={sidebarOpen}
+          aria-controls={sidebarId}
+          onClick={() => setSidebarOpen(!sidebarOpen)}
+        />
+      )}
       {/* Searching shrinks the picker to a branch button, as in the explorer. */}
       <div
         className={cn(

@@ -1274,6 +1274,41 @@ describe("Artifacts", () => {
     expect(screen.getAllByRole("menuitem")).toHaveLength(1);
   });
 
+  it("defers a new revision's index while collapsed and lets the finder load it", async () => {
+    const paths = vi.fn(async ({ ref }: { ref: string }) => [
+      ref === "next" ? "new.txt" : "old.txt",
+    ]);
+    const view = (ref: string) => (
+      <Artifacts
+        location={{ repo: "site", ref }}
+        tree={async () => tree}
+        paths={paths}
+      />
+    );
+    const { rerender } = await mount(view("main"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Collapse file sidebar" }),
+    );
+    await rerender(view("next"));
+    expect(paths).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("button", { name: "Expand file sidebar" }),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Find a file by name" }),
+    );
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Find a file by name" }),
+      {
+        target: { value: "txt" },
+      },
+    );
+    await screen.findByText("new.txt");
+    expect(paths).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("old.txt")).toBeNull();
+    expect(screen.queryByRole("button", { name: /file sidebar/ })).toBeNull();
+  });
+
   it("switches files from the tree, keeping focus there", async () => {
     await mount(
       <Artifacts

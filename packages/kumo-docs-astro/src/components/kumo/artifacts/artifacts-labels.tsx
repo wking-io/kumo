@@ -97,6 +97,8 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   // Tabs and path bar
   repositoryTabs: "Repository",
   files: "Files",
+  collapseFileSidebar: "Collapse file sidebar",
+  expandFileSidebar: "Expand file sidebar",
   commits: "Commits",
   tokens: "Tokens",
   path: "Path",

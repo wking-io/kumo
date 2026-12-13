@@ -119,7 +119,8 @@ export function useArtifactsData(
     generation,
   );
   // Keep the fallback folder usable until the index retry succeeds.
-  const paths = useLoader(loaders.paths, showIndex ? files : null, generation, {
+  const paths = useLoader(loaders.paths, files, generation, {
+    paused: !showIndex,
     keepErrorWhileFetching: true,
   });
   // On a file, only a failed index needs a fallback list of siblings.
@@ -257,17 +258,22 @@ function usePage<T, Args extends object>(
   };
 }
 
+interface RequestOptions {
+  paused?: boolean;
+  keepErrorWhileFetching?: boolean;
+}
+
 function useLoader<T, Args>(
   loader: ArtifactsLoader<T, Args> | undefined,
   args: Args | null,
   generation: number,
-  options?: { keepErrorWhileFetching: boolean },
+  options?: RequestOptions,
 ): ArtifactsResource<T> | undefined {
   return useRequest<T>(
     loader && args ? JSON.stringify(args) : null,
     generation,
     (signal) => loader!(args!, { signal }),
-    options?.keepErrorWhileFetching,
+    options,
   );
 }
 
@@ -283,7 +289,7 @@ function useRequest<T>(
     mode: LoadMode,
     previous: T | undefined,
   ) => Promise<T>,
-  keepErrorWhileFetching = false,
+  { keepErrorWhileFetching = false, paused = false }: RequestOptions = {},
 ) {
   const [state, setState] = useState<Result<T>>({ key: null });
   const latest = useRef({ key, state, request });
@@ -320,28 +326,32 @@ function useRequest<T>(
 
   const refreshed = useRef(generation);
   useEffect(() => {
-    refreshed.current = generation;
-    if (key === null) {
+    const cached = latest.current.state;
+    if (key === null || (paused && cached.key !== key)) {
       setState((previous) =>
         previous.key === null ? previous : { key: null },
       );
-    } else {
+    } else if (!paused && (cached.key !== key || cached.isFetching)) {
+      // Reuse a finished index on reopen. Restart an interrupted request.
+      refreshed.current = generation;
       void load("first");
     }
     return () => {
       pending.current?.abort();
       pending.current = null;
     };
-  }, [load, key]);
+  }, [load, key, paused]);
   useEffect(() => {
-    if (refreshed.current === generation) return;
+    if (paused || refreshed.current === generation) return;
     refreshed.current = generation;
     void load("refresh");
-  }, [load, generation]);
+  }, [load, generation, paused]);
 
   if (key === null) return undefined;
   const current: Result<T> =
     state.key === key ? state : { key, isFetching: true };
+  // Keep mounted rows (and the sidebar's scroll position) while paused.
+  if (paused && current.data === undefined) return undefined;
   return {
     ...current,
     isLoading: current.data === undefined && !current.error,

@@ -50,6 +50,8 @@ function useArtifactsState(props: ArtifactsProps) {
   const controlled = props.location !== undefined;
   const current = controlled ? props.location : ownLocation;
   const [finderOpen, setOwnFinder] = useState(false);
+  const sidebarId = useId();
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [indexUsers, setIndexUsers] = useState(0);
   const [generation, setGeneration] = useState(0);
   const refresh = useCallback(() => setGeneration((n) => n + 1), []);
@@ -179,6 +181,15 @@ function useArtifactsState(props: ArtifactsProps) {
     setFinderOpen,
     finderQuery,
     setFinderQuery,
+    sidebarId,
+    sidebarOpen,
+    setSidebarOpen,
+    hasFileSidebar: Boolean(
+      props.paths &&
+      location?.tab === "files" &&
+      !finderOpen &&
+      (location.file || !repoState.isEmptyRepo),
+    ),
     refresh,
     arrival,
     recentFiles: recent.files,
@@ -230,12 +241,13 @@ export function useActionLifetime() {
 }
 
 /** The sidebar and phone sheet share an index and only request it while visible. */
-export function useFileIndex() {
+export function useFileIndex(active = true) {
   const { setIndexUsers, queries } = useArtifacts();
   useEffect(() => {
+    if (!active) return undefined;
     setIndexUsers((n) => n + 1);
     return () => setIndexUsers((n) => n - 1);
-  }, [setIndexUsers]);
+  }, [active, setIndexUsers]);
   return queries.paths;
 }
 
