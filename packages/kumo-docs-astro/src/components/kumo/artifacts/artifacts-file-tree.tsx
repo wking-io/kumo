@@ -4,6 +4,7 @@ import {
   FileIcon,
   FolderIcon,
   TreeViewIcon,
+  WarningCircleIcon,
 } from "@phosphor-icons/react";
 import {
   useEffect,
@@ -12,11 +13,12 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import { Button, LayerDialog, Popover, cn } from "@cloudflare/kumo";
+import { Banner, Button, LayerDialog, Popover, cn } from "@cloudflare/kumo";
 import { ArtifactsLink, useArtifacts, useFileIndex } from "./artifacts-context";
+import type { ArtifactsResource } from "./artifacts-data";
 import { useCurrentRef } from "./artifacts-refs";
 import {
-  ArtifactsErrorBanner,
+  ArtifactsLoading,
   ArtifactsSheetGroup,
   ArtifactsSheetSearch,
   ArtifactsSkeletonText,
@@ -90,43 +92,93 @@ const TREE_ROW_CLASSES =
 /** Indent per level; no token fits a depth-based inset. */
 const indent = (depth: number) => ({ paddingLeft: 8 + depth * 14 });
 
+/** Keep retry below the message in the narrow tree and file sheet. */
+function FileListError({
+  title,
+  resource,
+}: {
+  title: string;
+  resource: ArtifactsResource<unknown>;
+}) {
+  const { labels } = useArtifacts();
+  return (
+    <Banner
+      role="alert"
+      variant="error"
+      className="mb-1.5 gap-2 px-3 py-2 text-sm wrap-anywhere"
+      icon={<WarningCircleIcon weight="fill" />}
+      title={title}
+      description={
+        <div className="grid justify-items-start gap-2">
+          {resource.error?.message && <span>{resource.error.message}</span>}
+          {resource.refetch && (
+            <Banner.Action
+              variant="secondary"
+              loading={Boolean(resource.isFetching)}
+              onClick={resource.refetch}
+            >
+              {labels.tryAgain}
+            </Banner.Action>
+          )}
+        </div>
+      }
+    />
+  );
+}
+
 /** A failed full index need not prevent navigation within the current folder. */
 function FolderLinks({ onPick }: { onPick?: () => void }) {
-  const { queries, location, props, labels } = useArtifacts();
+  const { queries, location, props, labels, repoState } = useArtifacts();
   if (!location || !props.tree) return null;
   const { repo, ref, path } = location;
   const tree = queries.tree;
+  if (!tree?.data) {
+    if (!tree?.error) return <ArtifactsLoading />;
+    // On a folder the main view already shows its load error.
+    return location.file ? (
+      <FileListError
+        title={path ? labels.openFolderFailed(path) : labels.listFilesFailed}
+        resource={tree}
+      />
+    ) : null;
+  }
   return (
-    resourceState(tree, {
-      title: path ? labels.openFolderFailed(path) : labels.listFilesFailed,
-    }) ?? (
-      <ul className="m-0 list-none p-0" data-artifacts-rows="">
-        {tree?.data?.slice(0, MAX_TREE_ENTRIES).map((entry) => {
-          const folder = entry.type === "tree";
-          if (entry.type === "gitlink" || (!folder && !props.file)) return null;
-          const target = joinPath(path, entry.name);
-          const Icon = folder ? FolderIcon : FileIcon;
-          return (
-            <li key={entry.name}>
-              <ArtifactsLink
-                to={
-                  folder
-                    ? { repo, ref, path: target }
-                    : { repo, ref, file: target }
-                }
-                onClick={onPick}
-                onKeyDown={onRowKeyDown}
-                data-artifacts-row=""
-                className={cn(onPick ? SHEET_ROW_CLASSES : TREE_ROW_CLASSES)}
-              >
-                <Icon className="size-4 shrink-0" />
-                <span className="truncate">{entry.name}</span>
-              </ArtifactsLink>
-            </li>
-          );
-        })}
-      </ul>
-    )
+    <ul className="m-0 list-none p-0" data-artifacts-rows="">
+      {tree.data.slice(0, MAX_TREE_ENTRIES).map((entry) => {
+        const folder = entry.type === "tree";
+        if (entry.type === "gitlink" || (!folder && !props.file)) return null;
+        const target = joinPath(path, entry.name);
+        const Icon = folder ? FolderIcon : FileIcon;
+        return (
+          <li key={entry.name}>
+            <ArtifactsLink
+              to={
+                folder
+                  ? { repo, ref, path: target }
+                  : { repo, ref, file: target }
+              }
+              onClick={onPick}
+              onKeyDown={onRowKeyDown}
+              data-artifacts-row=""
+              data-shown={target === repoState.readmePath ? "" : undefined}
+              className={cn(
+                onPick ? SHEET_ROW_CLASSES : TREE_ROW_CLASSES,
+                !onPick && "pl-2",
+              )}
+            >
+              <Icon
+                weight={folder ? "fill" : "regular"}
+                className={cn(
+                  "size-4 shrink-0",
+                  folder ? "text-kumo-brand" : "text-kumo-subtle",
+                )}
+              />
+              <span className="truncate">{entry.name}</span>
+            </ArtifactsLink>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -281,27 +333,22 @@ export function ArtifactsFileTree({
       className={cn("overflow-y-auto p-1.5", className)}
     >
       {pathIndex?.error && (
-        <ArtifactsErrorBanner
-          title={labels.readFileListFailed}
-          error={pathIndex.error}
-          onRetry={pathIndex.refetch}
-        />
+        <FileListError title={labels.readFileListFailed} resource={pathIndex} />
       )}
-      {!paths && pathIndex?.error && location.file && <FolderLinks />}
       {paths ? (
         <ul className="relative m-0 list-none p-0" data-artifacts-rows="">
           {level(tree, "", 0)}
         </ul>
+      ) : pathIndex?.error ? (
+        <FolderLinks />
       ) : (
-        !pathIndex?.error && (
-          <div aria-hidden className="grid">
-            {SKELETON_WIDTHS.slice(0, 8).map((width, index) => (
-              <div key={index} className="py-1 pr-2" style={indent(0)}>
-                <ArtifactsSkeletonText width={width} delay={index * 0.08} />
-              </div>
-            ))}
-          </div>
-        )
+        <div aria-hidden className="grid">
+          {SKELETON_WIDTHS.slice(0, 8).map((width, index) => (
+            <div key={index} className="py-1 pr-2" style={indent(0)}>
+              <ArtifactsSkeletonText width={width} delay={index * 0.08} />
+            </div>
+          ))}
+        </div>
       )}
     </nav>
   );
@@ -461,11 +508,7 @@ function FileSheetBody({
   if (pathIndex?.error && !paths) {
     return (
       <div className={SHEET_BODY_CLASSES}>
-        <ArtifactsErrorBanner
-          title={labels.readFileListFailed}
-          error={pathIndex.error}
-          onRetry={pathIndex.refetch}
-        />
+        <FileListError title={labels.readFileListFailed} resource={pathIndex} />
         <FolderLinks onPick={onPick} />
       </div>
     );

@@ -164,7 +164,7 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   // Finder
   findFileByName: "Find a file by name",
   cancelSearch: "Cancel search",
-  readFileListFailed: "Couldn't read the file list",
+  readFileListFailed: "Full file tree unavailable",
   readingFileList: "Reading the file list…",
   moreEntries: (count: number) =>
     `${count.toLocaleString("en-US")} more; use Find a file`,

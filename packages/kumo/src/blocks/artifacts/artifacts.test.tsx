@@ -374,21 +374,50 @@ describe("Artifacts", () => {
     );
   });
 
-  it("keeps folder entries and offers retry after an index failure", async () => {
+  it("keeps folder links in the sidebar and the README in place through index recovery", async () => {
+    const read = vi.fn(async () => file);
+    let finish!: (paths: string[]) => void;
+    const retry = new Promise<string[]>((resolve) => {
+      finish = resolve;
+    });
     const paths = vi
       .fn()
       .mockRejectedValueOnce(new Error("Index failed"))
-      .mockResolvedValue(["README.md"]);
-    await renderBlock({ location: { repo: "site" }, paths });
-    await screen.findByText("Index failed");
-    expect(screen.getByRole("button", { name: "src" })).toBeTruthy();
-    fireEvent.click(screen.getByText("Try again"));
-    await waitFor(() => expect(screen.queryByText("Index failed")).toBeNull());
-    expect(
-      within(screen.getByRole("navigation", { name: "Files" })).getByText(
-        "README.md",
-      ),
-    ).toBeTruthy();
+      .mockReturnValueOnce(retry);
+    await renderBlock({ location: { repo: "site" }, paths, file: read });
+    const sidebar = within(screen.getByRole("navigation", { name: "Files" }));
+    await sidebar.findByText("Index failed");
+    expect(sidebar.getByRole("button", { name: "src" })).toBeTruthy();
+    expect(sidebar.getByText("README.md")).toBeTruthy();
+    expect(screen.getAllByText("src")).toHaveLength(1);
+    const heading = screen.getByRole("heading", { name: "Site" });
+    expect(heading.closest('[data-artifacts-part="file-view"]')).toBeTruthy();
+    fireEvent.click(sidebar.getByRole("button", { name: "Try again" }));
+    expect(sidebar.getByRole("button", { name: "src" })).toBeTruthy();
+    await act(async () => finish(["README.md", "recovered.txt"]));
+    await sidebar.findByText("recovered.txt");
+    expect(sidebar.queryByText("Index failed")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Site" })).toBe(heading);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("navigates with folder links when the full index is unavailable", async () => {
+    await renderBlock({
+      defaultLocation: { repo: "site" },
+      paths: async () => {
+        throw new Error("Index failed");
+      },
+      tree: async ({ path }) =>
+        path === "src" ? [{ name: "notes.txt", type: "blob" }] : tree,
+      file: async ({ path }) =>
+        path === "README.md" ? file : { path, file: { contents: "Notes" } },
+    });
+    const sidebar = within(screen.getByRole("navigation", { name: "Files" }));
+    fireEvent.click(await sidebar.findByRole("button", { name: "src" }));
+    fireEvent.click(await sidebar.findByRole("button", { name: "notes.txt" }));
+    await screen.findByText("Notes");
+    expect(sidebar.getByText("Index failed")).toBeTruthy();
+    expect(sidebar.getByRole("button", { name: "notes.txt" })).toBeTruthy();
   });
 
   it.each([true, false])(

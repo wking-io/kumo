@@ -118,7 +118,10 @@ export function useArtifactsData(
     location?.tab === "tokens" ? target : null,
     generation,
   );
-  const paths = useLoader(loaders.paths, showIndex ? files : null, generation);
+  // Keep the fallback folder usable until the index retry succeeds.
+  const paths = useLoader(loaders.paths, showIndex ? files : null, generation, {
+    keepErrorWhileFetching: true,
+  });
   // On a file, only a failed index needs a fallback list of siblings.
   const folder =
     files && location && (!location.file || (paths?.error && !paths.data))
@@ -258,11 +261,13 @@ function useLoader<T, Args>(
   loader: ArtifactsLoader<T, Args> | undefined,
   args: Args | null,
   generation: number,
+  options?: { keepErrorWhileFetching: boolean },
 ): ArtifactsResource<T> | undefined {
   return useRequest<T>(
     loader && args ? JSON.stringify(args) : null,
     generation,
     (signal) => loader!(args!, { signal }),
+    options?.keepErrorWhileFetching,
   );
 }
 
@@ -278,6 +283,7 @@ function useRequest<T>(
     mode: LoadMode,
     previous: T | undefined,
   ) => Promise<T>,
+  keepErrorWhileFetching = false,
 ) {
   const [state, setState] = useState<Result<T>>({ key: null });
   const latest = useRef({ key, state, request });
@@ -294,7 +300,11 @@ function useRequest<T>(
       pending.current?.abort();
       const controller = new AbortController();
       pending.current = controller;
-      setState({ key, data, isFetching: true });
+      setState(
+        keepErrorWhileFetching && previous.key === key
+          ? { ...previous, isFetching: true }
+          : { key, data, isFetching: true },
+      );
       try {
         const next = await run(controller.signal, mode, data);
         if (!controller.signal.aborted) setState({ key, data: next });
@@ -305,7 +315,7 @@ function useRequest<T>(
         if (pending.current === controller) pending.current = null;
       }
     },
-    [key],
+    [key, keepErrorWhileFetching],
   );
 
   const refreshed = useRef(generation);

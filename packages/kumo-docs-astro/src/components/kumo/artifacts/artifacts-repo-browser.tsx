@@ -96,10 +96,7 @@ export function ArtifactsRepoContent() {
   const readme = location.file ? undefined : repoState.readmePath;
   const listing = Boolean(props.tree) && !tree?.data && !tree?.error;
   const asReadme =
-    !(queries.paths?.error && !queries.paths.data) &&
-    Boolean(props.file) &&
-    !location.file &&
-    (readme !== undefined || listing);
+    Boolean(props.file) && !location.file && (readme !== undefined || listing);
   // From `lg`, the tree sits beside the view; below, the file bar opens it.
   return (
     <div className="@min-[1024px]/artifacts:grid @min-[1024px]/artifacts:grid-cols-[16rem_minmax(0,1fr)]">

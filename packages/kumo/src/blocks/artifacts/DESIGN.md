@@ -46,7 +46,9 @@ The list and repository switcher load when mounted. The active repository shares
 metadata, refs and history between the header and content. The tree identifies
 a folder's README and the file loader reads it. Opening its Code tab reuses that
 result. The full path index loads only for a visible tree, sheet or finder.
-If the index fails, the folder listing remains usable.
+If the index fails, the sidebar or file sheet shows the current folder's
+entries and a retry button below the error. The open file or README stays
+in place while the tree recovers.
 
 Polling skips busy requests. On a failed refresh or next page, the current rows
 stay visible and retry repeats the failed operation. Additional history pages
