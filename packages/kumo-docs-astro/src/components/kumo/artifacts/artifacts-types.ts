@@ -1,14 +1,8 @@
 import type { ReactNode } from "react";
 
 /**
- * Data shapes for the Artifacts block.
- *
- * They are plain structural types, written to accept what
- * `@cloudflare/artifacts-sdk` returns without importing it: an SDK
- * `QueryState` fits `ArtifactsResource`, `useCommits()` fits
- * `ArtifactsListResource` (pass `loadOlder` as `loadMore`), and the SDK's
- * repo, commit, refs, tree entry, file and token types fit the ones below.
- * Fields the block does not read are left out, so any superset works.
+ * Structural types for the fields the Artifacts block reads. Loaders can return
+ * additional metadata without an adapter.
  */
 
 /** An error the block can show. Any `Error` fits. */
@@ -21,27 +15,7 @@ export interface ArtifactsError {
   code?: string | number;
 }
 
-/**
- * One thing that loads. The block reads `data` when it is there, shows
- * `error` with a Try again button that calls `refetch`, and shows a loading
- * state while `isLoading` is true and there is no data yet.
- *
- * An SDK `QueryState<T>` fits as is.
- */
-export interface ArtifactsResource<T> {
-  /** The loaded value. Keep the previous value while a refetch runs. */
-  data?: T | undefined;
-  /** Why loading failed. With `data` still set, the block shows both. */
-  error?: ArtifactsError | null;
-  /** True while the first load runs. */
-  isLoading?: boolean;
-  /** True while any load runs, including refetch and the next page. */
-  isFetching?: boolean;
-  /** Loads again. Shown as "Try again" next to an error. */
-  refetch?: () => void;
-}
-
-/** One page of a list, as the SDK returns it. */
+/** One page of a list. */
 export interface ArtifactsPage<T> {
   items: readonly T[];
   /** Pass it back to get the next page, for cursor-paged APIs. */
@@ -52,20 +26,12 @@ export interface ArtifactsPage<T> {
   totalCount?: number;
 }
 
-/** A list that can grow. `useCommits()` fits once `loadOlder` is passed as `loadMore`. */
-export interface ArtifactsListResource<T> extends ArtifactsResource<
-  ArtifactsPage<T>
-> {
-  /** Appends the next page to `data.items`. Called by "Load more". */
-  loadMore?: () => void;
-}
-
-/** A repository. The SDK's `ArtifactRepo` and `ArtifactRepoListItem` fit. */
+/** A repository. */
 export interface ArtifactsRepo {
   name: string;
-  description?: string | null;
+  description?: string | null | undefined;
   /** Stored metadata; prefer `ArtifactsRefs.defaultBranch`. */
-  default_branch?: string;
+  default_branch?: string | undefined;
   /** ISO 8601. `null` when nothing has been pushed yet. */
   last_push_at?: string | null;
   /** Fork or import source, such as `https://github.com/owner/repo`. */
@@ -73,7 +39,7 @@ export interface ArtifactsRepo {
   /** HTTPS git remote. Needed for the clone commands. */
   remote?: string;
   /** The namespace, for lists across several. */
-  namespace?: string;
+  namespace?: string | undefined;
 }
 
 /** A git author or committer. */
@@ -82,7 +48,7 @@ export interface ArtifactsPerson {
   email: string;
 }
 
-/** A commit. The SDK's `ArtifactCommit` fits. */
+/** A commit. */
 export interface ArtifactsCommit {
   hash: string;
   message: string;
@@ -101,7 +67,7 @@ export interface ArtifactsRef {
   hash: string;
 }
 
-/** Branches and tags. The SDK's `ArtifactRefs` fits. */
+/** Branches and tags. */
 export interface ArtifactsRefs {
   /** The branch git `HEAD` points to. `null` for an empty repository. */
   defaultBranch: string | null;
@@ -116,7 +82,7 @@ export type ArtifactsTreeEntryType =
   | "gitlink"
   | "exec";
 
-/** One entry of a folder. The SDK's `ArtifactTreeEntry` fits. */
+/** One entry of a folder. */
 export interface ArtifactsTreeEntry {
   name: string;
   type: ArtifactsTreeEntryType;
@@ -124,7 +90,7 @@ export interface ArtifactsTreeEntry {
   mode?: string;
 }
 
-/** A file's contents. The SDK's `ArtifactFileResult` fits. */
+/** A file's contents. */
 export interface ArtifactsFile {
   /** Path from the repository root. */
   path: string;
@@ -139,10 +105,10 @@ export interface ArtifactsFile {
    * Without it, text files download as their decoded text, and binary files
    * and images show a note instead of a preview or Download.
    */
-  url?: string;
+  url?: string | undefined;
 }
 
-/** A file a commit touched. The SDK's `ArtifactDiffFile` fits; the block never reads its patch. */
+/** A file a commit touched. The block only reads paths and status. */
 export interface ArtifactsChangedFile {
   path: string;
   oldPath?: string;
@@ -150,8 +116,7 @@ export interface ArtifactsChangedFile {
 }
 
 /**
- * One commit and, when known, the files it touched. The SDK's
- * `ArtifactCommitDiff` fits, or pass `{ commit }` alone.
+ * One commit and, when known, the files it touched.
  */
 export interface ArtifactsCommitDetail {
   commit: ArtifactsCommit;
@@ -169,7 +134,7 @@ export interface ArtifactsCommitDetail {
 
 export type ArtifactsTokenScope = "read" | "write";
 
-/** A repository token's metadata. The SDK's `ArtifactToken` fits. */
+/** A repository token's metadata. */
 export interface ArtifactsToken {
   id: string;
   scope: ArtifactsTokenScope;
@@ -180,7 +145,7 @@ export interface ArtifactsToken {
   expires_at: string;
 }
 
-/** A token just minted. The SDK's `CreateTokenResult` fits. */
+/** A token just minted. */
 export interface ArtifactsNewToken {
   /** Put into the copied clone command's one-off header; never shown on screen. */
   plaintext: string;
@@ -205,7 +170,7 @@ export interface ArtifactsCreateLocation {
   /** Start on Import instead of Empty. */
   mode?: "empty" | "import";
   /** With several namespaces: the one to create in. */
-  namespace?: string;
+  namespace?: string | undefined;
   /** Always empty, so `location?.repo` reads without narrowing. */
   repo?: undefined;
 }
@@ -215,7 +180,7 @@ export interface ArtifactsRepoLocation {
   /** Leave it out; it tells a repository from the create form. */
   view?: "repo";
   /** With several namespaces: the repository's namespace. Filled in from the current one when left out. */
-  namespace?: string;
+  namespace?: string | undefined;
   repo: string;
   /** Default `"files"`. */
   tab?: ArtifactsTab;
@@ -229,7 +194,7 @@ export interface ArtifactsRepoLocation {
    * Show the open file's Code instead of its Preview (`plain=1` in
    * `formatLocation`, as on GitHub). Only files with a Preview read it.
    */
-  plain?: boolean;
+  plain?: boolean | undefined;
   /** The open commit, on the commits tab. */
   commit?: string | null;
 }
@@ -241,14 +206,14 @@ export interface ArtifactsCreateRepoInput {
   /** Where to create it: the root's namespace, or the one picked in the form. */
   namespace: string;
   name: string;
-  description?: string;
+  description?: string | undefined;
   /** Import only. */
-  url?: string;
+  url?: string | undefined;
   /** Import only. The remote's default branch when left out. */
-  branch?: string;
+  branch?: string | undefined;
 }
 
-/** The repository an action is about, for roots with several namespaces. */
+/** The repository for a loader or action. An empty namespace uses the server default. */
 export interface ArtifactsRepoTarget {
   namespace: string;
   repo: string;
@@ -281,7 +246,7 @@ export interface ArtifactsAuthor {
 export interface ArtifactsCloneInput {
   repo: ArtifactsRepo;
   remote: string;
-  namespace?: string;
+  namespace?: string | undefined;
   /**
    * A token minted when the user copies the clone command. `defaultCloneCommands`
    * puts it in `git`'s one-off header so it is not written to `.git/config`.
@@ -299,7 +264,7 @@ export interface ArtifactsCloneCommands {
  * Which files a preview is for. Names and extensions ignore case. When
  * several previews match, the most specific wins: a name, then the longest
  * extension (`geo.json` before `json`), then `test` alone. On a tie a
- * preview you add wins over a built-in.
+ * later entry in the preview list wins.
  */
 export interface ArtifactsPreviewMatch {
   /** Whole file names, such as `"Dockerfile"` or `"package.json"`. */
@@ -321,10 +286,10 @@ export interface ArtifactsPreviewInput {
   /** The file's text. Empty for binary files. */
   text: string;
   /** Where the raw bytes are (`ArtifactsFile.url`), when the loader gave one. Fetch it for bytes. */
-  url?: string;
+  url?: string | undefined;
   /** Bytes. */
   size: number;
-  /** The loaded file, as the `file` prop gave it. */
+  /** The file returned by the loader. */
   file: ArtifactsFile;
   /**
    * Where a link in the file points inside the repository, as written
@@ -336,11 +301,11 @@ export interface ArtifactsPreviewInput {
 }
 
 /**
- * A Preview for some kind of file, shown next to its Code (`renderCode`).
- * Built-ins are in `ARTIFACTS_DEFAULT_PREVIEWS`; see `previews`.
+ * A Preview for some kind of file, shown next to its Code .
+ * Edit the list in artifacts-previews.tsx to add or remove formats.
  */
 export interface ArtifactsPreview {
-  /** Names the preview: its key in `previews`, and `data-preview` on the file view. */
+  /** Names the preview: its identifier in `data-preview` on the file view. */
   id: string;
   /** Which files it previews. */
   match: ArtifactsPreviewMatch;
@@ -362,30 +327,166 @@ export interface ArtifactsPreview {
   render: (input: ArtifactsPreviewInput) => ReactNode;
 }
 
-/** The built-in previews' ids: the keys `previews` autocompletes. */
-export type ArtifactsPreviewId =
-  | "markdown"
-  | "svg"
-  | "image"
-  | "csv"
-  | "json"
-  | "pdf"
-  | "audio"
-  | "video"
-  | "html";
+/** What the repository list loader gets: the namespaces to list. */
+export interface ArtifactsReposArgs {
+  /** All namespaces on the root. Empty when the root has no `namespace`. */
+  namespaces: readonly string[];
+}
 
-/**
- * One entry of `previews`. For a built-in: `false` turns it off, `true`
- * turns it on (for opt-in ones such as `html`), a render function replaces
- * how it draws, and an object is merged over it (`{ maxBytes }`). For a new
- * id: an object with `match` and `render`.
- */
-export type ArtifactsPreviewSetting =
-  | boolean
-  | ArtifactsPreview["render"]
-  | Partial<Omit<ArtifactsPreview, "id">>;
+/** What a loader for a ref of a repository gets. `ref` is `""` for the default branch. */
+export interface ArtifactsRefArgs extends ArtifactsRepoTarget {
+  ref: string;
+}
+/** What a folder or file loader gets. `path` is from the repository root. */
+export interface ArtifactsPathArgs extends ArtifactsRefArgs {
+  path: string;
+}
+/** What a commit loader gets. */
+export interface ArtifactsCommitArgs extends ArtifactsRepoTarget {
+  hash: string;
+}
+/** What `loadAuthors` gets: the authors on screen it has not been asked about yet. */
+export interface ArtifactsAuthorsArgs {
+  people: readonly ArtifactsPerson[];
+}
+/** What a list loader gets on top: where the next page starts. */
+export interface ArtifactsPageArgs {
+  /** Items already loaded. `0` for the first page. */
+  offset: number;
+  /** The `cursor` the last page returned, if any. */
+  cursor?: string | undefined;
+}
 
-/** Previews by id, merged over `ARTIFACTS_DEFAULT_PREVIEWS`. See `previews`. */
-export type ArtifactsPreviews = {
-  [id in ArtifactsPreviewId]?: ArtifactsPreviewSetting;
-} & { [id: string]: ArtifactsPreviewSetting | undefined };
+/** Abort `signal` fires once the block no longer needs the result. */
+export type ArtifactsLoader<T, Args> = (
+  args: Args,
+  options: { signal: AbortSignal },
+) => Promise<T>;
+
+/** A list loader returns one page; return a `cursor` to get it back for the next page. */
+export type ArtifactsListLoader<T, Args> = ArtifactsLoader<
+  ArtifactsPage<T>,
+  Args & ArtifactsPageArgs
+>;
+
+/** How a navigation happened. */
+export interface ArtifactsNavigateDetails {
+  /**
+   * True when the move corrects the last one (a link that named a folder as
+   * a file), so a router should replace the history entry instead of adding
+   * one.
+   */
+  replace: boolean;
+}
+
+/** Props for the local code view. */
+export interface ArtifactsRenderCodeInput {
+  /** Path from the repository root; its extension names the language. */
+  path: string;
+  contents: string;
+  /** `contents` split into lines, without a trailing empty line. */
+  lines: string[];
+  /**
+   * The file is long, so `contents` and `lines` hold only its start; the
+   * block shows "Show all" under it.
+   */
+  truncated: boolean;
+}
+
+/** Spread bound async functions directly onto Artifacts. Omit unavailable operations. */
+export interface ArtifactsLoaders {
+  /** The repository list. Return a page with `hasMore` for paging. */
+  repos?: ArtifactsListLoader<ArtifactsRepo, ArtifactsReposArgs>;
+  /** The open repository. */
+  repo?: ArtifactsLoader<ArtifactsRepo, ArtifactsRepoTarget>;
+  /** Branches and tags for the ref picker. */
+  refs?: ArtifactsLoader<ArtifactsRefs, ArtifactsRepoTarget>;
+  /**
+   * The open folder's entries at the selected ref. Resolve the folder by
+   * path, including the empty path for the repository root.
+   */
+  tree?: ArtifactsLoader<readonly ArtifactsTreeEntry[], ArtifactsPathArgs>;
+  /** Read a single file, including the README found in a folder. */
+  file?: ArtifactsLoader<ArtifactsFile, ArtifactsPathArgs>;
+  /** Every file path at `location.ref`. Loaded when the sidebar, file sheet or finder needs it. */
+  paths?: ArtifactsLoader<readonly string[], ArtifactsRefArgs>;
+  /**
+   * History at `location.ref`, newest first. Shows the Commits tab and the
+   * head commit over the file list. Later pages use the newest commit's hash
+   * as `ref`, so a push while paging does not repeat commits.
+   */
+  commits?: ArtifactsListLoader<ArtifactsCommit, ArtifactsRefArgs>;
+  /**
+   * The open commit (`location.commit`), with the files it touched. Left out,
+   * a commit from `commits` shows without its files.
+   */
+  commit?: ArtifactsLoader<ArtifactsCommitDetail, ArtifactsCommitArgs>;
+  /**
+   * The repository's tokens as an array or page. Shows the Tokens tab.
+   */
+  tokens?: ArtifactsLoader<
+    readonly ArtifactsToken[] | ArtifactsPage<ArtifactsToken>,
+    ArtifactsRepoTarget
+  >;
+}
+
+export interface ArtifactsProps extends ArtifactsLoaders {
+  /** Omit to use the server's default. Several namespaces share one list. */
+  namespace?: string | readonly string[];
+  className?: string;
+  /** Refresh visible data while the page is active. Off by default. */
+  refreshInterval?: number;
+  /**
+   * Where the block is: a repository and the place in it, `{ view: "create" }`
+   * for the create form, or `null` for the repository list. Pass it with
+   * `onLocationChange` to keep it in your own state or router. Left out, the
+   * block keeps track itself.
+   */
+  location?: ArtifactsLocation | null;
+  /** Where an uncontrolled block starts. Default `null`, the repository list. */
+  defaultLocation?: ArtifactsLocation | null;
+  /**
+   * Called whenever the user goes somewhere else, before the block shows it.
+   * Use it to update your router or application state.
+   */
+  onLocationChange?: (
+    location: ArtifactsLocation | null,
+    details: ArtifactsNavigateDetails,
+  ) => void;
+  /**
+   * Builds the URL for a location. With it, every place the block links to
+   * renders as a real link (through Kumo's `LinkProvider`), so it can be
+   * opened in a new tab or copied. A plain click still goes through
+   * `onLocationChange`. Without it, links render as buttons.
+   */
+  getHref?: (location: ArtifactsLocation | null) => string;
+  /** Shows "New repository". Resolve with the new repo to open it. Reject to show the error. */
+  onCreateRepo?: (input: ArtifactsCreateRepoInput) => Promise<{ name: string }>;
+  /** Enable importing a repository from an HTTPS remote. */
+  onImportRepo?: (input: ArtifactsCreateRepoInput) => Promise<{ name: string }>;
+  /** Shows Fork. `name` is the new repo's, in the source's namespace. Resolve with the fork to open it. */
+  onForkRepo?: (
+    name: string,
+    source: ArtifactsRepoTarget,
+  ) => Promise<{ name: string }>;
+  /** Shows Delete. Resolve once the repository is gone; the block goes back to the list. */
+  onDeleteRepo?: (repo: string, target: ArtifactsRepoTarget) => Promise<void>;
+  /**
+   * Shows the Clone button and mints a short-lived token when the user clicks
+   * "Copy clone command". Omit when the user cannot clone the repository:
+   * the clone button renders nothing without it. Mint the token on your
+   * server, after checking the user may use the repo.
+   */
+  onCreateToken?: (
+    scope: ArtifactsTokenScope,
+    target: ArtifactsRepoTarget,
+  ) => Promise<ArtifactsNewToken>;
+  /**
+   * Mint read-write tokens in the clone popover. When `true`, cloning mints
+   * with `"write"` scope (read & write). Default `false` (`"read"` scope,
+   * read-only).
+   */
+  allowWriteTokens?: boolean;
+  /** Shows Revoke on active tokens. */
+  onRevokeToken?: (id: string, target: ArtifactsRepoTarget) => Promise<void>;
+}

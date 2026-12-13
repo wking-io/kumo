@@ -260,7 +260,7 @@ export function isBlockSourceFile(file: string): boolean {
 /**
  * Get the files `kumo add` copies for a block: the main file first, then any
  * other source files in the block's directory (for blocks split over several
- * files), then stories. Tests stay in the Kumo repo: they import Kumo's test
+ * files). Tests and stories stay in the Kumo repo: they import Kumo's test
  * tooling (`vite-plus/test`), which an app that installs the block lacks.
  * Returns paths relative to the blocks directory.
  */
@@ -273,15 +273,6 @@ export function getBlockFiles(blockDir: string, dirName: string): string[] {
     .sort();
   for (const file of others) {
     files.push(`${dirName}/${file}`);
-  }
-
-  // Check for stories
-  const storiesPath = join(blockDir, dirName, `${dirName}.stories.tsx`);
-  try {
-    readFileSync(storiesPath);
-    files.push(`${dirName}/${dirName}.stories.tsx`);
-  } catch {
-    // Stories file doesn't exist
   }
 
   return files;

@@ -1,37 +1,34 @@
 import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from "react";
-import {
   CaretDownIcon,
   CaretRightIcon,
   FileIcon,
   FolderIcon,
   TreeViewIcon,
 } from "@phosphor-icons/react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import { Button } from "../../components/button";
 import { LayerDialog } from "../../components/layer-dialog";
 import { Popover } from "../../components/popover";
 import { cn } from "../../utils/cn";
+import { ArtifactsLink, useArtifacts, useFileIndex } from "./artifacts-context";
+import { useCurrentRef } from "./artifacts-refs";
 import {
-  ArtifactsLink,
+  ArtifactsErrorBanner,
   ArtifactsSheetGroup,
   ArtifactsSheetSearch,
   ArtifactsSkeletonText,
+  onRowKeyDown,
   resourceState,
   SHEET_BODY_CLASSES,
   SHEET_ROW_CLASSES,
   SKELETON_WIDTHS,
-  onRowKeyDown,
-  renderPart,
-  useArtifacts,
-  useNeed,
-  type PartProps,
-} from "./artifacts-context";
-import { useCurrentRef } from "./artifacts-refs";
+} from "./artifacts-shared";
 import {
   baseName,
   findPaths,
@@ -59,7 +56,7 @@ function buildTree(paths: readonly string[]): TreeFolder {
       }
       folder = next;
     }
-    folder.files.push(parts[parts.length - 1]);
+    folder.files.push(parts[parts.length - 1]!);
   }
   return root;
 }
@@ -77,21 +74,72 @@ const byName = (a: string, b: string) =>
 /** Entries one folder shows before "use Find a file", like the folder view. */
 const MAX_TREE_ENTRIES = 1000;
 
+/** The desktop tree and mobile sheet show the same sorted, capped rows. */
+function folderEntries(folder: TreeFolder) {
+  const folders = [...folder.folders.keys()];
+  const files = [...folder.files];
+  folders.sort(byName);
+  files.sort(byName);
+  return {
+    folders: folders.slice(0, MAX_TREE_ENTRIES),
+    files: files.slice(0, Math.max(0, MAX_TREE_ENTRIES - folders.length)),
+    extra: folders.length + files.length - MAX_TREE_ENTRIES,
+  };
+}
+
 const TREE_ROW_CLASSES =
   "flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md py-1 pr-2 text-left text-sm text-kumo-default no-underline hover:bg-kumo-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-brand data-current:bg-kumo-tint data-current:font-medium data-shown:bg-kumo-tint data-shown:font-medium";
 
 /** Indent per level; no token fits a depth-based inset. */
 const indent = (depth: number) => ({ paddingLeft: 8 + depth * 14 });
 
-export interface ArtifactsFileTreeProps extends PartProps<{
-  /** The open file, if any. */
-  file: string | null | undefined;
-}> {
+/** A failed full index need not prevent navigation within the current folder. */
+function FolderLinks({ onPick }: { onPick?: () => void }) {
+  const { queries, location, props, labels } = useArtifacts();
+  if (!location || !props.tree) return null;
+  const { repo, ref, path } = location;
+  const tree = queries.tree;
+  return (
+    resourceState(tree, {
+      title: path ? labels.openFolderFailed(path) : labels.listFilesFailed,
+    }) ?? (
+      <ul className="m-0 list-none p-0" data-artifacts-rows="">
+        {tree?.data?.slice(0, MAX_TREE_ENTRIES).map((entry) => {
+          const folder = entry.type === "tree";
+          if (entry.type === "gitlink" || (!folder && !props.file)) return null;
+          const target = joinPath(path, entry.name);
+          const Icon = folder ? FolderIcon : FileIcon;
+          return (
+            <li key={entry.name}>
+              <ArtifactsLink
+                to={
+                  folder
+                    ? { repo, ref, path: target }
+                    : { repo, ref, file: target }
+                }
+                onClick={onPick}
+                onKeyDown={onRowKeyDown}
+                data-artifacts-row=""
+                className={cn(onPick ? SHEET_ROW_CLASSES : TREE_ROW_CLASSES)}
+              >
+                <Icon className="size-4 shrink-0" />
+                <span className="truncate">{entry.name}</span>
+              </ArtifactsLink>
+            </li>
+          );
+        })}
+      </ul>
+    )
+  );
+}
+
+export interface ArtifactsFileTreeProps {
+  className?: string;
   /**
    * The file to mark as showing. Default `location.file`; a layout that
    * shows a folder's README beside the tree passes the README's path.
    */
-  current?: string;
+  current?: string | undefined;
 }
 
 /**
@@ -103,11 +151,10 @@ export interface ArtifactsFileTreeProps extends PartProps<{
 export function ArtifactsFileTree({
   current,
   className,
-  render,
 }: ArtifactsFileTreeProps) {
   const { location, props, labels } = useArtifacts();
-  useNeed("paths");
-  const paths = props.paths?.data;
+  const pathIndex = useFileIndex();
+  const paths = pathIndex?.data;
   const tree = useMemo(() => buildTree(paths ?? []), [paths]);
   const file = current ?? location?.file;
   // The open file's folders, or the open folder and its parents.
@@ -135,7 +182,7 @@ export function ArtifactsFileTree({
     }
   }, [file, paths]);
 
-  if (!location || !props.has.paths) return null;
+  if (!location || !props.paths) return null;
   const toggle = (path: string, next = !open.has(path)) =>
     setOpen((was) => {
       const set = new Set(was);
@@ -145,12 +192,10 @@ export function ArtifactsFileTree({
     });
 
   const level = (folder: TreeFolder, base: string, depth: number) => {
-    const folders = [...folder.folders.keys()].sort(byName);
-    const files = [...folder.files].sort(byName);
-    const extra = folders.length + files.length - MAX_TREE_ENTRIES;
+    const { folders, files, extra } = folderEntries(folder);
     return (
       <>
-        {folders.slice(0, MAX_TREE_ENTRIES).map((name) => {
+        {folders.map((name) => {
           const path = base ? `${base}/${name}` : name;
           const expanded = open.has(path);
           return (
@@ -194,32 +239,30 @@ export function ArtifactsFileTree({
             </li>
           );
         })}
-        {files
-          .slice(0, Math.max(0, MAX_TREE_ENTRIES - folders.length))
-          .map((name) => {
-            const path = base ? `${base}/${name}` : name;
-            return (
-              <li key={`f:${name}`}>
-                <ArtifactsLink
-                  to={{ repo: location.repo, ref: location.ref, file: path }}
-                  // Focus stays here, so the next file is one key away.
-                  focus={false}
-                  data-shown={
-                    current !== undefined && path === current ? "" : undefined
-                  }
-                  data-artifacts-row=""
-                  onKeyDown={onRowKeyDown}
-                  className={TREE_ROW_CLASSES}
-                  style={indent(depth)}
-                >
-                  {/* Lines up with the folder names after their caret. */}
-                  <span className="size-3 shrink-0" />
-                  <FileIcon className="size-4 shrink-0 text-kumo-subtle" />
-                  <span className="truncate">{name}</span>
-                </ArtifactsLink>
-              </li>
-            );
-          })}
+        {files.map((name) => {
+          const path = base ? `${base}/${name}` : name;
+          return (
+            <li key={`f:${name}`}>
+              <ArtifactsLink
+                to={{ repo: location.repo, ref: location.ref, file: path }}
+                // Focus stays here, so the next file is one key away.
+                focus={false}
+                data-shown={
+                  current !== undefined && path === current ? "" : undefined
+                }
+                data-artifacts-row=""
+                onKeyDown={onRowKeyDown}
+                className={TREE_ROW_CLASSES}
+                style={indent(depth)}
+              >
+                {/* Lines up with the folder names after their caret. */}
+                <span className="size-3 shrink-0" />
+                <FileIcon className="size-4 shrink-0 text-kumo-subtle" />
+                <span className="truncate">{name}</span>
+              </ArtifactsLink>
+            </li>
+          );
+        })}
         {extra > 0 && (
           <li
             className="py-1 pr-2 text-xs text-kumo-subtle"
@@ -232,34 +275,40 @@ export function ArtifactsFileTree({
     );
   };
 
-  return renderPart("nav", {
-    render,
-    className,
-    baseClassName: "overflow-y-auto p-1.5",
-    state: { file },
-    props: {
-      ref: box,
-      "aria-label": labels.files,
-      "data-artifacts-part": "file-tree",
-      "aria-busy": paths ? undefined : true,
-      children: paths ? (
+  return (
+    <nav
+      ref={box}
+      aria-label={labels.files}
+      data-artifacts-part="file-tree"
+      aria-busy={(!paths && !pathIndex?.error) || undefined}
+      className={cn("overflow-y-auto p-1.5", className)}
+    >
+      {pathIndex?.error && (
+        <ArtifactsErrorBanner
+          title={labels.readFileListFailed}
+          error={pathIndex.error}
+          onRetry={pathIndex.refetch}
+        />
+      )}
+      {!paths && pathIndex?.error && location.file && <FolderLinks />}
+      {paths ? (
         <ul className="relative m-0 list-none p-0" data-artifacts-rows="">
           {level(tree, "", 0)}
         </ul>
       ) : (
-        // Rows the height of the real ones, so nothing moves when they come.
-        <div aria-hidden className="grid">
-          {SKELETON_WIDTHS.slice(0, 8).map((width, index) => (
-            <div key={index} className="py-1 pr-2" style={indent(0)}>
-              <ArtifactsSkeletonText width={width} delay={index * 0.08} />
-            </div>
-          ))}
-        </div>
-      ),
-    },
-  });
+        !pathIndex?.error && (
+          <div aria-hidden className="grid">
+            {SKELETON_WIDTHS.slice(0, 8).map((width, index) => (
+              <div key={index} className="py-1 pr-2" style={indent(0)}>
+                <ArtifactsSkeletonText width={width} delay={index * 0.08} />
+              </div>
+            ))}
+          </div>
+        )
+      )}
+    </nav>
+  );
 }
-ArtifactsFileTree.displayName = "Artifacts.FileTree";
 
 /**
  * From `sm` to `lg`, where the tree has no column: a button in the file bar
@@ -275,7 +324,7 @@ export function ArtifactsFileTreeButton() {
     setShown(file);
     setOpen(false);
   }
-  if (!props.has.paths) return null;
+  if (!props.paths) return null;
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
@@ -284,7 +333,7 @@ export function ArtifactsFileTreeButton() {
             size="sm"
             shape="square"
             variant="ghost"
-            className="shrink-0 max-sm:hidden lg:hidden"
+            className="shrink-0 @max-[640px]/artifacts:hidden @min-[1024px]/artifacts:hidden"
             icon={<TreeViewIcon />}
             aria-label={labels.files}
             title={labels.files}
@@ -314,7 +363,7 @@ export function ArtifactsFileTreeButton() {
  * picking a file closes it. Reads `paths`; without it, renders nothing.
  */
 export function ArtifactsFileSheet({ className }: { className?: string }) {
-  const { location, props, labels, repoState } = useArtifacts();
+  const { queries, location, props, labels, repoState } = useArtifacts();
   const [open, setOpen] = useState(false);
   // Picking a file sends focus into it, so closing must not pull it back.
   const picked = useRef(false);
@@ -327,13 +376,13 @@ export function ArtifactsFileSheet({ className }: { className?: string }) {
     setShown(place);
     setOpen(false);
   }
-  if (!location || !props.has.paths) return null;
+  if (!location || !props.paths) return null;
   // A folder shows its README as the open file, so the button names that.
   const file = location.file ?? repoState.readmePath;
   const path = file ?? location.path;
   const folder = parentPath(path);
   const name = baseName(path) || location.repo;
-  const count = props.paths?.data?.length;
+  const count = queries.paths?.data?.length;
 
   return (
     <>
@@ -383,7 +432,6 @@ export function ArtifactsFileSheet({ className }: { className?: string }) {
     </>
   );
 }
-ArtifactsFileSheet.displayName = "Artifacts.FileSheet";
 
 /** Mounted while the sheet is open, so `paths` loads on first open and the sheet starts fresh each time. */
 function FileSheetBody({
@@ -396,9 +444,9 @@ function FileSheetBody({
   current: string | undefined;
   onPick: () => void;
 }) {
-  const { location, props, labels, recentFiles } = useArtifacts();
-  useNeed("paths");
-  const paths = props.paths?.data;
+  const { location, labels, recentFiles } = useArtifacts();
+  const pathIndex = useFileIndex();
+  const paths = pathIndex?.data;
   const known = useMemo(() => new Set(paths), [paths]);
   const tree = useMemo(() => buildTree(paths ?? []), [paths]);
   const [dir, setDir] = useState(start);
@@ -413,7 +461,19 @@ function FileSheetBody({
   }, [dir]);
   if (!location) return null;
 
-  const pending = resourceState(props.paths, {
+  if (pathIndex?.error && !paths) {
+    return (
+      <div className={SHEET_BODY_CLASSES}>
+        <ArtifactsErrorBanner
+          title={labels.readFileListFailed}
+          error={pathIndex.error}
+          onRetry={pathIndex.refetch}
+        />
+        <FolderLinks onPick={onPick} />
+      </div>
+    );
+  }
+  const pending = resourceState(pathIndex, {
     title: labels.readFileListFailed,
     loadingLabel: labels.readingFileList,
     skeleton: (
@@ -476,9 +536,7 @@ function FileSheetBody({
   const recent = recentFiles
     .filter((path) => path !== current && known.has(path))
     .slice(0, 3);
-  const folders = [...folder.folders.keys()].sort(byName);
-  const files = [...folder.files].sort(byName);
-  const extra = folders.length + files.length - MAX_TREE_ENTRIES;
+  const { folders, files, extra } = folderEntries(folder);
 
   return (
     <div className={SHEET_BODY_CLASSES}>
@@ -543,7 +601,7 @@ function FileSheetBody({
                 })}
               </nav>
               <ul className="m-0 list-none p-0">
-                {folders.slice(0, MAX_TREE_ENTRIES).map((entry) => (
+                {folders.map((entry) => (
                   <li key={`d:${entry}`}>
                     <button
                       type="button"
@@ -561,9 +619,7 @@ function FileSheetBody({
                     </button>
                   </li>
                 ))}
-                {files
-                  .slice(0, Math.max(0, MAX_TREE_ENTRIES - folders.length))
-                  .map((entry) => fileRow(joinPath(base, entry)))}
+                {files.map((entry) => fileRow(joinPath(base, entry)))}
               </ul>
               {extra > 0 && (
                 <p className="m-0 py-2 text-xs text-kumo-subtle">

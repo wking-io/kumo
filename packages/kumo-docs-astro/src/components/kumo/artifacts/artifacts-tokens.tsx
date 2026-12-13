@@ -1,26 +1,25 @@
-import { useState } from "react";
 import { LockSimpleIcon } from "@phosphor-icons/react";
-import { Badge, Button } from "@cloudflare/kumo";
+import { useState } from "react";
+import { Badge, Button, cn } from "@cloudflare/kumo";
+import {
+  useActionLifetime,
+  useArrivalFocus,
+  useArtifacts,
+} from "./artifacts-context";
 import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
   ArtifactsSkeletonRows,
   ArtifactsSkeletonShape,
   ArtifactsSkeletonText,
+  FOOTER_CLASSES,
   LIST_CLASSES,
-  SKELETON_WIDTHS,
-  renderPart,
   resourceState,
   ROW_CLASSES,
+  SKELETON_WIDTHS,
   staleError,
   statusOf,
-  useArrivalFocus,
-  useArtifacts,
-  useNeed,
-  type ArtifactsStatus,
-  type PartProps,
-} from "./artifacts-context";
-import { FOOTER_CLASSES } from "./artifacts-repo-list";
+} from "./artifacts-shared";
 
 const STATE_BADGE = {
   active: "success",
@@ -44,7 +43,7 @@ function TokenRowSkeleton(index: number) {
         </span>
         <ArtifactsSkeletonText
           size="xs"
-          width={SKELETON_WIDTHS[index]}
+          width={SKELETON_WIDTHS[index]!}
           delay={delay}
         />
       </span>
@@ -52,36 +51,31 @@ function TokenRowSkeleton(index: number) {
         size="xs"
         width={100}
         delay={delay}
-        className="hidden w-28 shrink-0 sm:flex"
+        className="hidden w-28 shrink-0 @min-[640px]/artifacts:flex"
       />
       <ArtifactsSkeletonShape className="h-6.5 w-16 rounded-md" delay={delay} />
     </div>
   );
 }
 
-export interface ArtifactsTokensState {
-  status: ArtifactsStatus;
-  /** Revoked and expired tokens are showing. */
-  showInactive: boolean;
-}
-
-export type ArtifactsTokensProps = PartProps<ArtifactsTokensState>;
+export type ArtifactsTokensProps = { className?: string };
 
 /**
  * The repository's tokens, newest first, with Revoke on active ones when the
  * root has `onRevokeToken`. Revoked and expired tokens start hidden.
  * Reads `tokens`. The block never shows a token's secret here.
  */
-export function ArtifactsTokens({ className, render }: ArtifactsTokensProps) {
-  const { props, labels, target } = useArtifacts();
-  const { tokens, onRevokeToken } = props;
+export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
+  const { queries, props, labels, target } = useArtifacts();
+  const { onRevokeToken } = props;
+  const { tokens } = queries;
+  const active = useActionLifetime();
   const [confirming, setConfirming] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string>();
   const [showInactive, setShowInactive] = useState(false);
-  useNeed("tokens");
   const status = statusOf(tokens, (list) => list.length === 0);
-  const focus = useArrivalFocus(status !== "loading" || !props.has.tokens);
+  const focus = useArrivalFocus(status !== "loading" || !props.tokens);
 
   const revoke = async (id: string) => {
     if (!onRevokeToken || !target) return;
@@ -90,7 +84,7 @@ export function ArtifactsTokens({ className, render }: ArtifactsTokensProps) {
     try {
       await onRevokeToken(id, target);
       setConfirming(null);
-      tokens?.refetch?.();
+      if (active.current) tokens?.refetch?.();
     } catch (cause) {
       setFailure(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -101,13 +95,11 @@ export function ArtifactsTokens({ className, render }: ArtifactsTokensProps) {
   let body = resourceState(tokens, {
     title: labels.loadTokensFailed,
     skeleton: <ArtifactsSkeletonRows count={3} row={TokenRowSkeleton} />,
-    configured: props.has.tokens,
+    configured: Boolean(props.tokens),
   });
   if (!body && tokens?.data) {
-    const all = tokens.data;
-    const newestFirst = [...all].sort((a, b) =>
-      a.created_at < b.created_at ? 1 : -1,
-    );
+    const newestFirst = [...tokens.data];
+    newestFirst.sort((a, b) => b.created_at.localeCompare(a.created_at));
     const inactive = newestFirst.filter((t) => t.state !== "active").length;
     const visible = showInactive
       ? newestFirst
@@ -138,7 +130,7 @@ export function ArtifactsTokens({ className, render }: ArtifactsTokensProps) {
         {visible.length === 0 ? (
           <ArtifactsEmpty
             icon={<LockSimpleIcon size={32} />}
-            title={all.length === 0 ? labels.noTokens : labels.noActiveTokens}
+            title={inactive ? labels.noActiveTokens : labels.noTokens}
             description={labels.noTokensHint}
           />
         ) : (
@@ -179,7 +171,7 @@ export function ArtifactsTokens({ className, render }: ArtifactsTokensProps) {
                     </span>
                   </span>
                   <span
-                    className="hidden max-w-28 truncate font-mono text-xs text-kumo-subtle sm:inline"
+                    className="hidden max-w-28 truncate font-mono text-xs text-kumo-subtle @min-[640px]/artifacts:inline"
                     title={token.id}
                   >
                     {token.id}
@@ -215,17 +207,14 @@ export function ArtifactsTokens({ className, render }: ArtifactsTokensProps) {
     );
   }
 
-  return renderPart("div", {
-    render,
-    className,
-    state: { status, showInactive },
-    props: {
-      ...focus,
-      className: "outline-none",
-      "data-artifacts-part": "tokens",
-      "data-status": status,
-      children: body,
-    },
-  });
+  return (
+    <div
+      {...focus}
+      data-artifacts-part="tokens"
+      data-status={status}
+      className={cn("outline-none", className)}
+    >
+      {body}
+    </div>
+  );
 }
-ArtifactsTokens.displayName = "Artifacts.Tokens";

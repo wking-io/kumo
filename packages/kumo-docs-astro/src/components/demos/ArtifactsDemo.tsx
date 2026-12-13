@@ -6,6 +6,7 @@ import {
   useState,
   type AnchorHTMLAttributes,
   type ComponentProps,
+  type ReactNode,
   type MouseEvent,
 } from "react";
 import ReactMarkdown from "react-markdown";
@@ -14,15 +15,41 @@ import { Badge, Button, LinkProvider, Select, Text } from "@cloudflare/kumo";
 import { CodeHighlighted, ShikiProvider } from "@cloudflare/kumo/code";
 import {
   Artifacts,
+  ArtifactsLayout,
   formatLocation,
   parseLocation,
-  type ArtifactsLabels,
   type ArtifactsLocation,
   type ArtifactsPreviewInput,
-  type ArtifactsPreviews,
+  type ArtifactsPreview,
   type ArtifactsProps,
   type ArtifactsRenderCodeInput,
 } from "../kumo/artifacts/artifacts";
+import {
+  ArtifactsProvider,
+  ArtifactsLink,
+} from "../kumo/artifacts/artifacts-context";
+import {
+  ArtifactsRepoContent,
+  ArtifactsRepoHeader,
+  ArtifactsRepoTabs,
+  ArtifactsPathBar,
+} from "../kumo/artifacts/artifacts-repo-browser";
+import {
+  ArtifactsCloneButton,
+  ArtifactsForkButton,
+} from "../kumo/artifacts/artifacts-actions";
+import {
+  LabelsContext,
+  ARTIFACTS_DEFAULT_LABELS,
+  type ArtifactsLabels,
+} from "../kumo/artifacts/artifacts-labels";
+import { AuthorDirectory } from "../kumo/artifacts/artifacts-authors";
+import { ArtifactsPlainCode, CodeView } from "../kumo/artifacts/artifacts-code";
+import {
+  builtins,
+  previews,
+  FilePreviews,
+} from "../kumo/artifacts/artifacts-previews";
 import {
   DEMO_NAMESPACES,
   createDemoApi,
@@ -33,14 +60,111 @@ import {
   type DemoMode,
 } from "./artifacts-mock";
 
+function starterLoaders() {
+  return {
+    repos: async () => ({ items: [{ name: "docs" }] }),
+    repo: async ({ repo }) => ({ name: repo, default_branch: "main" }),
+    tree: async () => [
+      { name: "README.md", type: "blob" },
+      { name: "config.json", type: "blob" },
+    ],
+    file: async ({ path }) => ({
+      path,
+      file: {
+        contents:
+          path === "README.md"
+            ? "# First repository\n\nOpen [config.json](config.json)."
+            : JSON.stringify({ theme: "light" }, null, 2),
+      },
+    }),
+    commits: async () => ({
+      items: [
+        {
+          hash: "abc123456789",
+          message: "Add example configuration",
+          author: { name: "Sam", email: "sam@example.com" },
+          committedAt: "2026-12-01T12:00:00Z",
+        },
+      ],
+    }),
+  } satisfies ArtifactsProps;
+}
+
+/** @standalone */
+export function ArtifactsStarterDemo() {
+  return <Artifacts {...starterLoaders()} />;
+}
+
+/** @standalone */
+export function ArtifactsRepositoryDemo() {
+  return (
+    <Artifacts
+      defaultLocation={{ repo: "docs" }}
+      tree={async () => [
+        { name: "README.md", type: "blob" },
+        { name: "notes.txt", type: "blob" },
+      ]}
+      file={async ({ path }) => ({
+        path,
+        file: { contents: path === "README.md" ? "# Project notes" : "Hello" },
+      })}
+    />
+  );
+}
+
+/** @standalone */
+export function ArtifactsHashDemo() {
+  const [location, setLocation] = useState<ArtifactsLocation | null>(null);
+  const [message, setMessage] = useState("");
+  const [repos, setRepos] = useState([
+    { namespace: "alpha", name: "docs" },
+    { namespace: "beta", name: "docs" },
+  ]);
+  useEffect(() => {
+    const read = () => setLocation(parseLocation(window.location.hash));
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+  return (
+    <>
+      <output>{message}</output>
+      <Artifacts
+        namespace={["alpha", "beta"]}
+        repos={async () => ({ items: repos })}
+        repo={async ({ namespace, repo }) => ({ name: repo, namespace })}
+        tree={async () => [{ name: "README.md", type: "blob" }]}
+        file={async ({ namespace, repo, path }) => ({
+          path,
+          file: { contents: `# ${namespace}/${repo}` },
+        })}
+        onForkRepo={async (name, source) => {
+          setMessage(
+            `Forked ${source.namespace}/${source.repo} into ${source.namespace}/${name}`,
+          );
+          setRepos((rows) => [...rows, { name, namespace: source.namespace }]);
+          return { name };
+        }}
+        location={location}
+        getHref={(next) => `#${formatLocation(next)}`}
+        onLocationChange={(next, { replace }) => {
+          const hash = `#${formatLocation(next)}`;
+          if (replace) window.history.replaceState(null, "", hash);
+          else window.history.pushState(null, "", hash);
+          setLocation(next);
+        }}
+      />
+    </>
+  );
+}
+
 /** Every data prop and action, wired to the made-up API. */
-function demoProps(api: DemoApi): Partial<ArtifactsProps> {
+function demoProps(api: DemoApi): ArtifactsProps {
   return {
     repos: api.repos,
     repo: api.repo,
     refs: api.refs,
     tree: api.tree,
-    readme: api.file,
     file: api.file,
     paths: api.paths,
     commits: api.commits,
@@ -54,9 +178,8 @@ function demoProps(api: DemoApi): Partial<ArtifactsProps> {
       api.createToken(target.repo, scope, target.namespace),
     onRevokeToken: (id, target) =>
       api.revokeToken(target.repo, id, target.namespace),
-    allowImport: true,
+    onImportRepo: api.createRepo,
     allowWriteTokens: true,
-    getAuthor: demoGetAuthor,
   };
 }
 
@@ -100,9 +223,9 @@ export function ArtifactsHeroDemo() {
       ),
     [],
   );
-  const authorProps: Partial<ArtifactsProps> =
+  const authors =
     avatars === "default"
-      ? { getAuthor: undefined }
+      ? {}
       : avatars === "static"
         ? { getAuthor: demoGetAuthorWithPhotos }
         : { getAuthor: demoGetAuthor, loadAuthors };
@@ -137,62 +260,30 @@ export function ArtifactsHeroDemo() {
         )}
       </div>
       {/* A new API means new loaders: key the root so it loads again. */}
-      <Artifacts
-        key={`${mode}:${avatars}`}
-        {...demoProps(api)}
-        {...authorProps}
-        namespace={DEMO_NAMESPACES}
-        location={location}
-        onLocationChange={setLocation}
-        className="min-h-[560px]"
-      />
+      <AuthorDirectory.Provider value={authors}>
+        <Artifacts
+          key={`${mode}:${avatars}`}
+          {...demoProps(api)}
+          namespace={DEMO_NAMESPACES}
+          location={location}
+          onLocationChange={setLocation}
+          className="min-h-[560px]"
+        />
+      </AuthorDirectory.Provider>
     </div>
   );
 }
 
 /** (a) Plain `useState`. The block knows nothing about URLs. */
 export function ArtifactsStateDemo() {
-  const api = useMemo(() => createDemoApi({ namespace: "acme-sites" }), []);
   const [location, setLocation] = useState<ArtifactsLocation | null>(null);
 
   return (
     <Artifacts
-      {...demoProps(api)}
+      {...starterLoaders()}
       namespace="acme-sites"
       location={location}
       onLocationChange={setLocation}
-      className="min-h-[520px]"
-    />
-  );
-}
-
-/**
- * (b) The URL fragment, with no router: every place has its own URL, and
- * Back and Forward work. `getHref` turns rows into real links.
- */
-export function ArtifactsHashDemo() {
-  const api = useMemo(() => createDemoApi({ namespace: "acme-sites" }), []);
-  // Read the URL after the first render: the page renders on the server too.
-  const [location, setLocation] = useState<ArtifactsLocation | null>(null);
-  useEffect(() => {
-    const read = () => setLocation(parseLocation(window.location.hash));
-    read();
-    window.addEventListener("hashchange", read);
-    return () => window.removeEventListener("hashchange", read);
-  }, []);
-
-  return (
-    <Artifacts
-      {...demoProps(api)}
-      namespace="acme-sites"
-      location={location}
-      getHref={(next) => `#${formatLocation(next)}`}
-      onLocationChange={(next, { replace }) => {
-        const hash = `#${formatLocation(next)}`;
-        if (replace) window.history.replaceState(null, "", hash);
-        else window.history.pushState(null, "", hash);
-        setLocation(next);
-      }}
       className="min-h-[520px]"
     />
   );
@@ -235,7 +326,6 @@ function useMiniRouter() {
  * URL; the block reads `location` from it and renders its rows with your Link.
  */
 export function ArtifactsRouterLinkDemo() {
-  const api = useMemo(() => createDemoApi({ namespace: "acme-sites" }), []);
   const { url, setUrl, RouterLink } = useMiniRouter();
   const location = parseLocation(url.split("?")[1] ?? "");
 
@@ -257,7 +347,7 @@ export function ArtifactsRouterLinkDemo() {
       </Text>
       <LinkProvider component={AppLink}>
         <Artifacts
-          {...demoProps(api)}
+          {...starterLoaders()}
           namespace="acme-sites"
           location={location}
           getHref={(next) => `/repos?${formatLocation(next)}`}
@@ -269,17 +359,26 @@ export function ArtifactsRouterLinkDemo() {
   );
 }
 
-/**
- * Data as SDK-style resources instead of loaders: you fetch, the block shows
- * `isLoading`, `error` and `data`. Switch the state to see each one.
- */
-export function ArtifactsResourceDemo() {
+/** Simulate server responses. Retry recovers from a single failed request. */
+export function ArtifactsLoadStatesDemo() {
   const [state, setState] = useState<"ready" | "loading" | "error" | "empty">(
     "ready",
   );
-  const repos = {
-    ready: {
-      data: {
+  const repos = useMemo<NonNullable<ArtifactsProps["repos"]>>(() => {
+    let fail = state === "error";
+    return async (_args, { signal }) => {
+      if (state === "loading")
+        return new Promise<never>((_, reject) =>
+          signal.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          }),
+        );
+      if (fail) {
+        fail = false;
+        throw new Error("503 Service Unavailable");
+      }
+      if (state === "empty") return { items: [] };
+      return {
         items: [
           {
             name: "marketing-site",
@@ -292,15 +391,9 @@ export function ArtifactsResourceDemo() {
             last_push_at: new Date(Date.now() - 86_400_000).toISOString(),
           },
         ],
-      },
-    },
-    loading: { isLoading: true },
-    error: {
-      error: { message: "503 Service Unavailable" },
-      refetch: () => setState("ready"),
-    },
-    empty: { data: { items: [] } },
-  }[state];
+      };
+    };
+  }, [state]);
 
   return (
     <div className="flex w-full flex-col gap-3">
@@ -318,6 +411,8 @@ export function ArtifactsResourceDemo() {
         }}
       />
       <Artifacts
+        key={state}
+        {...starterLoaders()}
         repos={repos}
         onCreateRepo={async (input) => input}
         className="min-h-[280px]"
@@ -343,7 +438,7 @@ const LANGS: Record<
 
 function HighlightedCode({ path, contents }: ArtifactsRenderCodeInput) {
   const lang = LANGS[path.split(".").pop() ?? ""];
-  if (!lang) return <Artifacts.PlainCode lines={contents.split("\n")} />;
+  if (!lang) return <ArtifactsPlainCode lines={contents.split("\n")} />;
   return (
     <CodeHighlighted
       code={contents}
@@ -362,7 +457,7 @@ function GfmMarkdown({ text, linkTo }: ArtifactsPreviewInput) {
         components={{
           a: ({ href = "", children }) => {
             const to = linkTo(href);
-            if (to) return <Artifacts.Link to={to}>{children}</Artifacts.Link>;
+            if (to) return <ArtifactsLink to={to}>{children}</ArtifactsLink>;
             if (/^https?:/.test(href)) {
               return (
                 <a href={href} target="_blank" rel="noopener noreferrer">
@@ -427,21 +522,30 @@ function TodoPreview({ text }: ArtifactsPreviewInput) {
  * (opt-in), and adds one type the block doesn't know (`.todo`). The other
  * built-ins stay.
  */
-const DEMO_PREVIEWS: ArtifactsPreviews = {
-  markdown: (input) => <GfmMarkdown {...input} />,
-  html: true,
-  todo: {
+const DEMO_PREVIEWS: readonly ArtifactsPreview[] = [
+  ...previews.filter(({ id }) => id !== "markdown"),
+  { ...builtins.markdown, render: (input) => <GfmMarkdown {...input} /> },
+  builtins.html,
+  {
+    id: "todo",
     match: { extensions: ["todo"] },
     label: "Checklist",
     render: (input) => <TodoPreview {...input} />,
   },
-};
+];
 
-/**
- * `renderCode` swaps in Kumo's Shiki highlighter. `previews` swaps
- * react-markdown into the built-in Markdown preview, turns on HTML and adds
- * a `.todo` checklist.
- */
+function DemoRenderers({ children }: { children: ReactNode }) {
+  return (
+    <ShikiProvider engine="javascript" languages={SHIKI_LANGUAGES}>
+      <CodeView.Provider value={HighlightedCode}>
+        <FilePreviews.Provider value={DEMO_PREVIEWS}>
+          {children}
+        </FilePreviews.Provider>
+      </CodeView.Provider>
+    </ShikiProvider>
+  );
+}
+
 export function ArtifactsRenderersDemo() {
   const api = useMemo(() => createDemoApi({ namespace: "acme-agents" }), []);
   const [location, setLocation] = useState<ArtifactsLocation | null>({
@@ -450,21 +554,20 @@ export function ArtifactsRenderersDemo() {
   });
 
   return (
-    <ShikiProvider engine="javascript" languages={SHIKI_LANGUAGES}>
+    <DemoRenderers>
       <Artifacts
         {...demoProps(api)}
         location={location}
         onLocationChange={setLocation}
-        renderCode={(input) => <HighlightedCode {...input} />}
-        previews={DEMO_PREVIEWS}
         className="min-h-[560px]"
       />
-    </ShikiProvider>
+    </DemoRenderers>
   );
 }
 
 const FRENCH: Partial<ArtifactsLabels> = {
   files: "Fichiers",
+  deleteInstruction: (button) => <>Saisissez {button} pour confirmer</>,
   commits: "Commits",
   tokens: "Jetons",
   clone: "Cloner",
@@ -496,11 +599,7 @@ const FRENCH: Partial<ArtifactsLabels> = {
   committed: (ago) => `commit ${ago}`,
 };
 
-/**
- * Your own layout from the parts, French copy through `labels`, and Kumo
- * Button props on the action parts. Parts read the nearest root, wherever
- * they sit.
- */
+/** A repository layout with a French sidebar. The other routes keep their defaults. */
 export function ArtifactsComposedDemo() {
   const api = useMemo(() => createDemoApi({ namespace: "acme-agents" }), []);
   const [location, setLocation] = useState<ArtifactsLocation | null>({
@@ -509,38 +608,48 @@ export function ArtifactsComposedDemo() {
   });
 
   return (
-    <Artifacts.Root
-      {...demoProps(api)}
-      location={location}
-      onLocationChange={setLocation}
-      labels={FRENCH}
-      className="min-h-[520px]"
-    >
-      <div className="grid gap-4 md:grid-cols-[1fr_16rem]">
-        <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-kumo-hairline bg-kumo-base">
-          <Artifacts.RepoHeader
-            actions={<Artifacts.CloneButton variant="primary" size="sm" />}
-          />
-          <Artifacts.RepoTabs />
-          <Artifacts.PathBar />
-          <Artifacts.RepoContent />
-        </div>
-        <aside className="flex flex-col gap-2 rounded-lg border border-kumo-hairline bg-kumo-elevated p-4">
-          <Text bold>À propos</Text>
-          <Text variant="secondary" size="sm">
-            Une barre latérale à vous, dans le même contexte.
-          </Text>
-          <div className="flex flex-wrap gap-2">
-            <Badge variant="secondary">
-              {location && "tab" in location
-                ? (location.tab ?? "files")
-                : "files"}
-            </Badge>
-          </div>
-          <Artifacts.ForkButton variant="outline" label="Dupliquer ce dépôt" />
-        </aside>
-      </div>
-    </Artifacts.Root>
+    <LabelsContext.Provider value={{ ...ARTIFACTS_DEFAULT_LABELS, ...FRENCH }}>
+      <ArtifactsProvider
+        props={{
+          ...demoProps(api),
+          location,
+          onLocationChange: setLocation,
+          className: "min-h-[520px]",
+        }}
+      >
+        <ArtifactsLayout
+          repository={
+            <div className="grid gap-4 md:grid-cols-[1fr_16rem]">
+              <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-kumo-hairline bg-kumo-base">
+                <ArtifactsRepoHeader
+                  actions={<ArtifactsCloneButton variant="primary" size="sm" />}
+                />
+                <ArtifactsRepoTabs />
+                <ArtifactsPathBar />
+                <ArtifactsRepoContent />
+              </div>
+              <aside className="flex flex-col gap-2 rounded-lg border border-kumo-hairline bg-kumo-elevated p-4">
+                <Text bold>À propos</Text>
+                <Text variant="secondary" size="sm">
+                  Une barre latérale à vous, dans le même contexte.
+                </Text>
+                <div className="flex flex-wrap gap-2">
+                  <Badge variant="secondary">
+                    {location && "tab" in location
+                      ? (location.tab ?? "files")
+                      : "files"}
+                  </Badge>
+                </div>
+                <ArtifactsForkButton
+                  variant="outline"
+                  label="Dupliquer ce dépôt"
+                />
+              </aside>
+            </div>
+          }
+        />
+      </ArtifactsProvider>
+    </LabelsContext.Provider>
   );
 }
 
@@ -565,9 +674,9 @@ export function ArtifactsViewportFrame() {
   const only = params.get("ns");
   const avatars = params.get("avatars");
   const loadAuthors = useMemo(() => createDemoLoadAuthors(() => {}), []);
-  const authorProps: Partial<ArtifactsProps> =
+  const authors =
     avatars === "default"
-      ? { getAuthor: undefined }
+      ? {}
       : avatars === "async"
         ? { getAuthor: demoGetAuthor, loadAuthors }
         : { getAuthor: demoGetAuthorWithPhotos };
@@ -590,23 +699,22 @@ export function ArtifactsViewportFrame() {
 
   return (
     <main className="min-h-screen p-3 sm:p-6">
-      <ShikiProvider engine="javascript" languages={SHIKI_LANGUAGES}>
-        <Artifacts
-          {...demoProps(api)}
-          {...authorProps}
-          renderCode={(input) => <HighlightedCode {...input} />}
-          previews={DEMO_PREVIEWS}
-          namespace={only ?? DEMO_NAMESPACES}
-          location={location}
-          getHref={(next) => `#${formatLocation(next)}`}
-          onLocationChange={(next, { replace }) => {
-            const url = `${window.location.search}#${formatLocation(next)}`;
-            if (replace) window.history.replaceState(null, "", url);
-            else window.history.pushState(null, "", url);
-            setLocation(next);
-          }}
-        />
-      </ShikiProvider>
+      <AuthorDirectory.Provider value={authors}>
+        <DemoRenderers>
+          <Artifacts
+            {...demoProps(api)}
+            namespace={only ?? DEMO_NAMESPACES}
+            location={location}
+            getHref={(next) => `#${formatLocation(next)}`}
+            onLocationChange={(next, { replace }) => {
+              const url = `${window.location.search}#${formatLocation(next)}`;
+              if (replace) window.history.replaceState(null, "", url);
+              else window.history.pushState(null, "", url);
+              setLocation(next);
+            }}
+          />
+        </DemoRenderers>
+      </AuthorDirectory.Provider>
     </main>
   );
 }

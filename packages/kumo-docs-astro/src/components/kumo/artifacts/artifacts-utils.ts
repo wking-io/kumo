@@ -145,7 +145,7 @@ export function findPaths(
     if (!words.every((word) => lower.includes(word))) continue;
     const name = baseName(lower);
     const inName = words.every((word) => name.includes(word));
-    const startsName = name.startsWith(words[0]);
+    const startsName = name.startsWith(words[0] ?? "");
     matches.push({
       path,
       rank: (startsName ? 0 : inName ? 1 : 2) * 10_000 + path.length,
@@ -158,7 +158,7 @@ export function findPaths(
 export const isReadme = (name: string) =>
   /^readme(\.(md|markdown|txt))?$/i.test(name);
 
-/** The folder's README entry, if it has one. Fetch it and pass it as `readme`. */
+/** The first README in this folder, if present. */
 export function findReadme(
   entries: readonly ArtifactsTreeEntry[] | undefined,
 ): ArtifactsTreeEntry | undefined {
@@ -282,3 +282,9 @@ export function defaultCloneCommands({
     : `"http.${origin}/.extraHeader=Authorization: Bearer $ARTIFACTS_TOKEN"`;
   return { git: `git -c ${header} clone ${shellQuote(remote)}` };
 }
+
+/** Repository names: a letter or digit, then letters, digits, `.`, `_` or `-`. */
+export const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+/** The API's limits (`maxLength` in `POST /repos` and `/fork`). */
+export const NAME_MAX_LENGTH = 256;
+export const DESCRIPTION_MAX_LENGTH = 1024;

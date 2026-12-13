@@ -1,4 +1,3 @@
-import { forwardRef, useState } from "react";
 import {
   act,
   cleanup,
@@ -8,6 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { forwardRef, useState } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import {
   LinkProvider,
@@ -15,52 +15,90 @@ import {
 } from "../../utils/link-provider";
 import {
   Artifacts,
-  defaultCloneCommands,
-  findPreview,
+  ArtifactsLayout,
   formatLocation,
   parseLocation,
-  resolveLocation,
-  useArtifacts,
   type ArtifactsFile,
   type ArtifactsLocation,
   type ArtifactsProps,
 } from "./artifacts";
-import { ARTIFACTS_DEFAULT_LABELS } from "./artifacts-labels";
-import { buildRefChoices, refForLocation } from "./artifacts-refs";
 import {
-  dataDemand,
   deriveRepoState,
   resolveCurrentRef,
   resolveDefaultBranch,
 } from "./artifacts-data";
+import { ARTIFACTS_DEFAULT_LABELS } from "./artifacts-labels";
+import { buildRefChoices, refForLocation } from "./artifacts-refs";
+
+import { type ReactElement, type ReactNode } from "react";
+import {
+  ArtifactsCloneButton,
+  ArtifactsDeleteButton,
+  ArtifactsForkButton,
+} from "./artifacts-actions";
+import { AuthorDirectory } from "./artifacts-authors";
+import {
+  ArtifactsLink,
+  ArtifactsProvider,
+  useArtifacts,
+} from "./artifacts-context";
+import { ArtifactsFileSheet } from "./artifacts-file-tree";
+import { ArtifactsFileView } from "./artifacts-files";
+import { LabelsContext } from "./artifacts-labels";
+import {
+  builtins,
+  FilePreviews,
+  findPreview,
+  previews,
+  type ArtifactsPreview,
+} from "./artifacts-previews";
+import {
+  ArtifactsBranchSheet,
+  ArtifactsRefPicker,
+} from "./artifacts-repo-browser";
+import { ArtifactsRepoList } from "./artifacts-repo-list";
+import { defaultCloneCommands, resolveLocation } from "./artifacts-utils";
+
+function Fixture({
+  children,
+  ...props
+}: ArtifactsProps & { children: ReactNode }) {
+  return <ArtifactsProvider props={props}>{children}</ArtifactsProvider>;
+}
+
+/** Flush the immediate async loaders, leaving deferred requests pending. */
+async function mount(ui: ReactElement) {
+  const result = render(ui);
+  await act(async () => {});
+  return {
+    ...result,
+    rerender: async (next: ReactElement) => {
+      await act(async () => result.rerender(next));
+    },
+  };
+}
 
 const repos = {
-  data: {
-    items: [
-      { name: "site", description: "The website", last_push_at: null },
-      { name: "agent", description: "An agent's work", last_push_at: null },
-    ],
-  },
-};
-
-const tree = {
-  data: [
-    { name: "src", type: "tree" as const },
-    { name: "README.md", type: "blob" as const },
+  items: [
+    { name: "site", description: "The website", last_push_at: null },
+    { name: "agent", description: "An agent's work", last_push_at: null },
   ],
 };
 
+const tree = [
+  { name: "src", type: "tree" as const },
+  { name: "README.md", type: "blob" as const },
+];
+
 const commits = {
-  data: {
-    items: [
-      {
-        hash: "a".repeat(40),
-        message: "Add the site",
-        author: { name: "Maya Chen", email: "maya@example.com" },
-        committedAt: "2026-01-01T00:00:00Z",
-      },
-    ],
-  },
+  items: [
+    {
+      hash: "a".repeat(40),
+      message: "Add the site",
+      author: { name: "Maya Chen", email: "maya@example.com" },
+      committedAt: "2026-01-01T00:00:00Z",
+    },
+  ],
 };
 
 /** Keeps the location in state, as an app with `useState` would. */
@@ -70,30 +108,28 @@ function Harness() {
   });
   return (
     <Artifacts
-      tree={tree}
-      commits={commits}
-      paths={{ data: ["src/index.ts", "README.md"] }}
-      file={{
-        data: { path: "src/index.ts", file: { contents: "export {};" } },
-      }}
+      tree={async () => tree}
+      commits={async () => commits}
+      paths={async () => ["src/index.ts", "README.md"]}
+      file={async () => ({
+        path: "src/index.ts",
+        file: { contents: "export {};" },
+      })}
       location={location}
       onLocationChange={setLocation}
-      defaultFinderOpen
     />
   );
 }
 
-const file = {
-  data: { path: "README.md", file: { contents: "# Site" } },
-};
+const file = { path: "README.md", file: { contents: "# Site" } };
 
-function renderBlock(props: Partial<ArtifactsProps> = {}) {
-  return render(
+function renderBlock(props: ArtifactsProps = {}) {
+  return mount(
     <Artifacts
-      repos={repos}
-      tree={tree}
-      commits={commits}
-      file={file}
+      repos={async () => repos}
+      tree={async () => tree}
+      commits={async () => commits}
+      file={async () => file}
       {...props}
     />,
   );
@@ -114,23 +150,510 @@ const pick = (path: string, more: Partial<ArtifactsFile> = {}) =>
   )?.id;
 
 /** Opens one file in a fresh block. */
-function openFile(
+async function openFile(
   path: string,
   contents: string,
-  props: Partial<ArtifactsProps> = {},
+  previewList: readonly ArtifactsPreview[] = previews,
 ) {
   cleanup();
-  renderBlock({
-    location: { repo: "site", file: path },
-    file: { data: { path, file: { contents } } },
-    ...props,
-  });
+  await mount(
+    <FilePreviews.Provider value={previewList}>
+      <Artifacts
+        location={{ repo: "site", file: path }}
+        file={async () => ({ path, file: { contents } })}
+      />
+    </FilePreviews.Provider>,
+  );
 }
 
+const advance = async (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+
+const failedBanner = (title: string) =>
+  screen.getByText(title).closest<HTMLElement>("[role=alert], div")!;
+const isAbove = (a: Element, b: Element) =>
+  Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+const commit = (id: string) => ({
+  hash: id.repeat(40),
+  message: `Commit ${id}`,
+  author: { name: "Maya Chen", email: "maya@example.com" },
+  committedAt: "2026-01-01T00:00:00Z",
+});
+
 describe("Artifacts", () => {
-  it("navigates on its own when uncontrolled, and reports each move", () => {
+  it("keeps list and create routes when the repository layout is replaced", async () => {
+    await mount(
+      <Fixture
+        defaultLocation={{ repo: "site" }}
+        repos={async () => repos}
+        onCreateRepo={vi.fn()}
+      >
+        <ArtifactsLayout
+          repository={<ArtifactsLink to={null}>Back to list</ArtifactsLink>}
+        />
+      </Fixture>,
+    );
+    fireEvent.click(screen.getByText("Back to list"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "New repository" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Create repository" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Import" })).toBeNull();
+    fireEvent.click(screen.getByText("Cancel"));
+    fireEvent.click(await screen.findByRole("button", { name: /site/ }));
+    expect(screen.getByText("Back to list")).toBeTruthy();
+  });
+
+  it("opens just the import form when only import is available", async () => {
+    const onImportRepo = vi.fn().mockResolvedValue({ name: "docs" });
+    await mount(
+      <Artifacts
+        repos={async () => ({ items: [] })}
+        onImportRepo={onImportRepo}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Import repository" }));
+    expect(screen.queryByRole("tab", { name: "Empty" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: /Source URL/ }), {
+      target: { value: "https://example.com/docs" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: /Name/ }), {
+      target: { value: "docs" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Import repository" }));
+    expect(onImportRepo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "import",
+        name: "docs",
+        url: "https://example.com/docs",
+      }),
+    );
+    await screen.findByRole("tab", { name: /Files/ });
+  });
+
+  it("omits list navigation when browsing a single repository", async () => {
+    await mount(
+      <Artifacts
+        defaultLocation={{ repo: "docs" }}
+        tree={async () => tree}
+        file={async () => file}
+      />,
+    );
+    expect(screen.queryByTitle("Back to repositories")).toBeNull();
+    expect(screen.queryByLabelText("Back to repositories")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Site" })).toBeTruthy();
+  });
+
+  it("can open a sibling from the file sheet when the path index fails", async () => {
+    const open = vi.fn();
+    await mount(
+      <Fixture
+        location={{ repo: "site", file: "src/main.ts" }}
+        onLocationChange={open}
+        tree={async ({ path }) =>
+          path === "src" ? [{ name: "other.ts", type: "blob" }] : []
+        }
+        file={async () => ({
+          path: "src/main.ts",
+          file: { contents: "hello" },
+        })}
+        paths={async () => {
+          throw Error("Index failed");
+        }}
+      >
+        <ArtifactsFileSheet />
+      </Fixture>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Files: src/main.ts" }));
+    const sheet = await screen.findByRole("dialog");
+    await within(sheet).findByText("Index failed");
+    fireEvent.click(await within(sheet).findByText("other.ts"));
+    expect(open).toHaveBeenCalledWith(
+      expect.objectContaining({ file: "src/other.ts" }),
+      expect.anything(),
+    );
+  });
+
+  it("ignores a pending create after the host changes the selected namespace", async () => {
+    let finish!: (value: { name: string }) => void;
+    const onCreateRepo = vi.fn(
+      () =>
+        new Promise<{ name: string }>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const change = vi.fn();
+    const form = (namespace: string) => (
+      <Artifacts
+        namespace={["alpha", "beta"]}
+        location={{ view: "create", namespace }}
+        onCreateRepo={onCreateRepo}
+        onLocationChange={change}
+      />
+    );
+    const { rerender } = await mount(form("alpha"));
+    fireEvent.change(screen.getByRole("textbox", { name: /Name/ }), {
+      target: { value: "docs" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create repository" }));
+    expect(onCreateRepo).toHaveBeenCalledWith(
+      expect.objectContaining({ namespace: "alpha" }),
+    );
+    await rerender(form("beta"));
+    await act(async () => finish({ name: "docs" }));
+    expect(change).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("textbox", { name: /Name/ }).hasAttribute("disabled"),
+    ).toBe(false);
+  });
+
+  it("loads the README once across Preview and Code", async () => {
+    const readFile = vi.fn(async () => ({
+      path: "README.md",
+      file: { contents: "# Notes" },
+    }));
+    await mount(
+      <Artifacts
+        defaultLocation={{ repo: "site" }}
+        tree={async () => tree}
+        paths={async () => ["README.md"]}
+        file={readFile}
+      />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Code" }));
+    expect(screen.getByText("# Notes")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
+    expect(screen.getByRole("heading", { name: "Notes" })).toBeTruthy();
+    expect(readFile).toHaveBeenCalledOnce();
+  });
+
+  it("follows create deep links, publishes changes and honors Back", async () => {
+    const change = vi.fn();
+    const create = vi.fn().mockResolvedValue({ name: "site" });
+    const destination = {
+      view: "create" as const,
+      mode: "import" as const,
+      namespace: "beta",
+    };
+    const props = {
+      namespace: ["alpha", "beta"],
+      onLocationChange: change,
+      onCreateRepo: create,
+      onImportRepo: create,
+    };
+    const { rerender } = await mount(
+      <Artifacts {...props} defaultLocation={destination} />,
+    );
+    expect(
+      screen.getByRole("tab", { name: "Import" }).getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(screen.getByText("beta")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Empty" }));
+    expect(change).toHaveBeenCalledWith(
+      { ...destination, mode: "empty" },
+      { replace: false },
+    );
+    await rerender(<Artifacts {...props} location={destination} />);
+    expect(
+      screen.getByRole("tab", { name: "Import" }).getAttribute("aria-selected"),
+    ).toBe("true");
+    await rerender(
+      <Artifacts {...props} namespace="alpha" location={{ view: "create" }} />,
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: /Name/ }), {
+      target: { value: "site" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create repository" }));
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ namespace: "alpha", mode: "empty" }),
+    );
+  });
+
+  it("keeps folder entries and offers retry after an index failure", async () => {
+    const paths = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Index failed"))
+      .mockResolvedValue(["README.md"]);
+    await renderBlock({ location: { repo: "site" }, paths });
+    await screen.findByText("Index failed");
+    expect(screen.getByRole("button", { name: "src" })).toBeTruthy();
+    fireEvent.click(screen.getByText("Try again"));
+    await waitFor(() => expect(screen.queryByText("Index failed")).toBeNull());
+    expect(
+      within(screen.getByRole("navigation", { name: "Files" })).getByText(
+        "README.md",
+      ),
+    ).toBeTruthy();
+  });
+
+  it.each([true, false])(
+    "handles a missing or supplied file loader with paths=%s",
+    async (withPaths) => {
+      const props = {
+        location: { repo: "site" },
+        tree: async () => tree,
+        paths: withPaths
+          ? async () => ["README.md", "src/index.ts"]
+          : undefined,
+      };
+      const { rerender } = await mount(<Artifacts {...props} />);
+      expect(
+        screen.getByText("src", { selector: '[data-type="tree"] span' }),
+      ).toBeTruthy();
+      expect(screen.queryByText("Loading…")).toBeNull();
+      await rerender(<Artifacts {...props} file={async () => file} />);
+      expect(screen.getByRole("heading", { name: "Site" })).toBeTruthy();
+      expect(screen.queryByText("Not available here")).toBeNull();
+    },
+  );
+
+  it("recovers from a loader that throws before returning a promise", async () => {
+    let first = true;
+    await mount(
+      <Artifacts
+        repos={() => {
+          if (first) {
+            first = false;
+            throw new Error("Client unavailable");
+          }
+          return Promise.resolve(repos);
+        }}
+      />,
+    );
+    expect(await screen.findByText("Client unavailable")).toBeTruthy();
+    fireEvent.click(screen.getByText("Try again"));
+    expect(await screen.findByText("site")).toBeTruthy();
+  });
+
+  it("lets slow first loads and pagination settle between polling ticks", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    await mount(
+      <Artifacts
+        refreshInterval={100}
+        repos={async ({ offset }) => {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          return {
+            items: [{ name: offset ? "second" : "first" }],
+            hasMore: !offset,
+          };
+        }}
+      />,
+    );
+    await advance(100);
+    await advance(100);
+    await advance(60);
+    expect(screen.getByText("first")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await advance(100);
+    await advance(100);
+    await advance(60);
+    expect(screen.getByText("second")).toBeTruthy();
+  });
+
+  it("never offers an old revision for download while a controlled ref loads", async () => {
+    let finish!: (file: ArtifactsFile) => void;
+    const next = new Promise<ArtifactsFile>((resolve) => {
+      finish = resolve;
+    });
+    const view = (ref: string) => (
+      <Artifacts
+        location={{ repo: "site", file: "notes.txt", ref }}
+        file={async ({ path }) => {
+          if (ref === "beta") return next;
+          return { path, file: { contents: "alpha data" } };
+        }}
+      />
+    );
+    const { rerender } = await mount(view("alpha"));
+    await screen.findByText("alpha data");
+    expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
+    await rerender(view("beta"));
+    expect(screen.queryByText("alpha data")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
+    await act(async () =>
+      finish({ path: "notes.txt", file: { contents: "beta data" } }),
+    );
+    expect(screen.getByText("beta data")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
+  });
+
+  it("remints after expiry or a remote change and closes Clone on namespace change", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const now = Date.now();
+    vi.setSystemTime(now);
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    let id = 0;
+    const mint = vi.fn(async (scope: "read" | "write") => ({
+      scope,
+      plaintext: "mock-" + ++id,
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+    }));
+    let refresh!: () => void;
+    function RefreshHandle() {
+      refresh = useArtifacts().refresh;
+      return null;
+    }
+    const view = (
+      namespace: string,
+      remote: string,
+      allowWriteTokens = false,
+    ) => (
+      <Fixture
+        allowWriteTokens={allowWriteTokens}
+        namespace={namespace}
+        location={{ repo: "docs" }}
+        repo={async () => ({ name: "docs", remote })}
+        onCreateToken={mint}
+      >
+        <RefreshHandle />
+        <ArtifactsCloneButton />
+      </Fixture>
+    );
+    const { rerender } = await mount(view("alpha", "https://example.com/a"));
+    fireEvent.click(screen.getByText("Clone"));
+    const copy = async (i: number) => {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Copy clone command" }),
+      );
+      await waitFor(() =>
+        expect(writeText).toHaveBeenLastCalledWith(
+          expect.stringContaining("mock-" + i),
+        ),
+      );
+    };
+    await copy(1);
+    vi.setSystemTime(now + 61_000);
+    await copy(2);
+    await rerender(view("alpha", "https://example.com/b"));
+    await act(async () => refresh());
+    await copy(3);
+    await rerender(view("beta", "https://example.com/b"));
+    expect(screen.queryByText("Copy clone command")).toBeNull();
+    fireEvent.click(screen.getByText("Clone"));
+    await copy(4);
+    expect(mint).toHaveBeenLastCalledWith("read", {
+      namespace: "beta",
+      repo: "docs",
+    });
+    await rerender(view("beta", "https://example.com/b", true));
+    await copy(5);
+    expect(mint).toHaveBeenLastCalledWith("write", {
+      namespace: "beta",
+      repo: "docs",
+    });
+  });
+
+  it("ignores a fork result after leaving the source repository", async () => {
+    let finish!: (value: { name: string }) => void;
     const onLocationChange = vi.fn();
-    renderBlock({ onLocationChange });
+    const fork = vi.fn(
+      () =>
+        new Promise<{ name: string }>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const view = (ns: string) => (
+      <Fixture
+        namespace={ns}
+        location={{ repo: "docs" }}
+        onForkRepo={fork}
+        onLocationChange={onLocationChange}
+      >
+        <ArtifactsForkButton />
+      </Fixture>
+    );
+    const { rerender } = await mount(view("alpha"));
+    fireEvent.click(screen.getByText("Fork"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Fork repository" }),
+    );
+    expect(fork).toHaveBeenCalledWith("docs-fork", {
+      namespace: "alpha",
+      repo: "docs",
+    });
+    await rerender(view("beta"));
+    await act(async () => finish({ name: "fork" }));
+    expect(onLocationChange).not.toHaveBeenCalled();
+  });
+
+  it("rejects a deep link outside the configured namespaces before loading or mutating", async () => {
+    const load = vi.fn(async () => ({ name: "docs" }));
+    const props = {
+      repo: load,
+      location: { repo: "docs", namespace: "beta" },
+      onDeleteRepo: vi.fn(),
+    };
+    const { rerender } = await mount(
+      <Artifacts {...props} namespace="alpha" />,
+    );
+    expect(load).not.toHaveBeenCalled();
+    expect(screen.getByText("Namespace unavailable")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Repository actions" }),
+    ).toBeNull();
+    await rerender(<Artifacts {...props} namespace={["alpha", "beta"]} />);
+    expect(load).toHaveBeenCalledWith(
+      { namespace: "beta", repo: "docs" },
+      expect.anything(),
+    );
+    await rerender(<Artifacts {...props} namespace="alpha" />);
+    expect(screen.getByText("Namespace unavailable")).toBeTruthy();
+  });
+
+  it("invalidates a composed delete confirmation when the namespace changes", async () => {
+    const remove = vi.fn();
+    const view = (namespace: string) => (
+      <LabelsContext.Provider
+        value={{
+          ...ARTIFACTS_DEFAULT_LABELS,
+          deleteInstruction: (name) => <>Confirmer {name}</>,
+        }}
+      >
+        <Fixture
+          namespace={namespace}
+          location={{ repo: "docs" }}
+          onDeleteRepo={remove}
+        >
+          <ArtifactsDeleteButton label="Remove" />
+        </Fixture>
+      </LabelsContext.Provider>
+    );
+    const { rerender } = await mount(view("alpha"));
+    fireEvent.click(screen.getByText("Remove"));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.change(within(dialog).getByRole("textbox"), {
+      target: { value: "docs" },
+    });
+    expect(dialog.textContent).toContain("alpha/docs");
+    expect(dialog.textContent).toContain("Confirmer docs");
+    await rerender(view("beta"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.click(screen.getByText("Remove"));
+    const next = await screen.findByRole("alertdialog");
+    expect(next.textContent).toContain("beta/docs");
+    expect((within(next).getByRole("textbox") as HTMLInputElement).value).toBe(
+      "",
+    );
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("navigates on its own when uncontrolled, and reports each move", async () => {
+    const onLocationChange = vi.fn();
+    await renderBlock({ onLocationChange });
 
     fireEvent.click(screen.getByRole("button", { name: /site/ }));
 
@@ -140,12 +663,12 @@ describe("Artifacts", () => {
     );
     // The repository browser replaced the list.
     expect(screen.getByRole("tab", { name: /Files/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /src/ })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /src/ })).toBeTruthy();
   });
 
-  it("shows only the controlled location", () => {
+  it("shows only the controlled location", async () => {
     const onLocationChange = vi.fn();
-    const { rerender } = renderBlock({
+    const { rerender } = await renderBlock({
       location: { repo: "site" },
       onLocationChange,
     });
@@ -158,18 +681,18 @@ describe("Artifacts", () => {
     // Still the root folder until the parent passes the new location.
     expect(screen.getByRole("button", { name: /README\.md/ })).toBeTruthy();
 
-    rerender(
+    await rerender(
       <Artifacts
-        repos={repos}
-        tree={{ data: [] }}
-        commits={commits}
+        repos={async () => repos}
+        tree={async () => []}
+        commits={async () => commits}
         location={{ repo: "site", path: "src" }}
       />,
     );
     expect(screen.getByText("This folder is empty")).toBeTruthy();
   });
 
-  it("renders links through LinkProvider with getHref, and leaves modified clicks to the browser", () => {
+  it("renders links through LinkProvider with getHref, and leaves modified clicks to the browser", async () => {
     const AppLink = forwardRef<HTMLAnchorElement, LinkComponentProps>(
       function AppLink(props, ref) {
         // oxlint-disable-next-line jsx-a11y/anchor-has-content -- children arrive in props
@@ -177,10 +700,10 @@ describe("Artifacts", () => {
       },
     );
     const onLocationChange = vi.fn();
-    render(
+    await mount(
       <LinkProvider component={AppLink}>
         <Artifacts
-          repos={repos}
+          repos={async () => repos}
           getHref={(location) => `#${formatLocation(location)}`}
           onLocationChange={onLocationChange}
         />
@@ -207,10 +730,12 @@ describe("Artifacts", () => {
       .mockRejectedValueOnce(new Error("Network down"))
       .mockResolvedValue({ path: "README.md", file: { contents: "# Hello" } });
 
-    renderBlock({
-      defaultLocation: { repo: "site", file: "README.md" },
-      file: loadFile,
-    });
+    render(
+      <Artifacts
+        defaultLocation={{ repo: "site", file: "README.md" }}
+        file={loadFile}
+      />,
+    );
 
     expect(screen.getByText("Loading…")).toBeTruthy();
     expect(loadFile).toHaveBeenCalledWith(
@@ -224,42 +749,50 @@ describe("Artifacts", () => {
     expect(loadFile).toHaveBeenCalledTimes(2);
   });
 
-  it("shows a resource's error with Try again, and its empty state", () => {
-    const refetch = vi.fn();
-    const { rerender } = renderBlock({
-      repos: { error: { message: "403 Forbidden" }, refetch },
-    });
-
+  it("shows a loader error and an empty list after retry", async () => {
+    const listRepos = vi
+      .fn()
+      .mockRejectedValueOnce(Error("403 Forbidden"))
+      .mockResolvedValue({ items: [] });
+    await renderBlock({ repos: listRepos });
     expect(screen.getByText("403 Forbidden")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(refetch).toHaveBeenCalled();
-
-    rerender(<Artifacts repos={{ data: { items: [] } }} />);
-    expect(screen.getByText("No repositories yet")).toBeTruthy();
+    await screen.findByText("No repositories yet");
+    expect(listRepos).toHaveBeenCalledTimes(2);
   });
 
-  it("loads older commits through loadMore", () => {
-    const loadMore = vi.fn();
-    renderBlock({
+  it("pins additional commit pages to the original head", async () => {
+    const load = vi
+      .fn()
+      .mockResolvedValueOnce({ ...commits, hasMore: true, cursor: "abc" })
+      .mockResolvedValue({ items: [commit("b")] });
+    await renderBlock({
       location: { repo: "site", tab: "commits" },
-      commits: {
-        ...commits,
-        data: { ...commits.data, hasMore: true },
-        loadMore,
-      },
+      commits: load,
     });
-
     fireEvent.click(screen.getByRole("button", { name: "Load more" }));
-    expect(loadMore).toHaveBeenCalled();
+    expect(load).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        offset: 1,
+        cursor: "abc",
+        ref: commits.items[0]!.hash,
+      }),
+      expect.anything(),
+    );
+    await screen.findByText("Commit b");
   });
 
   it("finds a file by name and opens the best match on Enter", async () => {
-    render(<Harness />);
+    await mount(<Harness />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Find a file by name" }),
+    );
 
     const input = screen.getByRole("searchbox", {
       name: "Find a file by name",
     });
     fireEvent.change(input, { target: { value: "index" } });
+    await screen.findByText("index.ts");
     fireEvent.keyDown(input, { key: "Enter" });
 
     await waitFor(() =>
@@ -293,8 +826,8 @@ describe("Artifacts", () => {
     expect(within(finder).getByText("index.ts")).toBeTruthy();
   });
 
-  it("moves focus down the list with Arrow Down", () => {
-    renderBlock({ location: { repo: "site" } });
+  it("moves focus down the list with Arrow Down", async () => {
+    await renderBlock({ location: { repo: "site" } });
     const rows = [
       screen.getByRole("button", { name: /src/ }),
       screen.getByRole("button", { name: /README\.md/ }),
@@ -304,11 +837,18 @@ describe("Artifacts", () => {
     expect(document.activeElement).toBe(rows[1]);
   });
 
-  it("takes labels for its copy", () => {
-    renderBlock({
-      labels: { repositories: "Dépôts", newRepository: "Nouveau dépôt" },
-      onCreateRepo: vi.fn(),
-    });
+  it("takes labels for its copy", async () => {
+    await mount(
+      <LabelsContext.Provider
+        value={{
+          ...ARTIFACTS_DEFAULT_LABELS,
+          repositories: "Dépôts",
+          newRepository: "Nouveau dépôt",
+        }}
+      >
+        <Artifacts repos={async () => repos} onCreateRepo={vi.fn()} />
+      </LabelsContext.Provider>,
+    );
     expect(screen.getByRole("heading", { name: /Dépôts/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Nouveau dépôt" })).toBeTruthy();
   });
@@ -336,11 +876,11 @@ describe("Artifacts", () => {
     expect(parseLocation("")).toBeNull();
   });
 
-  it("hides what it has no data for, instead of spinning", () => {
-    render(
+  it("hides what it has no data for, instead of spinning", async () => {
+    await mount(
       <Artifacts
-        tree={tree}
-        commits={commits}
+        tree={async () => tree}
+        commits={async () => commits}
         location={{ repo: "site", tab: "commits", commit: "a".repeat(40) }}
       />,
     );
@@ -351,26 +891,26 @@ describe("Artifacts", () => {
     expect(screen.getByRole("heading", { name: "Add the site" })).toBeTruthy();
   });
 
-  it("offers Download only when there are bytes to save", () => {
-    const { rerender } = renderBlock({
+  it("offers Download only when there are bytes to save", async () => {
+    const { rerender } = await renderBlock({
       location: { repo: "site", file: "logo.png" },
-      file: {
-        data: { path: "logo.png", isBinary: true, file: { contents: "" } },
-      },
+      file: async () => ({
+        path: "logo.png",
+        isBinary: true,
+        file: { contents: "" },
+      }),
     });
     expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
-    rerender(
+    await rerender(
       <Artifacts
-        tree={tree}
-        location={{ repo: "site", file: "logo.png" }}
-        file={{
-          data: {
-            path: "logo.png",
-            isBinary: true,
-            url: "https://example.com/logo.png",
-            file: { contents: "" },
-          },
-        }}
+        tree={async () => tree}
+        location={{ repo: "site", file: "logo.png", ref: "downloadable" }}
+        file={async () => ({
+          path: "logo.png",
+          isBinary: true,
+          url: "https://example.com/logo.png",
+          file: { contents: "" },
+        })}
       />,
     );
     expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
@@ -379,7 +919,7 @@ describe("Artifacts", () => {
   it("keeps Fork and Delete in the header menu, and requires typing the repo name to delete", async () => {
     const onDeleteRepo = vi.fn().mockResolvedValue(undefined);
     const onLocationChange = vi.fn();
-    renderBlock({
+    await renderBlock({
       defaultLocation: { repo: "site" },
       onForkRepo: vi.fn(),
       onDeleteRepo,
@@ -414,11 +954,11 @@ describe("Artifacts", () => {
     });
   });
 
-  it("prevents default link navigation when clicking RepoTabs with getHref", () => {
+  it("prevents default link navigation when clicking RepoTabs with getHref", async () => {
     const onLocationChange = vi.fn();
-    renderBlock({
+    await renderBlock({
       defaultLocation: { repo: "site" },
-      commits: { data: { items: [], hasMore: false } },
+      commits: async () => ({ items: [], hasMore: false }),
       getHref: (next) => (next && "tab" in next ? `#${next.tab}` : "#files"),
       onLocationChange,
     });
@@ -439,20 +979,18 @@ describe("Artifacts", () => {
     );
   });
 
-  it("switches a root README from Preview to Code on first click without flashing a skeleton", () => {
+  it("switches a root README from Preview to Code on first click without flashing a skeleton", async () => {
     const readmeData = {
       path: "/README.md",
       file: { contents: "# Hello\n\nBody text" },
       isBinary: false,
       size: 18,
     };
-    renderBlock({
+    await renderBlock({
       defaultLocation: { repo: "site" },
-      paths: { data: ["README.md"] },
-      tree: { data: [{ name: "README.md", type: "blob" }] },
-      readme: { data: readmeData },
-      // Simulate `file` not having loaded yet on the first click of Code.
-      file: { isLoading: true },
+      paths: async () => ["README.md"],
+      tree: async () => [{ name: "README.md", type: "blob" }],
+      file: async () => readmeData,
     });
 
     const fileViewBefore = document.querySelector(
@@ -470,9 +1008,9 @@ describe("Artifacts", () => {
   });
 
   it("on phones, changes file from a sheet that names the open file", async () => {
-    renderBlock({
+    await renderBlock({
       defaultLocation: { repo: "site" },
-      paths: { data: ["src/index.ts", "README.md"] },
+      paths: async () => ["src/index.ts", "README.md"],
     });
     const button = screen.getByRole("button", { name: "Files: README.md" });
 
@@ -487,9 +1025,12 @@ describe("Artifacts", () => {
     ).toBeTruthy();
   });
 
-  it("keeps Clone and ⋮ in the repo header on desktop and hides the standalone Clone button on phones", () => {
-    renderBlock({
-      repo: { data: { name: "site", remote: "https://example.com/site.git" } },
+  it("keeps Clone and ⋮ in the repo header on desktop and hides the standalone Clone button on phones", async () => {
+    await renderBlock({
+      repo: async () => ({
+        name: "site",
+        remote: "https://example.com/site.git",
+      }),
       defaultLocation: { repo: "site" },
       onCreateToken: vi.fn(),
       onForkRepo: vi.fn(),
@@ -500,7 +1041,7 @@ describe("Artifacts", () => {
       '[data-artifacts-part="repo-header"]',
     )!;
     const clone = within(header).getByRole("button", { name: "Clone" });
-    expect(clone.className).toContain("max-sm:hidden");
+    expect(clone.className).toContain("@max-[640px]/artifacts:hidden");
     expect(
       within(header).getByRole("button", { name: "Repository actions" }),
     ).toBeTruthy();
@@ -516,8 +1057,11 @@ describe("Artifacts", () => {
     onTestFinished(() => {
       vi.restoreAllMocks();
     });
-    renderBlock({
-      repo: { data: { name: "site", remote: "https://example.com/site.git" } },
+    await renderBlock({
+      repo: async () => ({
+        name: "site",
+        remote: "https://example.com/site.git",
+      }),
       defaultLocation: { repo: "site", file: "README.md" },
       onCreateToken: vi.fn(),
       onDeleteRepo: vi.fn(),
@@ -526,10 +1070,10 @@ describe("Artifacts", () => {
     const header = document.querySelector<HTMLElement>(
       '[data-artifacts-part="repo-header"]',
     )!;
-    // Standalone Clone button is desktop-only (`max-sm:hidden`).
+    // Standalone Clone button is desktop-only (`@max-[640px]/artifacts:hidden`).
     expect(
       within(header).getByRole("button", { name: "Clone" }).className,
-    ).toContain("max-sm:hidden");
+    ).toContain("@max-[640px]/artifacts:hidden");
 
     fireEvent.click(
       within(header).getByRole("button", { name: "Repository actions" }),
@@ -572,8 +1116,11 @@ describe("Artifacts", () => {
     onTestFinished(() => {
       vi.restoreAllMocks();
     });
-    renderBlock({
-      repo: { data: { name: "site", remote: "https://example.com/site.git" } },
+    await renderBlock({
+      repo: async () => ({
+        name: "site",
+        remote: "https://example.com/site.git",
+      }),
       defaultLocation: { repo: "site", file: "README.md" },
       onDeleteRepo: vi.fn(),
     });
@@ -605,7 +1152,7 @@ describe("Artifacts", () => {
       }),
     );
     const onLocationChange = vi.fn();
-    render(
+    await mount(
       <Artifacts
         namespace={["acme", "beta"]}
         repos={loadRepos}
@@ -660,12 +1207,11 @@ describe("Artifacts", () => {
     expect(parseLocation("#ns=beta")).toBeNull();
   });
 
-  it("opens a folder beside the tree, its README as the open file under the latest commit", () => {
+  it("opens a folder beside the tree, its README as the open file under the latest commit", async () => {
     const onLocationChange = vi.fn();
-    renderBlock({
+    await renderBlock({
       defaultLocation: { repo: "site" },
-      paths: { data: ["src/index.ts", "README.md"] },
-      readme: file,
+      paths: async () => ["src/index.ts", "README.md"],
       onLocationChange,
     });
     // The README shows in the file view, with Preview and Code.
@@ -688,9 +1234,9 @@ describe("Artifacts", () => {
   });
 
   it("offers All repositories when the open repository is the only one loaded", async () => {
-    renderBlock({
+    await renderBlock({
       defaultLocation: { repo: "site" },
-      repos: { data: { items: [repos.data.items[0]] } },
+      repos: async () => ({ items: [repos.items[0]] }),
     });
     fireEvent.click(screen.getByRole("button", { name: "site" }));
     expect(
@@ -700,10 +1246,10 @@ describe("Artifacts", () => {
   });
 
   it("switches files from the tree, keeping focus there", async () => {
-    render(
+    await mount(
       <Artifacts
         defaultLocation={{ repo: "site", file: "src/index.ts" }}
-        paths={{ data: ["src/index.ts", "src/app.ts", "README.md"] }}
+        paths={async () => ["src/index.ts", "src/app.ts", "README.md"]}
         file={({ path }) =>
           Promise.resolve({ path, file: { contents: `// ${path}` } })
         }
@@ -730,13 +1276,13 @@ describe("Artifacts", () => {
     );
   });
 
-  it("caps long files in the default viewer", () => {
+  it("caps long files in the default viewer", async () => {
     const contents = Array.from({ length: 6000 }, (_, i) => `line ${i}`).join(
       "\n",
     );
-    renderBlock({
+    await renderBlock({
       location: { repo: "site", file: "big.txt" },
-      file: { data: { path: "big.txt", file: { contents } } },
+      file: async () => ({ path: "big.txt", file: { contents } }),
     });
     expect(screen.queryByText("line 5999")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show all" }));
@@ -754,9 +1300,9 @@ describe("Artifacts", () => {
     expect(pick("data.json", { isBinary: true })).toBeUndefined();
   });
 
-  it("opens a previewed file on its Preview, with a switch to its Code", () => {
+  it("opens a previewed file on its Preview, with a switch to its Code", async () => {
     const onLocationChange = vi.fn();
-    renderBlock({
+    await renderBlock({
       defaultLocation: { repo: "site", file: "README.md" },
       onLocationChange,
     });
@@ -770,52 +1316,52 @@ describe("Artifacts", () => {
     });
     // An SVG previews from its text, in an image.
     cleanup();
-    renderBlock({
+    await renderBlock({
       location: { repo: "site", file: "dot.svg" },
-      file: { data: { path: "dot.svg", file: { contents: "<svg/>" } } },
+      file: async () => ({ path: "dot.svg", file: { contents: "<svg/>" } }),
     });
     expect(screen.getByRole("img", { name: "dot.svg" })).toBeTruthy();
   });
 
-  it("merges previews over the built-ins: replace one, turn one off, start from nothing", () => {
-    const previews = {
-      csv: ({ text }: { text: string }) => <p>mine: {text}</p>,
-      svg: false,
-    } as const;
-    // Replacing one keeps its match rules…
-    openFile("a.csv", "a,b", { previews });
+  it("uses a local list of previews with HTML off by default", async () => {
+    const custom = [
+      {
+        ...builtins.csv,
+        render: ({ text }: { text: string }) => <p>mine: {text}</p>,
+      },
+      builtins.json,
+    ];
+    await openFile("a.csv", "a,b", custom);
     expect(screen.getByText("mine: a,b")).toBeTruthy();
-    // …and leaves the other built-ins on (JSON, with comments in .jsonc).
-    openFile("tsconfig.jsonc", '{ "a": 1, // note\n }', { previews });
+    await openFile("tsconfig.jsonc", '{ "a": 1, // note\n }', custom);
     expect(screen.getByText("1 key")).toBeTruthy();
-    // `false` turns one off: the file shows its code.
-    openFile("dot.svg", "<svg/>", { previews });
+    await openFile("dot.svg", "<svg/>", custom);
     expect(screen.queryByRole("img")).toBeNull();
     expect(screen.getByText("<svg/>")).toBeTruthy();
-    // HTML is opt-in: code until `true`, then a sandboxed page.
-    openFile("index.html", "<h1>Hi</h1>");
+    await openFile("index.html", "<h1>Hi</h1>");
     expect(screen.queryByTitle("index.html")).toBeNull();
-    openFile("index.html", "<h1>Hi</h1>", { previews: { html: true } });
+    await openFile("index.html", "<h1>Hi</h1>", [builtins.html]);
     expect(screen.getByTitle("index.html").getAttribute("sandbox")).toBe("");
-    // `defaultPreviews={false}` starts from nothing.
-    openFile("README.md", "# Site", { defaultPreviews: false });
+    await openFile("README.md", "# Site", []);
     expect(screen.queryByRole("tab", { name: "Preview" })).toBeNull();
   });
 
-  it("shows unknown types as code, and adds a new type next to the built-ins", () => {
+  it("shows unknown types as code, and adds a new type next to the built-ins", async () => {
     // No preview matches: code, with no Preview / Code switch.
-    openFile("notes.xyz", "plain words");
+    await openFile("notes.xyz", "plain words");
     expect(screen.queryByRole("tab", { name: "Preview" })).toBeNull();
     expect(screen.getByText("plain words")).toBeTruthy();
     // A new id with `match` and `render` opens on its preview, with a switch.
-    const previews = {
-      mermaid: {
+    const custom = [
+      ...previews,
+      {
+        id: "mermaid",
         match: { extensions: ["mmd"] },
         label: "Diagram",
         render: ({ text }: { text: string }) => <p>diagram: {text}</p>,
       },
-    };
-    openFile("diagram.mmd", "graph TD", { previews });
+    ];
+    await openFile("diagram.mmd", "graph TD", custom);
     expect(screen.getByText("diagram: graph TD")).toBeTruthy();
     expect(
       screen
@@ -824,17 +1370,13 @@ describe("Artifacts", () => {
     ).toBe("true");
     expect(screen.getByRole("tab", { name: "Code" })).toBeTruthy();
     // The built-ins still apply.
-    openFile("a.csv", "a,b", { previews });
+    await openFile("a.csv", "a,b", custom);
     expect(screen.getByRole("table")).toBeTruthy();
   });
 
-  it("asks before previewing past maxBytes, and caps a table's rows", () => {
+  it("asks before previewing past maxBytes, and caps a table's rows", async () => {
     const rows = Array.from({ length: 1002 }, (_, i) => `r${i}`).join("\n");
-    renderBlock({
-      previews: { csv: { maxBytes: 8 } },
-      location: { repo: "site", file: "a.csv" },
-      file: { data: { path: "a.csv", file: { contents: rows } } },
-    });
+    await openFile("a.csv", rows, [{ ...builtins.csv, maxBytes: 8 }]);
     expect(screen.queryByRole("table")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show anyway" }));
     expect(screen.getByRole("table")).toBeTruthy();
@@ -844,7 +1386,7 @@ describe("Artifacts", () => {
   });
 
   it("moves focus into the view it opens", async () => {
-    renderBlock();
+    await renderBlock();
     fireEvent.click(screen.getByRole("button", { name: /site/ }));
     await waitFor(() =>
       expect(document.activeElement?.textContent).toMatch(/src/),
@@ -879,14 +1421,12 @@ describe("Artifacts", () => {
     expect(withoutToken.git).not.toContain("art_secret");
   });
 
-  it("hides Clone when onCreateToken is omitted", () => {
-    renderBlock({
-      repo: {
-        data: {
-          name: "site",
-          remote: "https://x.artifacts.cloudflare.net/git/site.git",
-        },
-      },
+  it("hides Clone when onCreateToken is omitted", async () => {
+    await renderBlock({
+      repo: async () => ({
+        name: "site",
+        remote: "https://x.artifacts.cloudflare.net/git/site.git",
+      }),
       defaultLocation: { repo: "site" },
     });
 
@@ -902,17 +1442,15 @@ describe("Artifacts", () => {
     const onCreateToken = vi.fn().mockResolvedValueOnce({
       plaintext: "art_write_secret",
       scope: "write" as const,
-      expires_at: "2026-01-01T13:57:00Z",
+      expires_at: new Date(Date.now() + 3600_000).toISOString(),
     });
 
-    renderBlock({
+    await renderBlock({
       namespace: "acme",
-      repo: {
-        data: {
-          name: "site",
-          remote: "https://x.artifacts.cloudflare.net/git/site.git",
-        },
-      },
+      repo: async () => ({
+        name: "site",
+        remote: "https://x.artifacts.cloudflare.net/git/site.git",
+      }),
       defaultLocation: { repo: "site" },
       onCreateToken,
       allowWriteTokens: true,
@@ -926,7 +1464,7 @@ describe("Artifacts", () => {
     expect(document.querySelector('[data-kumo-part="arrow"]')).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(
-      screen.getByText("Mints a 1-hour token on copy. Never shown."),
+      screen.getByText("Creates a temporary token when you copy the command."),
     ).toBeTruthy();
     expect(screen.getByText("Git URL")).toBeTruthy();
 
@@ -969,17 +1507,15 @@ describe("Artifacts", () => {
     const onCreateToken = vi.fn().mockResolvedValue({
       plaintext: "art_readonly_secret",
       scope: "read" as const,
-      expires_at: "2026-01-01T13:57:00Z",
+      expires_at: new Date(Date.now() + 3600_000).toISOString(),
     });
 
-    renderBlock({
+    await renderBlock({
       namespace: "acme",
-      repo: {
-        data: {
-          name: "site",
-          remote: "https://x.artifacts.cloudflare.net/git/site.git",
-        },
-      },
+      repo: async () => ({
+        name: "site",
+        remote: "https://x.artifacts.cloudflare.net/git/site.git",
+      }),
       defaultLocation: { repo: "site" },
       onCreateToken,
     });
@@ -1016,16 +1552,14 @@ describe("Artifacts", () => {
       .mockResolvedValueOnce({
         plaintext: "art_retry_secret",
         scope: "read" as const,
-        expires_at: "2026-01-01T13:57:00Z",
+        expires_at: new Date(Date.now() + 3600_000).toISOString(),
       });
 
-    renderBlock({
-      repo: {
-        data: {
-          name: "site",
-          remote: "https://x.artifacts.cloudflare.net/git/site.git",
-        },
-      },
+    await renderBlock({
+      repo: async () => ({
+        name: "site",
+        remote: "https://x.artifacts.cloudflare.net/git/site.git",
+      }),
       defaultLocation: { repo: "site" },
       onCreateToken,
     });
@@ -1060,22 +1594,20 @@ describe("Artifacts", () => {
     expect(screen.queryByText("Token limit reached")).toBeNull();
   });
 
-  it("shows initials and marks [bot] authors as agents, with no props", () => {
-    renderBlock({
+  it("shows initials and marks [bot] authors as agents, with no props", async () => {
+    await renderBlock({
       location: { repo: "site", tab: "commits" },
-      commits: {
-        data: {
-          items: [
-            ...commits.data.items,
-            {
-              hash: "b".repeat(40),
-              message: "Bump deps",
-              author: { name: "deps[bot]", email: "deps[bot]@example.com" },
-              committedAt: "2026-01-02T00:00:00Z",
-            },
-          ],
-        },
-      },
+      commits: async () => ({
+        items: [
+          ...commits.items,
+          {
+            hash: "b".repeat(40),
+            message: "Bump deps",
+            author: { name: "deps[bot]", email: "deps[bot]@example.com" },
+            committedAt: "2026-01-02T00:00:00Z",
+          },
+        ],
+      }),
     });
     expect(screen.getByText("M")).toBeTruthy();
     const bot = screen.getByText("deps[bot]").parentElement!;
@@ -1093,38 +1625,40 @@ describe("Artifacts", () => {
         tab: "commits",
       });
       return (
-        <Artifacts
-          tree={tree}
-          commits={{
-            data: {
+        <AuthorDirectory.Provider
+          value={{
+            loadAuthors,
+            getAuthor: (person) =>
+              person.email === devon.email ? { agent: true } : undefined,
+          }}
+        >
+          <Artifacts
+            tree={async () => tree}
+            commits={async () => ({
               items: [
-                ...commits.data.items,
-                { ...commits.data.items[0]!, hash: "b".repeat(40) },
+                ...commits.items,
+                { ...commits.items[0]!, hash: "b".repeat(40) },
                 {
-                  ...commits.data.items[0]!,
+                  ...commits.items[0]!,
                   hash: "c".repeat(40),
                   author: devon,
                 },
               ],
-            },
-          }}
-          location={location}
-          onLocationChange={setLocation}
-          getAuthor={(person) =>
-            person.email === devon.email ? { agent: true } : undefined
-          }
-          loadAuthors={loadAuthors}
-        />
+            })}
+            location={location}
+            onLocationChange={setLocation}
+          />
+        </AuthorDirectory.Provider>
       );
     }
-    render(<Block />);
+    await mount(<Block />);
 
     const link = await screen.findAllByRole("link", { name: "Maya C." });
     expect(link[0]!.getAttribute("href")).toBe("/people/maya");
     // One call for the whole list; Devon was settled by getAuthor.
     expect(loadAuthors).toHaveBeenCalledTimes(1);
     expect(loadAuthors).toHaveBeenCalledWith(
-      { people: [commits.data.items[0]!.author] },
+      { people: [commits.items[0]!.author] },
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
 
@@ -1134,18 +1668,15 @@ describe("Artifacts", () => {
     expect(loadAuthors).toHaveBeenCalledTimes(1);
   });
 
-  it("runs a render element's own handler, then the block's", () => {
+  it("runs a link's own handler, then the block's", async () => {
     const track = vi.fn();
     const onLocationChange = vi.fn();
-    render(
-      <Artifacts repos={repos} onLocationChange={onLocationChange}>
-        <Artifacts.Link
-          to={{ repo: "site" }}
-          render={<button type="button" aria-label="Open" onClick={track} />}
-        >
+    await mount(
+      <Fixture repos={async () => repos} onLocationChange={onLocationChange}>
+        <ArtifactsLink to={{ repo: "site" }} onClick={track}>
           Open
-        </Artifacts.Link>
-      </Artifacts>,
+        </ArtifactsLink>
+      </Fixture>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(track).toHaveBeenCalled();
@@ -1155,14 +1686,19 @@ describe("Artifacts", () => {
     );
   });
 
-  it("asks before previewing a README past maxBytes", () => {
-    renderBlock({
-      previews: { markdown: { maxBytes: 8 } },
-      location: { repo: "site" },
-      readme: {
-        data: { path: "README.md", file: { contents: "# Large README" } },
-      },
-    });
+  it("asks before previewing a README past maxBytes", async () => {
+    await mount(
+      <FilePreviews.Provider value={[{ ...builtins.markdown, maxBytes: 8 }]}>
+        <Artifacts
+          location={{ repo: "site" }}
+          tree={async () => tree}
+          file={async () => ({
+            path: "README.md",
+            file: { contents: "# Large README" },
+          })}
+        />
+      </FilePreviews.Provider>,
+    );
     const readme = screen.getByRole("region", { name: "README.md" });
     expect(
       within(readme).queryByRole("heading", { name: "Large README" }),
@@ -1175,11 +1711,11 @@ describe("Artifacts", () => {
     ).toBeTruthy();
   });
 
-  it("marks the open file's tree row aria-current with several namespaces", () => {
-    renderBlock({
+  it("marks the open file's tree row aria-current with several namespaces", async () => {
+    await renderBlock({
       namespace: ["acme-agents", "acme-sites"],
       location: { namespace: "acme-sites", repo: "site", file: "README.md" },
-      paths: { data: ["src/index.ts", "README.md"] },
+      paths: async () => ["src/index.ts", "README.md"],
     });
     const treeNav = screen.getByRole("navigation", { name: "Files" });
     const currentRow = within(treeNav).getByRole("button", {
@@ -1188,7 +1724,7 @@ describe("Artifacts", () => {
     expect(currentRow.getAttribute("aria-current")).toBe("page");
   });
 
-  it("ignores Enter on an empty phone file sheet search and drops stale recent files", () => {
+  it("ignores Enter on an empty phone file sheet search and drops stale recent files", async () => {
     const onLocationChange = vi.fn();
     function SheetHarness() {
       const [location, setLocation] = useState<ArtifactsLocation | null>({
@@ -1211,27 +1747,28 @@ describe("Artifacts", () => {
           >
             Switch branch
           </button>
-          <Artifacts
-            tree={tree}
-            commits={commits}
-            paths={{ data: branchPaths }}
-            file={file}
+          <Fixture
+            tree={async () => tree}
+            commits={async () => commits}
+            paths={async () => branchPaths}
+            file={async () => file}
             location={location}
             onLocationChange={(next) => {
               onLocationChange(next);
               setLocation(next);
             }}
           >
-            <Artifacts.FileSheet />
-          </Artifacts>
+            <ArtifactsFileSheet />
+          </Fixture>
         </>
       );
     }
-    render(<SheetHarness />);
+    await mount(<SheetHarness />);
     // Switch branch so `old.ts` is in recentFiles but absent from `paths`.
     fireEvent.click(screen.getByRole("button", { name: "Switch branch" }));
     fireEvent.click(screen.getByRole("button", { name: /README\.md/ }));
     const dialog = screen.getByRole("dialog");
+    await within(dialog).findByText("src");
     expect(within(dialog).queryByText("old.ts")).toBeNull();
 
     // Pressing Enter with an empty search box does nothing.
@@ -1252,15 +1789,32 @@ describe("Artifacts", () => {
 
   describe("data", () => {
     /** Exposes the root's `refresh` to the test. */
-    let refresh = () => {};
+    let refresh: () => void;
     function RefreshHandle() {
       refresh = useArtifacts().refresh;
       return null;
     }
-    const failedBanner = (title: string) =>
-      screen.getByText(title).closest<HTMLElement>("[role=alert], div")!;
-    const isAbove = (a: Element, b: Element) =>
-      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    it("refreshes only resources needed by the current view and skips busy ones", async () => {
+      const hidden = vi.fn(),
+        busy = vi.fn(() => new Promise<never>(() => {})),
+        visible = vi.fn(async () => tree);
+      await mount(
+        <Fixture
+          location={{ repo: "site" }}
+          tree={visible}
+          repos={hidden}
+          tokens={hidden}
+          commit={hidden}
+          repo={busy}
+        >
+          <RefreshHandle />
+        </Fixture>,
+      );
+      await act(async () => refresh());
+      expect(visible).toHaveBeenCalledTimes(2);
+      expect(hidden).not.toHaveBeenCalled();
+      expect(busy).toHaveBeenCalledOnce();
+    });
 
     it("retries the paged request that failed: Load more, or page 1 after a refresh", async () => {
       const site = { name: "site", last_push_at: null };
@@ -1272,11 +1826,11 @@ describe("Artifacts", () => {
         .mockResolvedValueOnce({ items: [agent], hasMore: false })
         .mockRejectedValueOnce(new Error("Refresh down"))
         .mockResolvedValue({ items: [site], hasMore: true });
-      render(
-        <Artifacts repos={loadRepos}>
-          <Artifacts.RepoList />
+      await mount(
+        <Fixture repos={loadRepos}>
+          <ArtifactsRepoList />
           <RefreshHandle />
-        </Artifacts>,
+        </Fixture>,
       );
       await screen.findByText("site");
 
@@ -1311,18 +1865,12 @@ describe("Artifacts", () => {
     });
 
     it("shows a failed Commits Load more above the list, and retries the same page", async () => {
-      const commit = (id: string) => ({
-        hash: id.repeat(40),
-        message: `Commit ${id}`,
-        author: { name: "Maya Chen", email: "maya@example.com" },
-        committedAt: "2026-01-01T00:00:00Z",
-      });
       const loadCommits = vi
         .fn()
         .mockResolvedValueOnce({ items: [commit("a")], hasMore: true })
         .mockRejectedValueOnce(new Error("History down"))
         .mockResolvedValue({ items: [commit("b")], hasMore: false });
-      render(
+      await mount(
         <Artifacts
           location={{ repo: "site", tab: "commits" }}
           commits={loadCommits}
@@ -1349,25 +1897,9 @@ describe("Artifacts", () => {
     });
 
     it("loads what the place and mounted parts ask for, with what that requires, and aborts stale calls", async () => {
-      const inFile = {
-        location: resolveLocation({ repo: "site", file: "docs/a.md" }),
-        creating: false,
-        finderOpen: false,
-        namespaces: [],
-        repo: { namespace: "", repo: "site" },
-      };
-      expect([...dataDemand(inFile, {})].sort()).toEqual([
-        "commits",
-        "file",
-        "refs",
-        "repo",
-      ]);
-      // A part asking for the README asks for its folder too.
-      expect(dataDemand(inFile, { readme: 1 }).has("tree")).toBe(true);
-
       const loadRepos = vi.fn().mockResolvedValue({ items: [] });
       const signals: Record<string, AbortSignal> = {};
-      let finishA: (file: ArtifactsFile) => void = () => {};
+      let finishA!: (file: ArtifactsFile) => void;
       const loadFile = vi.fn(
         ({ path }: { path: string }, { signal }: { signal: AbortSignal }) => {
           signals[path] = signal;
@@ -1376,24 +1908,24 @@ describe("Artifacts", () => {
             : Promise.resolve({ path, file: { contents: "# Bee" } });
         },
       );
-      const block = (file: string, sidebar: boolean) => (
-        <Artifacts
-          location={{ repo: "site", file }}
+      const block = (path: string, sidebar: boolean) => (
+        <Fixture
+          location={{ repo: "site", file: path }}
           repos={loadRepos}
           file={loadFile}
         >
-          {sidebar && <Artifacts.RepoList />}
-          <Artifacts.FileView />
-        </Artifacts>
+          {sidebar && <ArtifactsRepoList />}
+          <ArtifactsFileView />
+        </Fixture>
       );
-      const { rerender } = render(block("a.md", false));
+      const { rerender } = await mount(block("a.md", false));
       // Inside a repository, nothing on screen lists repositories.
       expect(loadRepos).not.toHaveBeenCalled();
-      rerender(block("a.md", true));
+      await rerender(block("a.md", true));
       await waitFor(() => expect(loadRepos).toHaveBeenCalledTimes(1));
 
       // Opening another file aborts the first call; its late answer is dropped.
-      rerender(block("b.md", true));
+      await rerender(block("b.md", true));
       expect(signals["a.md"].aborted).toBe(true);
       await screen.findByRole("heading", { name: "Bee" });
       act(() => finishA({ path: "a.md", file: { contents: "# Ay" } }));
@@ -1402,10 +1934,10 @@ describe("Artifacts", () => {
 
     it("derives the default branch, an empty repository, the README and the open file in one place", () => {
       const root = deriveRepoState(resolveLocation({ repo: "site" }), {
-        refs: { data: { defaultBranch: null, branches: [], tags: [] } },
-        repo: { data: { name: "site", default_branch: "trunk" } },
-        tree,
-        commits: { data: { items: [] } },
+        refs: { defaultBranch: null, branches: [], tags: [] },
+        repo: { name: "site", default_branch: "trunk" },
+        readme: tree[1],
+        commits: { items: [] },
       });
       expect(root).toMatchObject({
         defaultBranch: "trunk",
@@ -1417,12 +1949,11 @@ describe("Artifacts", () => {
 
       // Off the default branch it isn't empty; a loaded file counts once it
       // is the open one, with or without a leading slash.
-      const loaded = { data: { path: "/docs/a.md", file: { contents: "" } } };
+      const loaded = { path: "/docs/a.md", file: { contents: "" } };
       const inFolder = deriveRepoState(
         resolveLocation({ repo: "site", ref: "dev", file: "docs/a.md" }),
         {
-          tree: { data: [{ name: "readme.txt", type: "blob" }] },
-          commits: { data: { items: [] } },
+          commits: { items: [] },
           file: loaded,
         },
       );
@@ -1430,9 +1961,9 @@ describe("Artifacts", () => {
         defaultBranch: "main",
         currentRef: "dev",
         isEmptyRepo: false,
-        readmePath: "docs/readme.txt",
+        readmePath: undefined,
       });
-      expect(inFolder.openFile).toBe(loaded.data);
+      expect(inFolder.openFile).toBe(loaded);
       expect(
         deriveRepoState(resolveLocation({ repo: "site", file: "b.md" }), {
           file: loaded,
@@ -1562,20 +2093,20 @@ describe("Artifacts", () => {
       });
     });
 
-    it("shares pick, default-branch normalization, and typed-ref navigation across desktop RefPicker and phone BranchSheet", () => {
+    it("shares pick, default-branch normalization, and typed-ref navigation across desktop RefPicker and phone BranchSheet", async () => {
       const onLocationChange = vi.fn();
-      const { rerender } = render(
-        <Artifacts
-          tree={tree}
-          commits={commits}
-          file={file}
-          refs={{ data: sampleRefs }}
+      const { rerender } = await mount(
+        <Fixture
+          tree={async () => tree}
+          commits={async () => commits}
+          file={async () => file}
+          refs={async () => sampleRefs}
           location={{ repo: "site", tab: "files", ref: "v1" }}
           onLocationChange={onLocationChange}
         >
-          <Artifacts.RefPicker />
-          <Artifacts.BranchSheet />
-        </Artifacts>,
+          <ArtifactsRefPicker />
+          <ArtifactsBranchSheet />
+        </Fixture>,
       );
 
       // Desktop RefPicker: open, verify branch/tag `v1` keep separate hashes, and pick default branch -> ref: "".
@@ -1596,18 +2127,18 @@ describe("Artifacts", () => {
 
       // Phone BranchSheet: open on default branch (`""`), type a custom ref, and press Enter.
       onLocationChange.mockClear();
-      rerender(
-        <Artifacts
-          tree={tree}
-          commits={commits}
-          file={file}
-          refs={{ data: sampleRefs }}
+      await rerender(
+        <Fixture
+          tree={async () => tree}
+          commits={async () => commits}
+          file={async () => file}
+          refs={async () => sampleRefs}
           location={{ repo: "site", tab: "files", ref: "" }}
           onLocationChange={onLocationChange}
         >
-          <Artifacts.RefPicker />
-          <Artifacts.BranchSheet />
-        </Artifacts>,
+          <ArtifactsRefPicker />
+          <ArtifactsBranchSheet />
+        </Fixture>,
       );
       fireEvent.click(
         screen.getByRole("button", { name: "Branch or tag: trunk" }),
@@ -1631,7 +2162,7 @@ describe("Artifacts", () => {
   });
 
   describe("repo description overflow", () => {
-    it("clamps overflowing descriptions to 3 lines, toggles Show more/less, and resets on repo change", () => {
+    it("clamps overflowing descriptions to 3 lines, toggles Show more/less, and resets on repo change", async () => {
       const longDescription =
         "A very long repository description that overflows three lines in the header.";
       const shortDescription = "Short description.";
@@ -1655,9 +2186,9 @@ describe("Artifacts", () => {
         clientHeightSpy.mockRestore();
       });
 
-      const { rerender } = renderBlock({
+      const { rerender } = await renderBlock({
         location: { repo: "site" },
-        repo: { data: { name: "site", description: longDescription } },
+        repo: async () => ({ name: "site", description: longDescription }),
       });
 
       const paragraph = screen.getByText(longDescription);
@@ -1672,14 +2203,14 @@ describe("Artifacts", () => {
       expect(showLess.getAttribute("aria-expanded")).toBe("true");
 
       // Navigating to another repo resets expanded state.
-      rerender(
+      await rerender(
         <Artifacts
-          repos={repos}
-          tree={tree}
-          commits={commits}
-          file={file}
+          repos={async () => repos}
+          tree={async () => tree}
+          commits={async () => commits}
+          file={async () => file}
           location={{ repo: "agent" }}
-          repo={{ data: { name: "agent", description: longDescription } }}
+          repo={async () => ({ name: "agent", description: longDescription })}
         />,
       );
       expect(
@@ -1689,14 +2220,14 @@ describe("Artifacts", () => {
       ).toBe("false");
 
       // Short descriptions never show the toggle.
-      rerender(
+      await rerender(
         <Artifacts
-          repos={repos}
-          tree={tree}
-          commits={commits}
-          file={file}
+          repos={async () => repos}
+          tree={async () => tree}
+          commits={async () => commits}
+          file={async () => file}
           location={{ repo: "short" }}
-          repo={{ data: { name: "short", description: shortDescription } }}
+          repo={async () => ({ name: "short", description: shortDescription })}
         />,
       );
       expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
@@ -1704,8 +2235,37 @@ describe("Artifacts", () => {
     });
   });
 
-  describe("readonly array props and loaders", () => {
-    it("accepts readonly arrays without casts in resources and loaders and never mutates them", async () => {
+  it("distinguishes an empty token page from a list containing only inactive tokens", async () => {
+    const { rerender } = await mount(
+      <Artifacts
+        location={{ repo: "site", tab: "tokens" }}
+        tokens={async () => ({ items: [] })}
+      />,
+    );
+    expect(screen.getByText("No tokens yet")).toBeTruthy();
+    await rerender(
+      <Artifacts
+        location={{ repo: "agent", tab: "tokens" }}
+        tokens={async () => [
+          {
+            id: "expired-token",
+            scope: "read",
+            state: "expired",
+            created_at: "2026-01-01T00:00:00Z",
+            expires_at: "2026-02-01T00:00:00Z",
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText("No active tokens")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: /Show 1 revoked or expired/ }),
+    );
+    expect(screen.getByText("expired-token")).toBeTruthy();
+  });
+
+  describe("readonly arrays", () => {
+    it("accepts readonly arrays without casts in loaders and never mutates them", async () => {
       const frozenNamespaces = Object.freeze([
         "acme-agents",
         "acme-sites",
@@ -1754,54 +2314,38 @@ describe("Artifacts", () => {
         },
       ] as const);
 
-      const loadAuthors = vi.fn(
-        async ({
-          people,
-        }: {
-          people: readonly { name: string; email: string }[];
-        }) => {
-          void people.length;
-          return {};
-        },
-      );
-
-      // Resource props with readonly arrays.
-      const { rerender } = render(
+      // Token rows are sorted without mutating the source.
+      const { rerender } = await mount(
         <Artifacts
           namespace={frozenNamespaces}
           location={{ repo: "site", namespace: "acme-sites", tab: "tokens" }}
-          repos={{ data: { items: frozenRepos } }}
-          refs={{
-            data: {
-              defaultBranch: "main",
-              branches: frozenBranches,
-              tags: frozenTags,
-            },
-          }}
-          tree={{ data: frozenTree }}
-          paths={{ data: frozenPaths }}
-          commits={{ data: { items: frozenCommits } }}
-          commit={{
-            data: {
-              commit: frozenCommits[0],
-              files: frozenChangedFiles,
-            },
-          }}
-          tokens={{ data: frozenTokens }}
-          loadAuthors={loadAuthors}
+          repos={async () => ({ items: frozenRepos })}
+          refs={async () => ({
+            defaultBranch: "main",
+            branches: frozenBranches,
+            tags: frozenTags,
+          })}
+          tree={async () => frozenTree}
+          paths={async () => frozenPaths}
+          commits={async () => ({ items: frozenCommits })}
+          commit={async () => ({
+            commit: frozenCommits[0],
+            files: frozenChangedFiles,
+          })}
+          tokens={async () => frozenTokens}
         />,
       );
 
       expect(screen.getByText("tok_2")).toBeTruthy();
 
       // Async loader props returning readonly arrays directly (as @cloudflare/artifacts-sdk does).
-      rerender(
+      await rerender(
         <Artifacts
           namespace={frozenNamespaces}
           location={{ repo: "site", namespace: "acme-sites", tab: "files" }}
           repos={async ({ namespaces }) => {
-            const _ns: readonly string[] = namespaces;
-            void _ns;
+            const allNamespaces: readonly string[] = namespaces;
+            void allNamespaces;
             return { items: frozenRepos };
           }}
           refs={async () => ({
@@ -1817,23 +2361,21 @@ describe("Artifacts", () => {
             files: frozenChangedFiles,
           })}
           tokens={async () => frozenTokens}
-          loadAuthors={loadAuthors}
         />,
       );
 
-      expect(await screen.findByText("src")).toBeTruthy();
+      const fileTree = await screen.findByRole("navigation", { name: "Files" });
+      expect(await within(fileTree).findByText("src")).toBeTruthy();
     });
   });
 
   describe("desktop path-bar commit info", () => {
-    it("shows the inline head commit beside the branch picker at the root and opens the commit on click", () => {
+    it("shows the inline head commit beside the branch picker at the root and opens the commit on click", async () => {
       const onLocationChange = vi.fn();
-      renderBlock({
+      await renderBlock({
         location: { repo: "site" },
-        paths: { data: ["README.md", "src/index.ts"] },
-        readme: {
-          data: { path: "README.md", file: { contents: "# Site" } },
-        },
+        paths: async () => ["README.md", "src/index.ts"],
+        file: async () => ({ path: "README.md", file: { contents: "# Site" } }),
         onLocationChange,
       });
 
@@ -1859,13 +2401,14 @@ describe("Artifacts", () => {
 
     it("switches to a compact commit chip with tooltip on an open file, loads commits, and opens the commit on click", async () => {
       const onLocationChange = vi.fn();
-      const loadCommits = vi.fn().mockResolvedValue(commits.data);
-      renderBlock({
+      const loadCommits = vi.fn().mockResolvedValue(commits);
+      await renderBlock({
         location: { repo: "site", file: "src/index.ts" },
-        paths: { data: ["README.md", "src/index.ts"] },
-        file: {
-          data: { path: "src/index.ts", file: { contents: "export {};" } },
-        },
+        paths: async () => ["README.md", "src/index.ts"],
+        file: async () => ({
+          path: "src/index.ts",
+          file: { contents: "export {};" },
+        }),
         commits: loadCommits,
         onLocationChange,
       });
@@ -1887,23 +2430,24 @@ describe("Artifacts", () => {
       );
     });
 
-    it("renders nothing on the path bar when commits is empty or omitted", () => {
-      const { rerender } = renderBlock({
+    it("renders nothing on the path bar when commits is empty or omitted", async () => {
+      const { rerender } = await renderBlock({
         location: { repo: "site" },
-        commits: { data: { items: [] } },
+        commits: async () => ({ items: [] }),
       });
       expect(
         document.querySelector("[data-artifacts-branch-commit]"),
       ).toBeNull();
 
-      rerender(
+      await rerender(
         <Artifacts
-          repos={repos}
-          tree={tree}
+          repos={async () => repos}
+          tree={async () => tree}
           location={{ repo: "site", file: "src/index.ts" }}
-          file={{
-            data: { path: "src/index.ts", file: { contents: "export {};" } },
-          }}
+          file={async () => ({
+            path: "src/index.ts",
+            file: { contents: "export {};" },
+          })}
         />,
       );
       expect(
@@ -1911,27 +2455,25 @@ describe("Artifacts", () => {
       ).toBeNull();
     });
 
-    it("keeps the inline commit clipped inside its own containing block and yields to expanded search", () => {
+    it("keeps the inline commit clipped inside its own containing block and yields to expanded search", async () => {
       const onLocationChange = vi.fn();
-      renderBlock({
+      await renderBlock({
         location: { repo: "site" },
-        paths: { data: ["README.md", "src/index.ts"] },
-        commits: {
-          data: {
-            items: [
-              {
-                hash: "a".repeat(40),
-                message:
-                  "A very long commit subject that must truncate instead of overflowing over the search button",
-                author: {
-                  name: "Workers AI agent with a long name",
-                  email: "agent@example.com",
-                },
-                committedAt: "2026-01-01T00:00:00Z",
+        paths: async () => ["README.md", "src/index.ts"],
+        commits: async () => ({
+          items: [
+            {
+              hash: "a".repeat(40),
+              message:
+                "A very long commit subject that must truncate instead of overflowing over the search button",
+              author: {
+                name: "Workers AI agent with a long name",
+                email: "agent@example.com",
               },
-            ],
-          },
-        },
+              committedAt: "2026-01-01T00:00:00Z",
+            },
+          ],
+        }),
         onLocationChange,
       });
 

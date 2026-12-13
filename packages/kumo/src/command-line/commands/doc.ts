@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEFAULT_CONFIG } from "../utils/config.js";
 
 interface PropInfo {
   type: string;
@@ -28,6 +29,7 @@ interface ComponentInfo {
   name: string;
   /** "block" for blocks, which install with `kumo add` instead of importing. */
   type?: string;
+  installCommand?: string;
   description: string;
   importPath: string;
   category: string;
@@ -150,7 +152,11 @@ function formatComponentDoc(component: ComponentInfo): string {
   lines.push(`${component.description}\n`);
   if (component.type === "block") {
     lines.push(
-      `**Install:** \`kumo add ${component.name}\` copies the source into your project; import it from there.\n`,
+      `**Install:** \`${component.installCommand}\` copies \`${component.importPath}.tsx\` under your configured \`blocksDir\`.\n`,
+    );
+    const path = DEFAULT_CONFIG.blocksDir.replace(/^src\//, "./");
+    lines.push(
+      `From \`src/App.tsx\` with the default configuration, use \`import { ${component.name} } from "${path}/${component.importPath}";\`\n`,
     );
   } else {
     lines.push(
@@ -180,7 +186,7 @@ function formatComponentDoc(component: ComponentInfo): string {
       if (subInfo.renderElement) {
         lines.push(`Renders: ${subInfo.renderElement}`);
       }
-      if (subInfo.props) {
+      if (subInfo.props && Object.keys(subInfo.props).length) {
         lines.push("Props:");
         for (const [propName, propInfo] of Object.entries(subInfo.props)) {
           const required = propInfo.required ? "(required)" : "";
@@ -201,7 +207,7 @@ function formatComponentDoc(component: ComponentInfo): string {
     }
     if (component.examples.length > 3) {
       lines.push(
-        `(${component.examples.length - 3} more examples available in Storybook)`,
+        `(${component.examples.length - 3} more examples in component-registry.json)`,
       );
     }
   }
@@ -222,12 +228,16 @@ export function docs(): void {
   try {
     const registry = loadRegistry();
     const components = Object.values(registry.components);
+    const blocks = Object.values(registry.blocks ?? {});
 
     console.log(`# Kumo Component Documentation\n`);
-    console.log(`${components.length} components available\n`);
+    console.log(
+      `${components.length} components and ${blocks.length} installable blocks\n`,
+    );
     console.log("---\n");
 
-    for (const component of components) {
+    console.log("Use `kumo blocks` to list installable blocks.\n");
+    for (const component of [...components, ...blocks]) {
       console.log(formatComponentDoc(component));
       console.log("\n---\n");
     }
@@ -262,7 +272,9 @@ export function doc(componentName?: string): void {
       if (similar.length > 0) {
         console.error(`\nDid you mean: ${similar.join(", ")}?`);
       }
-      console.error(`\nRun "kumo ls" to see all available components.`);
+      console.error(
+        `\nRun "kumo ls" to see components or "kumo blocks" to see blocks.`,
+      );
       process.exit(1);
     }
 

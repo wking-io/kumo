@@ -1,4 +1,5 @@
 import { useArtifacts } from "./artifacts-context";
+import { resolveCurrentRef, resolveDefaultBranch } from "./artifacts-data";
 import type { ArtifactsLabels } from "./artifacts-labels";
 import type {
   ArtifactsRef,
@@ -6,7 +7,6 @@ import type {
   ArtifactsRepo,
 } from "./artifacts-types";
 import { refLabel, shortHash } from "./artifacts-utils";
-import { resolveCurrentRef, resolveDefaultBranch } from "./artifacts-data";
 
 export type RefChoiceKind = "branch" | "tag" | "commit" | "goTo";
 
@@ -18,7 +18,7 @@ export interface RefChoice {
   /** Display text (shortened commit hash, ref name, or `Go to "…"`). */
   label: string;
   /** Secondary hint (e.g. `Default · abc1234`, `abc1234`). */
-  hint?: string;
+  hint?: string | undefined;
   kind: RefChoiceKind;
   /** True when this choice is the currently open ref. */
   current: boolean;
@@ -37,10 +37,10 @@ export type RefChoiceLabels = Pick<
 >;
 
 export interface RefChoicesInput {
-  refs?: ArtifactsRefs | null;
-  repo?: Pick<ArtifactsRepo, "default_branch"> | null;
+  refs?: ArtifactsRefs | null | undefined;
+  repo?: Pick<ArtifactsRepo, "default_branch"> | null | undefined;
   /** Current `location.ref` (`""` means the default branch). */
-  ref?: string;
+  ref?: string | undefined;
   query: string;
   labels: RefChoiceLabels;
 }
@@ -183,10 +183,10 @@ export function useCurrentRef(): string {
 
 /** Shared ref-choice state and navigation action for desktop and phone pickers. */
 export function useRefChoices(query: string) {
-  const { location, props, labels, navigate } = useArtifacts();
+  const { queries, location, labels, navigate } = useArtifacts();
   const model = buildRefChoices({
-    refs: props.refs?.data,
-    repo: props.repo?.data,
+    refs: queries.refs?.data,
+    repo: queries.repo?.data,
     ref: location?.ref,
     query,
     labels,
@@ -208,7 +208,7 @@ export function useRefChoices(query: string) {
   return {
     ...model,
     pick,
-    refsError: props.refs?.error,
-    refetchRefs: props.refs?.refetch,
+    refsError: queries.refs?.error,
+    refetchRefs: queries.refs?.refetch,
   };
 }

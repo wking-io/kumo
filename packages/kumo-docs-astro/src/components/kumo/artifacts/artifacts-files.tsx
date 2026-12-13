@@ -1,12 +1,4 @@
 import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
-import {
   CheckIcon,
   CopyIcon,
   DownloadSimpleIcon,
@@ -16,46 +8,53 @@ import {
   MagnifyingGlassIcon,
   TerminalIcon,
 } from "@phosphor-icons/react";
+import {
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { Badge, Button, Tabs, cn } from "@cloudflare/kumo";
+import { CodeView } from "./artifacts-code";
+import { ArtifactsAuthorLabel, ArtifactsAvatar } from "./artifacts-commits";
+import {
+  ArtifactsLink,
+  useArrivalFocus,
+  useArtifacts,
+} from "./artifacts-context";
+import { ArtifactsFileTreeButton } from "./artifacts-file-tree";
+import { useLabels } from "./artifacts-labels";
+import {
+  ArtifactsMarkdown,
+  fileByteSize,
+  findPreview,
+  MAX_PREVIEW_BYTES,
+  PreviewSlot,
+  TooLargeToPreview,
+  usePreviews,
+} from "./artifacts-previews";
+import { useCurrentRef } from "./artifacts-refs";
 import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
-  ArtifactsLink,
   ArtifactsSkeleton,
   ArtifactsSkeletonRows,
   ArtifactsSkeletonShape,
   ArtifactsSkeletonText,
+  FOOTER_CLASSES,
   INTERACTIVE_ROW_CLASSES,
   LIST_CLASSES,
   onRowKeyDown,
-  renderPart,
   resourceState,
   ROW_CLASSES,
   SKELETON_WIDTHS,
   staleError,
-  statusOf,
-  useArrivalFocus,
-  useArtifacts,
-  useLabels,
-  useNeed,
-  type ArtifactsStatus,
-  type PartProps,
   STATIC_BADGE_CLASSES,
-} from "./artifacts-context";
-import { ArtifactsAuthorLabel, ArtifactsAvatar } from "./artifacts-commits";
-import { ArtifactsFileTreeButton } from "./artifacts-file-tree";
-import { useCurrentRef } from "./artifacts-refs";
-import {
-  ArtifactsMarkdown,
-  MAX_PREVIEW_BYTES,
-  PreviewSlot,
-  TooLargeToPreview,
-  fileByteSize,
-  findPreview,
-  usePreviews,
-} from "./artifacts-previews";
-import { repoPath } from "./artifacts-data";
-import { FOOTER_CLASSES } from "./artifacts-repo-list";
+  statusOf,
+} from "./artifacts-shared";
 import type {
   ArtifactsFile,
   ArtifactsLocation,
@@ -112,34 +111,24 @@ export { TimeAgo as ArtifactsTimeAgo };
 // Files: the open folder
 // =============================================================================
 
-export interface ArtifactsFilesState {
-  status: ArtifactsStatus;
-  path: string;
-}
-
-export interface ArtifactsFilesProps extends PartProps<ArtifactsFilesState> {
+export interface ArtifactsFilesProps {
+  className?: string;
   /** Optional actions shown under the empty repository's text. */
   emptyActions?: ReactNode;
 }
 
 /**
  * The open folder: its head commit, its entries, then its README. Reads
- * `tree`, `commits` (for the head commit) and `readme`.
+ * `tree`, `commits` (for the head commit) and `file`.
  */
 export function ArtifactsFiles({
   emptyActions,
   className,
-  render,
 }: ArtifactsFilesProps) {
-  const { location, props, labels, repoState } = useArtifacts();
-  const { tree } = props;
+  const { queries, location, props, labels, repoState } = useArtifacts();
+  const { tree } = queries;
   const [showAll, setShowAll] = useState<string | null>(null);
-  useNeed("tree");
-  // The head commit, and whether the repository is empty.
-  useNeed("commits");
-  const focus = useArrivalFocus(
-    statusOf(tree) !== "loading" || !props.has.tree,
-  );
+  const focus = useArrivalFocus(statusOf(tree) !== "loading" || !props.tree);
   if (!location) return null;
   const path = location.path;
   const { isEmptyRepo } = repoState;
@@ -168,12 +157,15 @@ export function ArtifactsFiles({
         : entries;
     body = resourceState(tree, {
       title,
-      configured: props.has.tree,
-      skeleton: <FilesSkeleton head={props.has.commits} />,
+      configured: Boolean(props.tree),
+      skeleton: <FilesSkeleton head={Boolean(props.commits)} />,
     }) ?? (
       <>
         {staleError(tree, title)}
-        <ArtifactsHeadCommit className="sm:hidden" avatarOnly />
+        <ArtifactsHeadCommit
+          className="@min-[640px]/artifacts:hidden"
+          avatarOnly
+        />
         {entries.length === 0 ? (
           <ArtifactsEmpty
             icon={<FolderIcon size={32} />}
@@ -195,32 +187,28 @@ export function ArtifactsFiles({
             </Button>
           </div>
         )}
-        <ReadmeSection />
+        {Boolean(props.file) && <ReadmeSection />}
       </>
     );
   }
 
-  return renderPart("div", {
-    render,
-    className,
-    state: { status, path },
-    props: {
-      ...focus,
-      className: "outline-none",
-      "data-artifacts-part": "files",
-      "data-status": status,
-      children: body,
-    },
-  });
+  return (
+    <div
+      {...focus}
+      data-artifacts-part="files"
+      data-status={status}
+      className={cn("outline-none", className)}
+    >
+      {body}
+    </div>
+  );
 }
-ArtifactsFiles.displayName = "Artifacts.Files";
 
 /** The open folder's README: its title bar and rendered contents, or its loading and error states. */
 function ReadmeSection() {
-  const { location, props, labels, repoState } = useArtifacts();
+  const { queries, location, labels, repoState } = useArtifacts();
   const previews = usePreviews();
-  useNeed("readme");
-  const { readme } = props;
+  const readme = queries.file;
   const readmeData = readme?.data;
   const { readme: readmeEntry, readmePath } = repoState;
   if (!location || !readmeEntry || !readmePath) return null;
@@ -291,9 +279,8 @@ export function ArtifactsHeadCommit({
   /** Phones hide the author name; skip rendering the hidden label when mobile-only. */
   avatarOnly?: boolean;
 } = {}) {
-  const { location, props, labels } = useArtifacts();
-  useNeed("commits");
-  const head = props.commits?.data?.items[0];
+  const { queries, location, labels } = useArtifacts();
+  const head = queries.commits?.data?.items[0];
   if (!location || !head) return null;
   return (
     // The message link stretches over the row, so the whole row opens
@@ -305,7 +292,7 @@ export function ArtifactsHeadCommit({
       ) : (
         <ArtifactsAuthorLabel
           person={head.author}
-          nameClassName="max-sm:hidden"
+          nameClassName="@max-[640px]/artifacts:hidden"
         />
       )}
       <ArtifactsLink
@@ -321,7 +308,7 @@ export function ArtifactsHeadCommit({
       </ArtifactsLink>
       {/* Narrow screens keep the message over the hash. */}
       {!avatarOnly && (
-        <span className="hidden shrink-0 font-mono text-kumo-subtle sm:inline">
+        <span className="hidden shrink-0 font-mono text-kumo-subtle @min-[640px]/artifacts:inline">
           {shortHash(head.hash)}
         </span>
       )}
@@ -345,10 +332,9 @@ export function ArtifactsBranchCommit({
   variant: "line" | "chip";
   className?: string;
 }) {
-  const { location, props, labels } = useArtifacts();
+  const { queries, location, labels } = useArtifacts();
   const currentRef = useCurrentRef();
-  useNeed("commits");
-  const head = props.commits?.data?.items[0];
+  const head = queries.commits?.data?.items[0];
   if (!location || !head) return null;
 
   const target = {
@@ -429,7 +415,9 @@ function FilesSkeleton({ head }: { head: boolean }) {
   return (
     <>
       {head && (
-        <div className={cn(ROW_CLASSES, "text-xs sm:hidden")}>
+        <div
+          className={cn(ROW_CLASSES, "text-xs @min-[640px]/artifacts:hidden")}
+        >
           {/* One line tall, like the real author label. */}
           <span className="flex h-lh shrink-0 items-center gap-1.5">
             <ArtifactsSkeletonShape className="size-[18px] rounded-full" />
@@ -452,7 +440,7 @@ function FilesSkeleton({ head }: { head: boolean }) {
               delay={index * 0.08}
             />
             <ArtifactsSkeletonText
-              width={SKELETON_WIDTHS[index] / 2.5}
+              width={SKELETON_WIDTHS[index]! / 2.5}
               delay={index * 0.08}
               className="flex-1"
             />
@@ -472,7 +460,7 @@ function FileViewSkeleton() {
           <ArtifactsFileTreeButton />
           <ArtifactsSkeletonText size="xs" width={100} className="w-24" />
         </div>
-        <div className="flex shrink-0 items-center gap-1 max-sm:hidden">
+        <div className="flex shrink-0 items-center gap-1 @max-[640px]/artifacts:hidden">
           <ArtifactsSkeletonShape className="size-6.5 rounded-md" />
           <ArtifactsSkeletonShape className="size-6.5 rounded-md" />
         </div>
@@ -485,7 +473,7 @@ function FileViewSkeleton() {
               {index % 4 !== 3 && (
                 <ArtifactsSkeletonShape
                   className="h-2"
-                  width={SKELETON_WIDTHS[index % 8] * 0.8}
+                  width={SKELETON_WIDTHS[index % 8]! * 0.8}
                   delay={index * 0.05}
                 />
               )}
@@ -527,7 +515,7 @@ function EntryRow({
       )}
     </>
   );
-  if (entry.type === "gitlink" || !location || (!isFolder && !props.has.file)) {
+  if (entry.type === "gitlink" || !location || (!isFolder && !props.file)) {
     return (
       <div className={ROW_CLASSES} data-type={entry.type}>
         {inner}
@@ -555,57 +543,13 @@ function EntryRow({
 // FileView: one file
 // =============================================================================
 
-export interface ArtifactsFileViewState {
-  status: ArtifactsStatus;
-  /** Whether the file has text to show as code. */
-  kind: "text" | "binary" | undefined;
-  /** The `id` of the preview that matched the file, if any. */
-  preview: string | undefined;
-  /** What is on screen: the preview or the code. Neither for a binary file with no preview. */
-  view: "preview" | "code" | undefined;
-}
-
-export interface ArtifactsFileViewProps extends PartProps<ArtifactsFileViewState> {
+export interface ArtifactsFileViewProps {
+  className?: string;
   /**
    * Show the open folder's README instead of `location.file`, as if it were
-   * open: for layouts that put the tree beside a folder. Reads `readme`.
+   * open: for layouts that put the tree beside a folder. Reads `file`.
    */
   readme?: boolean;
-}
-
-/** Plain text with line numbers: the default `renderCode`. */
-export function ArtifactsPlainCode({
-  lines,
-  className,
-}: {
-  lines: string[];
-  className?: string;
-}) {
-  return (
-    <table
-      className={cn(
-        "min-w-full border-collapse font-mono text-xs leading-5",
-        className,
-      )}
-    >
-      <tbody>
-        {lines.map((line, index) => (
-          <tr key={index}>
-            <td className="w-px py-0 pr-4 pl-4 text-right align-top text-kumo-subtle select-none">
-              {index + 1}
-            </td>
-            <td
-              className="py-0 pr-4 align-top whitespace-pre text-kumo-default"
-              // Inline too: Kumo's standalone CSS has no `whitespace-pre`.
-              style={{ whiteSpace: "pre" }}
-            >
-              {line}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
 }
 
 /** A file can be downloaded from its raw URL, or as its text. Binary text is empty, so not then. */
@@ -644,7 +588,7 @@ function CopyPathButton({
       size="sm"
       shape="square"
       variant="ghost"
-      className={className}
+      className={cn(className)}
       icon={copied ? <CheckIcon /> : <CopyIcon />}
       aria-label={label}
       title={label}
@@ -669,49 +613,23 @@ function CopyPathButton({
 export function ArtifactsFileView(props: ArtifactsFileViewProps) {
   const { location, repoState } = useArtifacts();
   const file = props.readme ? repoState.readmePath : location?.file;
-  // A fresh view per file, so one file's Preview/Code choice does not carry over,
-  // while switching a root README from Preview to Code keeps the same instance mounted.
-  return <FileViewInner key={file ?? ""} {...props} />;
+  // The provider is scoped to the repository. Preserve README → Code for this
+  // revision only, so downloads and size consent cannot cross revisions.
+  return (
+    <FileViewInner key={JSON.stringify([location?.ref, file])} {...props} />
+  );
 }
-ArtifactsFileView.displayName = "Artifacts.FileView";
 
 function FileViewInner({
   readme: asReadme = false,
   className,
-  render,
 }: ArtifactsFileViewProps) {
-  const { location, props, labels, navigate, repoState } = useArtifacts();
+  const { queries, location, props, labels, navigate, repoState } =
+    useArtifacts();
   const [showAll, setShowAll] = useState(false);
-  useNeed(asReadme ? "readme" : "file");
+  const Code = useContext(CodeView);
   const file = asReadme ? repoState.readmePath : location?.file;
-  const rawSource = asReadme ? props.readme : props.file;
-  const [cached, setCached] = useState<ArtifactsFile | undefined>(() =>
-    rawSource?.data && file && repoPath(rawSource.data.path) === file
-      ? rawSource.data
-      : undefined,
-  );
-  if (
-    rawSource?.data &&
-    file &&
-    repoPath(rawSource.data.path) === file &&
-    rawSource.data !== cached
-  ) {
-    setCached(rawSource.data);
-  }
-  const source =
-    !rawSource?.data &&
-    !rawSource?.error &&
-    cached &&
-    file &&
-    repoPath(cached.path) === file
-      ? { ...rawSource, data: cached }
-      : rawSource;
-  // A resource that lags behind (`placeholderData`) still holds the last
-  // file: treat it as loading until it matches.
-  const lagging = Boolean(
-    source?.data && file && repoPath(source.data.path) !== file,
-  );
-  const resource = lagging && source ? { ...source, data: undefined } : source;
+  const resource = queries.file;
   const data = resource?.data;
   const lines = useMemo(
     () => (data && !data.isBinary ? splitLines(data.file.contents) : []),
@@ -724,7 +642,8 @@ function FileViewInner({
     [previews, data],
   );
   const status = statusOf(resource);
-  const focus = useArrivalFocus(status !== "loading" || !props.has.file);
+  const configured = Boolean(props.file);
+  const focus = useArrivalFocus(status !== "loading" || !configured);
 
   // A path that turns out to be a folder (a Markdown link without a
   // trailing slash) opens the folder instead, replacing the history entry.
@@ -732,7 +651,7 @@ function FileViewInner({
     !asReadme &&
     Boolean(file && resource?.error && !data) &&
     (resource?.error?.code === "IS_DIRECTORY" ||
-      Boolean(props.paths?.data?.some((p) => p.startsWith(`${file}/`))));
+      Boolean(queries.paths?.data?.some((p) => p.startsWith(`${file}/`))));
   useEffect(() => {
     if (isFolder && location && file) {
       navigate(
@@ -744,26 +663,24 @@ function FileViewInner({
 
   if (!file) {
     // Until the folder lists, its README is not known yet.
-    return asReadme && props.tree && !props.tree.data && !props.tree.error ? (
+    return asReadme &&
+      queries.tree &&
+      !queries.tree.data &&
+      !queries.tree.error ? (
       <FileViewSkeleton />
     ) : null;
   }
   if (!location) return null;
   const path = file;
   const name = baseName(path);
-  const kind: ArtifactsFileViewState["kind"] = !data
-    ? undefined
-    : data.isBinary
-      ? "binary"
-      : "text";
+  const kind = !data ? undefined : data.isBinary ? "binary" : "text";
   // A file with a preview opens on it, unless the location asks for the code.
-  const view: ArtifactsFileViewState["view"] =
+  const view =
     preview && !(kind === "text" && location.plain)
       ? "preview"
       : kind === "text"
         ? "code"
         : undefined;
-  const state = { status, kind, preview: preview?.id, view };
   const showView = (next: string) => {
     const to: ArtifactsLocation = {
       repo: location.repo,
@@ -781,7 +698,7 @@ function FileViewInner({
   const body =
     resourceState(resource, {
       title: labels.openFileFailed(name),
-      configured: props.has.file,
+      configured,
       skeleton: <FileViewSkeleton />,
     }) ??
     (data && (
@@ -791,7 +708,7 @@ function FileViewInner({
           className={cn(
             SECTION_TITLE_CLASSES,
             // On phones the file button names the README, and it shows as Preview only.
-            asReadme && "max-sm:hidden",
+            asReadme && "@max-[640px]/artifacts:hidden",
           )}
         >
           <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -826,13 +743,16 @@ function FileViewInner({
               />
             )}
             {/* Phones have them in the header's action sheet. */}
-            <CopyPathButton path={path} className="shrink-0 max-sm:hidden" />
+            <CopyPathButton
+              path={path}
+              className="shrink-0 @max-[640px]/artifacts:hidden"
+            />
             {canDownload(data) && (
               <Button
                 size="sm"
                 shape="square"
                 variant="ghost"
-                className="shrink-0 max-sm:hidden"
+                className="shrink-0 @max-[640px]/artifacts:hidden"
                 icon={<DownloadSimpleIcon />}
                 aria-label={labels.download}
                 title={labels.download}
@@ -872,16 +792,12 @@ function FileViewInner({
               aria-label={labels.contentsOf(name)}
               className="overflow-auto py-2.5 focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset"
             >
-              {props.renderCode ? (
-                props.renderCode({
-                  path,
-                  contents: truncated ? shown.join("\n") : data.file.contents,
-                  lines: shown,
-                  truncated,
-                })
-              ) : (
-                <ArtifactsPlainCode lines={shown} />
-              )}
+              <Code
+                path={path}
+                contents={truncated ? shown.join("\n") : data.file.contents}
+                lines={shown}
+                truncated={truncated}
+              />
             </section>
             {truncated && (
               <div className={cn(FOOTER_CLASSES, "items-center gap-3 text-xs")}>
@@ -896,31 +812,26 @@ function FileViewInner({
       </>
     ));
 
-  return renderPart("div", {
-    render,
-    className,
-    state,
-    props: {
-      ...focus,
-      className: "outline-none",
-      "data-artifacts-part": "file-view",
-      "data-status": status,
-      "data-kind": kind,
-      "data-preview": preview?.id,
-      "data-view": view,
-      children: body,
-    },
-  });
+  return (
+    <div
+      {...focus}
+      data-artifacts-part="file-view"
+      data-status={status}
+      data-kind={kind}
+      data-preview={preview?.id}
+      data-view={view}
+      className={cn("outline-none", className)}
+    >
+      {body}
+    </div>
+  );
 }
 
 // =============================================================================
 // Finder: find a file by name
 // =============================================================================
 
-export type ArtifactsFinderProps = PartProps<{
-  status: ArtifactsStatus;
-  query: string;
-}>;
+export type ArtifactsFinderProps = { className?: string };
 
 /**
  * Find a file by name: a search box over every path at the current ref.
@@ -928,18 +839,17 @@ export type ArtifactsFinderProps = PartProps<{
  * the best match, Arrow Down moves into the results, Escape closes. Reads
  * `paths`.
  */
-export function ArtifactsFinder({ className, render }: ArtifactsFinderProps) {
+export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
   const {
+    queries,
     location,
-    props,
     labels,
     setFinderOpen,
     finderQuery: query,
     recentFiles,
   } = useArtifacts();
   const list = useRef<HTMLUListElement>(null);
-  useNeed("paths");
-  const paths = props.paths;
+  const paths = queries.paths;
   const matches = useMemo(
     () => findPaths(paths?.data ?? [], query),
     [paths?.data, query],
@@ -958,7 +868,30 @@ export function ArtifactsFinder({ className, render }: ArtifactsFinderProps) {
         <ArtifactsLink
           to={{ repo: location.repo, ref: location.ref, file: path }}
           data-artifacts-row=""
-          onKeyDown={onRowKeyDown}
+          onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
+            const field = event.currentTarget
+              .closest("[data-artifacts-root]")
+              ?.querySelector<HTMLElement>("[data-artifacts-finder-input]");
+            if (event.key === "Escape") {
+              event.preventDefault();
+              setFinderOpen(false);
+              event.currentTarget
+                .closest("[data-artifacts-root]")
+                ?.querySelector<HTMLElement>("[data-artifacts-finder-trigger]")
+                ?.focus();
+            }
+            // Up from the first result goes back to the search field.
+            if (
+              event.key === "ArrowUp" &&
+              event.target ===
+                list.current?.querySelector("[data-artifacts-row]")
+            ) {
+              event.preventDefault();
+              field?.focus();
+              return;
+            }
+            onRowKeyDown(event);
+          }}
           className={cn(ROW_CLASSES, INTERACTIVE_ROW_CLASSES)}
         >
           <FileIcon className="size-4 shrink-0 text-kumo-subtle" />
@@ -1009,36 +942,13 @@ export function ArtifactsFinder({ className, render }: ArtifactsFinderProps) {
       </ul>
     ));
 
-  return renderPart("div", {
-    render,
-    className,
-    state: { status, query },
-    props: {
-      "data-artifacts-part": "finder",
-      "data-status": status,
-      onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-        const field = event.currentTarget
-          .closest("[data-artifacts-root]")
-          ?.querySelector<HTMLElement>("[data-artifacts-finder-input]");
-        if (event.key === "Escape") {
-          event.preventDefault();
-          setFinderOpen(false);
-          event.currentTarget
-            .closest("[data-artifacts-root]")
-            ?.querySelector<HTMLElement>("[data-artifacts-finder-trigger]")
-            ?.focus();
-        }
-        // Up from the first result goes back to the search field.
-        if (
-          event.key === "ArrowUp" &&
-          event.target === list.current?.querySelector("[data-artifacts-row]")
-        ) {
-          event.preventDefault();
-          field?.focus();
-        }
-      },
-      children: body,
-    },
-  });
+  return (
+    <div
+      data-artifacts-part="finder"
+      data-status={status}
+      className={className}
+    >
+      {body}
+    </div>
+  );
 }
-ArtifactsFinder.displayName = "Artifacts.Finder";

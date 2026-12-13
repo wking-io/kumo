@@ -1,99 +1,56 @@
 import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type FormEvent,
-  type HTMLAttributes,
-  type MouseEvent,
-  type ReactNode,
-  type RefObject,
-} from "react";
-import {
-  ArrowClockwiseIcon,
   CaretDownIcon,
   CaretLeftIcon,
   CaretUpDownIcon,
   CheckIcon,
-  CopyIcon,
-  DotsThreeVerticalIcon,
-  DownloadSimpleIcon,
   FolderIcon,
   GitBranchIcon,
   GitCommitIcon,
-  GitForkIcon,
   LockSimpleIcon,
-  TerminalIcon,
-  TrashIcon,
-  WarningCircleIcon,
-  XIcon,
 } from "@phosphor-icons/react";
 import {
-  Banner,
-  Breadcrumbs,
-  Button,
-  buttonVariants,
-  ClipboardText,
-  Dialog,
-  DropdownMenu,
-  Input,
-  LayerCard,
-  LayerDialog,
-  Loader,
-  Popover,
-  Combobox,
-  Tabs,
-  cn,
-  useLinkComponent,
-  type ButtonProps,
-} from "@cloudflare/kumo";
-import {
-  ArtifactsErrorBanner,
-  ArtifactsLink,
-  ARTIFACTS_MORPH_CLASSES,
-  ArtifactsSearchMorph,
-  ArtifactsSheetGroup,
-  ArtifactsSheetSearch,
-  ArtifactsSkeletonText,
-  onRowKeyDown,
-  renderPart,
-  SHEET_BODY_CLASSES,
-  SHEET_ROW_CLASSES,
-  useArtifacts,
-  useNeed,
-  type PartProps,
-} from "./artifacts-context";
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+import { Banner, Breadcrumbs, Button, buttonVariants, Combobox, DropdownMenu, LayerCard, LayerDialog, Tabs, cn, useLinkComponent } from "@cloudflare/kumo";
+import { ArtifactsCloneButton, ArtifactsRepoMenu } from "./artifacts-actions";
 import { ArtifactsCommits, ArtifactsCommitView } from "./artifacts-commits";
+import { ArtifactsLink, useArtifacts } from "./artifacts-context";
+import { useRepositories } from "./artifacts-data";
+import { ArtifactsFileSheet, ArtifactsFileTree } from "./artifacts-file-tree";
 import {
   ArtifactsBranchCommit,
   ArtifactsFiles,
   ArtifactsFileView,
   ArtifactsFinder,
   ArtifactsHeadCommit,
-  canDownload,
-  downloadFile,
 } from "./artifacts-files";
-import {
-  NAME_MAX_LENGTH,
-  NAME_PATTERN,
-  TITLE_CLASSES,
-} from "./artifacts-repo-list";
-import { ArtifactsFileSheet, ArtifactsFileTree } from "./artifacts-file-tree";
-import { ArtifactsTokens } from "./artifacts-tokens";
 import {
   useCurrentRef,
   useRefChoices,
   type RefChoice,
   type RefChoiceGroup,
 } from "./artifacts-refs";
-import type {
-  ArtifactsNewToken,
-  ArtifactsRepo,
-  ArtifactsTab,
-  ArtifactsTokenScope,
-} from "./artifacts-types";
-import { repoPath } from "./artifacts-data";
-import { defaultCloneCommands, httpsRemote, refLabel } from "./artifacts-utils";
+import {
+  ARTIFACTS_MORPH_CLASSES,
+  ArtifactsErrorBanner,
+  ArtifactsSearchMorph,
+  ArtifactsSheetGroup,
+  ArtifactsSheetSearch,
+  ArtifactsSkeletonText,
+  onRowKeyDown,
+  SHEET_BODY_CLASSES,
+  SHEET_ROW_CLASSES,
+  TITLE_CLASSES,
+} from "./artifacts-shared";
+import { ArtifactsTokens } from "./artifacts-tokens";
+import type { ArtifactsTab } from "./artifacts-types";
+import { refLabel } from "./artifacts-utils";
 
 /**
  * One row, always 44px: Kumo's smallest breadcrumbs are 40px, so with padding
@@ -102,20 +59,12 @@ import { defaultCloneCommands, httpsRemote, refLabel } from "./artifacts-utils";
 const BAR_CLASSES =
   "flex h-11 items-center gap-2 border-b border-kumo-hairline px-4";
 
-function errorText(cause: unknown, fallback: string) {
-  return cause instanceof Error && cause.message ? cause.message : fallback;
-}
-
 // =============================================================================
 // RepoBrowser: the default layout of one repository
 // =============================================================================
 
-export interface ArtifactsRepoBrowserState {
-  repo: string;
-  tab: ArtifactsTab;
-}
-
-export interface ArtifactsRepoBrowserProps extends PartProps<ArtifactsRepoBrowserState> {
+export interface ArtifactsRepoBrowserProps {
+  className?: string;
   /**
    * Show the back arrow to the repository list. Default `true`; pass
    * `false` to embed one repository on its own.
@@ -129,7 +78,7 @@ export interface ArtifactsRepoBrowserProps extends PartProps<ArtifactsRepoBrowse
  * of copying the switch.
  */
 export function ArtifactsRepoContent() {
-  const { location, finderOpen, props, repoState } = useArtifacts();
+  const { queries, location, finderOpen, props, repoState } = useArtifacts();
   if (!location) return null;
   if (location.tab === "tokens") return <ArtifactsTokens />;
   if (location.tab === "commits") {
@@ -137,31 +86,33 @@ export function ArtifactsRepoContent() {
   }
   if (finderOpen) return <ArtifactsFinder />;
   // An empty repository has no tree to show: just its empty state.
-  if (!props.has.paths || (repoState.isEmptyRepo && !location.file)) {
+  if (!props.paths || (repoState.isEmptyRepo && !location.file)) {
     return location.file ? <ArtifactsFileView /> : <ArtifactsFiles />;
   }
   // A folder with a README shows it as an open file, under the latest
   // commit; the tree beside it lists the entries. Without one, the folder
   // lists them itself.
-  const { tree } = props;
+  const { tree } = queries;
   const readme = location.file ? undefined : repoState.readmePath;
-  const listing = props.has.tree && !tree?.data && !tree?.error;
-  const asReadme = !location.file && (readme !== undefined || listing);
+  const listing = Boolean(props.tree) && !tree?.data && !tree?.error;
+  const asReadme =
+    !(queries.paths?.error && !queries.paths.data) &&
+    Boolean(props.file) &&
+    !location.file &&
+    (readme !== undefined || listing);
   // From `lg`, the tree sits beside the view; below, the file bar opens it.
   return (
-    <div className="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
+    <div className="@min-[1024px]/artifacts:grid @min-[1024px]/artifacts:grid-cols-[16rem_minmax(0,1fr)]">
       {/* The column runs the full height, so its border does; the tree sticks inside it. */}
-      <div className="border-r border-kumo-hairline max-lg:hidden">
-        <ArtifactsFileTree
-          current={readme}
-          className="sticky top-0 max-h-svh"
-        />
-      </div>
+      <TreeColumn current={readme} />
       <div className="min-w-0">
         {location.file || asReadme ? (
           <>
             {!location.file && (
-              <ArtifactsHeadCommit className="sm:hidden" avatarOnly />
+              <ArtifactsHeadCommit
+                className="@min-[640px]/artifacts:hidden"
+                avatarOnly
+              />
             )}
             <ArtifactsFileView readme={!location.file} />
           </>
@@ -172,7 +123,35 @@ export function ArtifactsRepoContent() {
     </div>
   );
 }
-ArtifactsRepoContent.displayName = "Artifacts.RepoContent";
+
+// Follow the CSS column's visibility so hidden trees never request the full index.
+function TreeColumn({ current }: { current: string | undefined }) {
+  const column = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const element = column.current;
+    if (!element) return undefined;
+    const sync = () => setVisible(getComputedStyle(element).display !== "none");
+    sync();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(sync);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div
+      ref={column}
+      className="border-r border-kumo-hairline @max-[1024px]/artifacts:hidden"
+    >
+      {visible && (
+        <ArtifactsFileTree
+          current={current}
+          className="sticky top-0 max-h-svh"
+        />
+      )}
+    </div>
+  );
+}
 
 /**
  * One repository: header, tabs, the path bar, then `RepoContent`. Compose
@@ -181,50 +160,44 @@ ArtifactsRepoContent.displayName = "Artifacts.RepoContent";
 export function ArtifactsRepoBrowser({
   back = true,
   className,
-  render,
 }: ArtifactsRepoBrowserProps) {
-  const { location, props, labels } = useArtifacts();
+  const { queries, location, labels } = useArtifacts();
   if (!location) return null;
-  const { repo } = props;
+  const { repo } = queries;
 
-  return renderPart(LayerCard, {
-    render,
-    className,
-    // Clip, not hide: the file tree sticks to the page as a long file scrolls.
-    baseClassName: "overflow-clip",
-    state: { repo: location.repo, tab: location.tab },
-    props: {
-      "data-artifacts-part": "repo-browser",
-      "data-tab": location.tab,
-      children:
-        repo?.error && !repo.data ? (
-          <ArtifactsErrorBanner
-            title={labels.openFailed(location.repo)}
-            error={repo.error}
-            onRetry={repo.refetch}
-            actions={
-              back ? (
-                <ArtifactsLink
-                  to={null}
-                  className={buttonVariants({ size: "sm", variant: "ghost" })}
-                >
-                  {labels.backToRepositories}
-                </ArtifactsLink>
-              ) : undefined
-            }
-          />
-        ) : (
-          <>
-            <ArtifactsRepoHeader back={back} />
-            <ArtifactsRepoTabs />
-            <ArtifactsPathBar />
-            <ArtifactsRepoContent />
-          </>
-        ),
-    },
-  });
+  return (
+    <LayerCard
+      data-artifacts-part="repo-browser"
+      data-tab={location.tab}
+      className={cn("overflow-clip", className)}
+    >
+      {repo?.error && !repo.data ? (
+        <ArtifactsErrorBanner
+          title={labels.openFailed(location.repo)}
+          error={repo.error}
+          onRetry={repo.refetch}
+          actions={
+            back ? (
+              <ArtifactsLink
+                to={null}
+                className={buttonVariants({ size: "sm", variant: "ghost" })}
+              >
+                {labels.backToRepositories}
+              </ArtifactsLink>
+            ) : undefined
+          }
+        />
+      ) : (
+        <>
+          <ArtifactsRepoHeader back={back} />
+          <ArtifactsRepoTabs />
+          <ArtifactsPathBar />
+          <ArtifactsRepoContent />
+        </>
+      )}
+    </LayerCard>
+  );
 }
-ArtifactsRepoBrowser.displayName = "Artifacts.RepoBrowser";
 
 /** Repositories the switcher lists before "All repositories". */
 const SWITCHER_LIMIT = 50;
@@ -242,7 +215,7 @@ function RepoSwitcher() {
       {location.repo}
     </span>
   );
-  if (!props.has.repos) {
+  if (!props.repos) {
     return <span className="flex min-w-0 px-2 text-sm">{name}</span>;
   }
   return (
@@ -269,9 +242,9 @@ function RepoSwitcher() {
 
 /** Mounted only while the menu is open, so the list loads on first open. */
 function RepoSwitcherItems({ current }: { current: string }) {
-  const { props, labels, navigate, namespace, namespaces } = useArtifacts();
-  useNeed("repos");
-  const repos = props.repos;
+  const { props, labels, navigate, namespace, namespaces, generation } =
+    useArtifacts();
+  const repos = useRepositories(props.repos, namespaces, generation);
   const items = repos?.data?.items;
   if (!items) {
     return (
@@ -325,12 +298,8 @@ function RepoSwitcherItems({ current }: { current: string }) {
 // RepoHeader
 // =============================================================================
 
-export interface ArtifactsRepoHeaderState {
-  /** The open repository's name. */
-  repo: string;
-}
-
-export interface ArtifactsRepoHeaderProps extends PartProps<ArtifactsRepoHeaderState> {
+export interface ArtifactsRepoHeaderProps {
+  className?: string;
   /**
    * Show the `Repositories / repo` crumbs: the first goes back to the list,
    * the name switches repository (with `repos`). Below `sm`, a back arrow
@@ -339,7 +308,7 @@ export interface ArtifactsRepoHeaderProps extends PartProps<ArtifactsRepoHeaderS
   back?: boolean;
   /**
    * Replaces the ⋮ menu and Clone. Compose the action parts with your own
-   * Kumo Button props: `<Artifacts.CloneButton variant="secondary" />`.
+   * Kumo Button props: `<ArtifactsCloneButton variant="secondary" />`.
    */
   actions?: ReactNode;
 }
@@ -367,12 +336,12 @@ function RepoDescription({
   }
 
   useEffect(() => {
-    if (expanded) return;
+    if (expanded) return undefined;
     const el = ref.current;
-    if (!el) return;
+    if (!el) return undefined;
     const check = () => setOverflows(el.scrollHeight > el.clientHeight);
     check();
-    if (typeof ResizeObserver === "undefined") return;
+    if (typeof ResizeObserver === "undefined") return undefined;
     const observer = new ResizeObserver(check);
     observer.observe(el);
     return () => observer.disconnect();
@@ -384,9 +353,9 @@ function RepoDescription({
         ref={ref}
         id={id}
         className={cn(
-          "m-0 text-sm break-words text-kumo-subtle max-sm:truncate",
-          !expanded && "line-clamp-3 max-sm:block",
-          reading && "max-sm:hidden",
+          "m-0 text-sm break-words text-kumo-subtle @max-[640px]/artifacts:truncate",
+          !expanded && "line-clamp-3 @max-[640px]/artifacts:block",
+          reading && "@max-[640px]/artifacts:hidden",
         )}
       >
         {description}
@@ -399,7 +368,7 @@ function RepoDescription({
           aria-expanded={expanded}
           aria-controls={id}
           onClick={() => setExpanded((was) => !was)}
-          className="-ml-1.5 justify-self-start max-sm:hidden"
+          className="-ml-1.5 justify-self-start @max-[640px]/artifacts:hidden"
         >
           {expanded ? labels.showLess : labels.showMore}
         </Button>
@@ -419,1009 +388,120 @@ export function ArtifactsRepoHeader({
   back = true,
   actions,
   className,
-  render,
 }: ArtifactsRepoHeaderProps) {
-  const { location, props, labels, namespace } = useArtifacts();
+  const { queries, location, props, labels, namespace } = useArtifacts();
   if (!location) return null;
-  const info = props.repo?.data;
+  const info = queries.repo?.data;
   const name = location.repo;
   // Phones keep the description to the folder views, on one line.
   const reading = Boolean(location.file) || location.tab !== "files";
 
-  return renderPart("div", {
-    render,
-    className,
-    // One grid for both layouts. Below `sm`: back arrow, title, actions on
-    // one row. From `sm`: the crumbs and actions, then the title, which gets
-    // the full width; without crumbs, the actions sit beside the title.
-    baseClassName:
-      "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1 gap-y-2 pt-3 pr-2 pb-2 pl-1 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-3 sm:px-4",
-    state: { repo: name },
-    props: {
-      "data-artifacts-part": "repo-header",
-      children: (
+  return (
+    <div
+      data-artifacts-part="repo-header"
+      className={cn(
+        "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1 gap-y-2 pt-3 pr-2 pb-2 pl-1 @min-[640px]/artifacts:grid-cols-[minmax(0,1fr)_auto] @min-[640px]/artifacts:gap-x-3 @min-[640px]/artifacts:px-4",
+        className,
+      )}
+    >
+      {back && (
         <>
-          {back && (
-            <>
-              <ArtifactsLink
-                to={null}
-                aria-label={labels.backToRepositories}
-                className={cn(
-                  buttonVariants({
-                    variant: "ghost",
-                    size: "lg",
-                    shape: "square",
-                  }),
-                  "col-start-1 row-start-1 sm:hidden",
-                )}
-              >
-                <CaretLeftIcon aria-hidden className="size-5" />
-              </ArtifactsLink>
-              {/* `Repositories / repo`: the first leads back to the list, the
-                name switches repository across namespaces. */}
-              <nav
-                aria-label={labels.repositoryCrumbs}
-                // Pulled left so the ghost text lines up with the title below.
-                className="-ml-2 flex min-w-0 items-center gap-0.5 max-sm:hidden sm:col-start-1 sm:row-start-1"
-              >
-                {/* The repository name gives way first. */}
-                <ArtifactsLink
-                  to={null}
-                  title={labels.backToRepositories}
-                  className={cn(
-                    buttonVariants({ variant: "ghost", size: "sm" }),
-                    "max-w-[40%] min-w-0 shrink-0",
-                  )}
-                >
-                  <span className="truncate">
-                    {props.title ?? labels.repositories}
-                  </span>
-                </ArtifactsLink>
-                <span aria-hidden className="text-kumo-subtle select-none">
-                  /
-                </span>
-                <RepoSwitcher />
-              </nav>
-            </>
-          )}
-          {/* A readable measure: the title truncates and the description
-            wraps in full at this width. */}
-          <div
+          <ArtifactsLink
+            to={null}
+            aria-label={labels.backToRepositories}
             className={cn(
-              "col-start-2 row-start-1 grid max-w-xl min-w-0 gap-0.5",
-              back
-                ? "sm:col-span-2 sm:col-start-1 sm:row-start-2"
-                : "max-sm:pl-3 sm:col-start-1",
+              buttonVariants({
+                variant: "ghost",
+                size: "lg",
+                shape: "square",
+              }),
+              "col-start-1 row-start-1 @min-[640px]/artifacts:hidden",
             )}
           >
-            {/* One line; the full name on hover, as GitHub's repo title does. */}
-            <h2 className={cn(TITLE_CLASSES, "max-sm:text-lg")} title={name}>
-              <span className="truncate">{name}</span>
-            </h2>
-            {!info && !props.repo?.error && props.has.repo && (
-              <ArtifactsSkeletonText
-                size="sm"
-                width={100}
-                className={cn("w-72 max-w-full", reading && "max-sm:hidden")}
-              />
-            )}
-            {info?.description && (
-              <RepoDescription
-                key={`${namespace}\n${name}`}
-                description={info.description}
-                reading={reading}
-              />
-            )}
-          </div>
-          {/* One set of actions: beside the crumbs, or beside the title. On phones Clone lives inside the ⋮ sheet. */}
-          <div className="col-start-3 row-start-1 ml-auto flex shrink-0 items-center gap-1 sm:col-start-2 sm:gap-2">
-            {actions ?? (
-              <>
-                <ArtifactsRepoMenu />
-                <ArtifactsCloneButton className="max-sm:hidden" />
-              </>
-            )}
-          </div>
+            <CaretLeftIcon aria-hidden className="size-5" />
+          </ArtifactsLink>
+          {/* `Repositories / repo`: the first leads back to the list, the
+                name switches repository across namespaces. */}
+          <nav
+            aria-label={labels.repositoryCrumbs}
+            // Pulled left so the ghost text lines up with the title below.
+            className="-ml-2 flex min-w-0 items-center gap-0.5 @max-[640px]/artifacts:hidden @min-[640px]/artifacts:col-start-1 @min-[640px]/artifacts:row-start-1"
+          >
+            {/* The repository name gives way first. */}
+            <ArtifactsLink
+              to={null}
+              title={labels.backToRepositories}
+              className={cn(
+                buttonVariants({ variant: "ghost", size: "sm" }),
+                "max-w-[40%] min-w-0 shrink-0",
+              )}
+            >
+              <span className="truncate">{labels.repositories}</span>
+            </ArtifactsLink>
+            <span aria-hidden className="text-kumo-subtle select-none">
+              /
+            </span>
+            <RepoSwitcher />
+          </nav>
         </>
-      ),
-    },
-  });
-}
-ArtifactsRepoHeader.displayName = "Artifacts.RepoHeader";
-
-/** Kumo Button props the action parts pass to their trigger. */
-export type ArtifactsActionButtonProps = Pick<
-  ButtonProps,
-  "variant" | "size" | "className"
-> & {
-  /** The trigger's text. */
-  label?: string;
-};
-
-/** Fork, as a button that opens a dialog asking for the new name. Calls `onForkRepo`, then opens the fork. */
-export function ArtifactsForkButton({
-  variant,
-  size = "sm",
-  className,
-  label,
-}: ArtifactsActionButtonProps) {
-  const { location, props, labels } = useArtifacts();
-  const [open, setOpen] = useState(false);
-  if (!props.onForkRepo || !location) return null;
-  return (
-    <>
-      <Button
-        size={size}
-        variant={variant}
-        className={className}
-        icon={<GitForkIcon />}
-        onClick={() => setOpen(true)}
-      >
-        {label ?? labels.fork}
-      </Button>
-      <ForkDialog open={open} onOpenChange={setOpen} />
-    </>
-  );
-}
-ArtifactsForkButton.displayName = "Artifacts.ForkButton";
-
-/** Delete, as a button that opens a dialog asking to confirm. Calls `onDeleteRepo`, then goes back to the list. */
-export function ArtifactsDeleteButton({
-  variant = "secondary-destructive",
-  size = "sm",
-  className,
-  label,
-}: ArtifactsActionButtonProps) {
-  const { location, props, labels } = useArtifacts();
-  const [open, setOpen] = useState(false);
-  if (!props.onDeleteRepo || !location) return null;
-  return (
-    <>
-      <Button
-        size={size}
-        variant={variant}
-        className={className}
-        icon={<TrashIcon />}
-        {...(label
-          ? { children: label }
-          : {
-              shape: "square" as const,
-              "aria-label": labels.deleteLabel(location.repo),
-            })}
-        onClick={() => setOpen(true)}
-      />
-      <DeleteDialog open={open} onOpenChange={setOpen} />
-    </>
-  );
-}
-ArtifactsDeleteButton.displayName = "Artifacts.DeleteButton";
-
-/** Below Kumo's `sm`, where a LayerDialog is a bottom sheet. Read at click time only. */
-const isPhoneWidth = () =>
-  typeof window.matchMedia === "function" &&
-  !window.matchMedia("(min-width: 640px)").matches;
-
-type RepoDialog = "actions" | "clone" | "fork" | "delete";
-
-/**
- * The ⋮ menu: Fork and Delete (with `onForkRepo`, `onDeleteRepo`), each
- * opening a dialog. Below `sm` the same button opens an action sheet instead:
- * Clone (with `onCreateToken`), Fork and Tokens, then Copy path and Download
- * for the open file, then Delete.
- */
-export function ArtifactsRepoMenu({ className }: { className?: string }) {
-  const { location, props, labels, repoState } = useArtifacts();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [dialog, setDialog] = useState<RepoDialog | null>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  if (!location) return null;
-  const hasClone = Boolean(props.onCreateToken);
-  const hasDesktopActions = Boolean(props.onForkRepo || props.onDeleteRepo);
-  const hasOpenFile = repoState.openFile !== undefined;
-  const hasPhoneActions = Boolean(
-    hasDesktopActions || hasClone || props.has.tokens || hasOpenFile,
-  );
-  if (!hasDesktopActions && !hasPhoneActions) return null;
-  const onOpenChange = (open: boolean) => !open && setDialog(null);
-  return (
-    <>
-      <DropdownMenu
-        open={menuOpen}
-        onOpenChange={(open) => {
-          if (open && isPhoneWidth()) setDialog("actions");
-          else setMenuOpen(open);
-        }}
-      >
-        <DropdownMenu.Trigger
-          render={
-            <Button
-              ref={trigger}
-              size="sm"
-              shape="square"
-              variant="ghost"
-              // A thumb-sized target on phones; Button has no per-breakpoint size.
-              className={cn(
-                !hasDesktopActions && "sm:hidden",
-                "max-sm:size-10",
-                className,
-              )}
-              // The same 20px as the back arrow beside it on phones.
-              icon={
-                <DotsThreeVerticalIcon
-                  weight="bold"
-                  className="max-sm:size-5"
-                />
-              }
-              aria-label={labels.repositoryActions}
-              title={labels.repositoryActions}
-            />
-          }
-        />
-        <DropdownMenu.Content>
-          {props.onForkRepo && (
-            <DropdownMenu.Item
-              icon={GitForkIcon}
-              onClick={() => setDialog("fork")}
-            >
-              {labels.fork}
-            </DropdownMenu.Item>
-          )}
-          {props.onDeleteRepo && (
-            <DropdownMenu.Item
-              icon={TrashIcon}
-              variant="danger"
-              onClick={() => setDialog("delete")}
-            >
-              {labels.delete}
-            </DropdownMenu.Item>
-          )}
-        </DropdownMenu.Content>
-      </DropdownMenu>
-      <LayerDialog open={dialog === "actions"} onOpenChange={onOpenChange}>
-        <LayerDialog.Content finalFocus={trigger}>
-          <LayerDialog.Title>{labels.repositoryActions}</LayerDialog.Title>
-          <LayerDialog.Body>
-            <RepoActionRows choose={setDialog} />
-          </LayerDialog.Body>
-        </LayerDialog.Content>
-      </LayerDialog>
-      {props.onCreateToken && (
-        <CloneSheet
-          open={dialog === "clone"}
-          onOpenChange={onOpenChange}
-          finalFocus={trigger}
-        />
       )}
-      {props.onForkRepo && (
-        <ForkDialog
-          open={dialog === "fork"}
-          onOpenChange={onOpenChange}
-          finalFocus={trigger}
-        />
-      )}
-      {props.onDeleteRepo && (
-        <DeleteDialog
-          open={dialog === "delete"}
-          onOpenChange={onOpenChange}
-          finalFocus={trigger}
-        />
-      )}
-    </>
-  );
-}
-
-/** One row of the phone action sheet. */
-function SheetAction({
-  icon: Icon,
-  label,
-  hint,
-  danger,
-  disabled,
-  onClick,
-}: {
-  icon: typeof TerminalIcon;
-  label: string;
-  hint?: string;
-  danger?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <li>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={onClick}
+      {/* A readable measure: the title truncates and the description
+            wraps in full at this width. */}
+      <div
         className={cn(
-          SHEET_ROW_CLASSES,
-          "disabled:cursor-default disabled:opacity-50",
-          danger && "text-kumo-danger",
+          "col-start-2 row-start-1 grid max-w-xl min-w-0 gap-0.5",
+          back
+            ? "@min-[640px]/artifacts:col-span-2 @min-[640px]/artifacts:col-start-1 @min-[640px]/artifacts:row-start-2"
+            : "@max-[640px]/artifacts:pl-3 @min-[640px]/artifacts:col-start-1",
         )}
       >
-        <Icon
-          aria-hidden
-          className={cn(
-            "size-5 shrink-0",
-            danger ? "text-kumo-danger" : "text-kumo-subtle",
-          )}
-        />
-        <span className="grid min-w-0 flex-1">
-          <span className="truncate">{label}</span>
-          {hint && (
-            <span className="truncate text-sm text-kumo-subtle">{hint}</span>
-          )}
-        </span>
-      </button>
-    </li>
-  );
-}
-
-/** The action sheet's rows, grouped: the repository, the open file, then Delete on its own. */
-function RepoActionRows({
-  choose,
-}: {
-  choose: (next: RepoDialog | null) => void;
-}) {
-  const { location, props, labels, navigate, repoState } = useArtifacts();
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  if (!location) return null;
-  const file = repoState.openFile;
-  const groups: ReactNode[] = [];
-  const canClone = Boolean(props.onCreateToken);
-  if (canClone || props.onForkRepo || props.has.tokens) {
-    groups.push(
-      <ul key="repo" className="m-0 list-none p-0">
-        {canClone && (
-          <SheetAction
-            icon={TerminalIcon}
-            label={labels.clone}
-            disabled={!props.repo?.data}
-            onClick={() => choose("clone")}
-          />
-        )}
-        {props.onForkRepo && (
-          <SheetAction
-            icon={GitForkIcon}
-            label={labels.fork}
-            onClick={() => choose("fork")}
-          />
-        )}
-        {props.has.tokens && (
-          <SheetAction
-            icon={LockSimpleIcon}
-            label={labels.tokens}
-            onClick={() => {
-              choose(null);
-              navigate(
-                { repo: location.repo, ref: location.ref, tab: "tokens" },
-                { focus: false },
-              );
-            }}
-          />
-        )}
-      </ul>,
-    );
-  }
-  if (file) {
-    groups.push(
-      <ul key="file" className="m-0 list-none p-0">
-        <SheetAction
-          icon={copied ? CheckIcon : CopyIcon}
-          label={copied ? labels.copied : labels.copyPath}
-          hint={repoPath(file.path)}
-          onClick={() => {
-            void navigator.clipboard.writeText(repoPath(file.path)).then(
-              () => {
-                setCopied(true);
-                clearTimeout(timer.current);
-                timer.current = setTimeout(() => setCopied(false), 1600);
-              },
-              () => {},
-            );
-          }}
-        />
-        {canDownload(file) && (
-          <SheetAction
-            icon={DownloadSimpleIcon}
-            label={labels.download}
-            onClick={() => downloadFile(file)}
-          />
-        )}
-      </ul>,
-    );
-  }
-  if (props.onDeleteRepo) {
-    groups.push(
-      <ul key="delete" className="m-0 list-none p-0">
-        <SheetAction
-          icon={TrashIcon}
-          label={labels.deleteRepository}
-          danger
-          onClick={() => choose("delete")}
-        />
-      </ul>,
-    );
-  }
-  return (
-    <>
-      {groups.map((group, index) => (
-        <div key={index}>
-          {index > 0 && <LayerDialog.Separator />}
-          {group}
-        </div>
-      ))}
-    </>
-  );
-}
-
-/** Clone in a LayerDialog: a bottom sheet on phones. */
-function CloneSheet({ open, onOpenChange, finalFocus }: ActionDialogProps) {
-  const { location, labels } = useArtifacts();
-  return (
-    <LayerDialog open={open} onOpenChange={onOpenChange}>
-      <LayerDialog.Content finalFocus={finalFocus}>
-        <LayerDialog.Title>
-          {labels.cloneTitle(location?.repo ?? "")}
-        </LayerDialog.Title>
-        <LayerDialog.Description>
-          {labels.cloneDescription}
-        </LayerDialog.Description>
-        <LayerDialog.Body>
-          <div className="grid gap-3.5">{open && <CloneBody size="lg" />}</div>
-        </LayerDialog.Body>
-      </LayerDialog.Content>
-    </LayerDialog>
-  );
-}
-ArtifactsRepoMenu.displayName = "Artifacts.RepoMenu";
-
-interface ActionDialogProps {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  /** Where focus goes on close. The menu passes its trigger, since the item that opened the dialog is gone. */
-  finalFocus?: RefObject<HTMLElement | null>;
-}
-
-const DIALOG_TITLE_CLASSES = "m-0 text-base font-semibold text-kumo-default";
-
-/** Asks for the fork's name. Its form mounts on open, so the name starts as `<repo>-fork` each time. */
-function ForkDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
-  const [pending, setPending] = useState(false);
-  return (
-    <Dialog.Root
-      open={open}
-      onOpenChange={(next) => !pending && onOpenChange(next)}
-    >
-      <Dialog className="p-6" finalFocus={finalFocus}>
-        <ForkForm
-          pending={pending}
-          setPending={setPending}
-          close={() => onOpenChange(false)}
-        />
-      </Dialog>
-    </Dialog.Root>
-  );
-}
-
-function ForkForm({
-  pending,
-  setPending,
-  close,
-}: {
-  pending: boolean;
-  setPending: (pending: boolean) => void;
-  close: () => void;
-}) {
-  const { location, props, labels, navigate, target } = useArtifacts();
-  const source = location?.repo ?? "";
-  const [name, setName] = useState(
-    // Within the limit, still ending in `-fork`.
-    `${source.slice(0, NAME_MAX_LENGTH - "-fork".length)}-fork`,
-  );
-  const [error, setError] = useState<string>();
-  const valid = NAME_PATTERN.test(name.trim());
-  const nameError = name.trim() && !valid ? labels.nameRule : undefined;
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!valid || pending || !props.onForkRepo || !target) return;
-    setPending(true);
-    setError(undefined);
-    try {
-      const fork = await props.onForkRepo(name.trim(), target);
-      setPending(false);
-      close();
-      props.repos?.refetch?.();
-      navigate({ repo: fork.name });
-    } catch (cause) {
-      setError(errorText(cause, labels.somethingWentWrong));
-      setPending(false);
-    }
-  };
-
-  return (
-    <form className="grid gap-4" onSubmit={submit}>
-      <Dialog.Title className={DIALOG_TITLE_CLASSES}>
-        {labels.forkTitle(source)}
-      </Dialog.Title>
-      <Input
-        label={labels.forkName}
-        maxLength={NAME_MAX_LENGTH}
-        required
-        spellCheck={false}
-        value={name}
-        error={nameError}
-        onChange={(event) => setName(event.target.value)}
-      />
-      {error && (
-        <Banner variant="error" title={labels.forkFailed} description={error} />
-      )}
-      <div className="flex justify-end gap-2">
-        <Dialog.Close render={<Button disabled={pending} />}>
-          {labels.cancel}
-        </Dialog.Close>
-        <Button
-          type="submit"
-          variant="primary"
-          loading={pending}
-          disabled={!valid}
+        {/* One line; the full name on hover, as GitHub's repo title does. */}
+        <h2
+          className={cn(TITLE_CLASSES, "@max-[640px]/artifacts:text-lg")}
+          title={name}
         >
-          {labels.forkRepository}
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-/**
- * Asks to confirm by typing the repository name, aligned with Kumo's
- * DeleteResource block; uses `alertdialog` so an outside click does not close it.
- */
-function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
-  const { location, props, labels, navigate, target } = useArtifacts();
-  const [confirmationInput, setConfirmationInput] = useState("");
-  const [copied, setCopied] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string>();
-  const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(copyTimer.current), []);
-
-  const name = location?.repo ?? "";
-  const isConfirmed = confirmationInput === name && name.length > 0;
-
-  const reset = () => {
-    setConfirmationInput("");
-    setCopied(false);
-    clearTimeout(copyTimer.current);
-    setError(undefined);
-  };
-
-  const handleCopy = () => {
-    void navigator.clipboard.writeText(name).then(
-      () => {
-        setCopied(true);
-        clearTimeout(copyTimer.current);
-        copyTimer.current = setTimeout(() => setCopied(false), 1500);
-      },
-      () => {},
-    );
-  };
-
-  const remove = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!isConfirmed || pending || !props.onDeleteRepo || !target) return;
-    setPending(true);
-    setError(undefined);
-    try {
-      await props.onDeleteRepo(name, target);
-      setPending(false);
-      reset();
-      onOpenChange(false);
-      props.repos?.refetch?.();
-      navigate(null);
-    } catch (cause) {
-      setError(errorText(cause, labels.somethingWentWrong));
-      setPending(false);
-    }
-  };
-
-  return (
-    <Dialog.Root
-      role="alertdialog"
-      open={open}
-      onOpenChange={(next) => {
-        if (pending) return;
-        if (!next) reset();
-        onOpenChange(next);
-      }}
-    >
-      <Dialog className="p-0" finalFocus={finalFocus}>
-        <div className="flex items-center justify-between gap-2 border-b border-kumo-line px-6 py-4">
-          <Dialog.Title className="m-0 min-w-0 truncate text-lg font-semibold text-kumo-default">
-            {labels.deleteTitle(name)}
-          </Dialog.Title>
-          <Dialog.Close
-            render={(closeProps) => (
-              <Button
-                {...closeProps}
-                variant="ghost"
-                shape="square"
-                size="sm"
-                aria-label={labels.close}
-                disabled={pending}
-              >
-                <XIcon size={18} />
-              </Button>
+          <span className="truncate">{name}</span>
+        </h2>
+        {!info && !queries.repo?.error && Boolean(props.repo) && (
+          <ArtifactsSkeletonText
+            size="sm"
+            width={100}
+            className={cn(
+              "w-72 max-w-full",
+              reading && "@max-[640px]/artifacts:hidden",
             )}
           />
-        </div>
-
-        <form onSubmit={remove}>
-          <div className="flex flex-col gap-4 p-6">
-            <div className="flex flex-col gap-2">
-              {error && (
-                <Banner
-                  icon={<WarningCircleIcon />}
-                  variant="error"
-                  title={labels.deleteFailed}
-                  description={error}
-                />
-              )}
-              <Dialog.Description className="m-0 max-w-prose text-base text-pretty text-kumo-subtle">
-                {labels.deleteDescription}
-              </Dialog.Description>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-1.5 text-base">
-                <span className="min-w-0 break-words">
-                  Type{" "}
-                  <button
-                    type="button"
-                    className="group inline max-w-full rounded-md bg-kumo-tint px-2 py-1 font-mono text-sm font-semibold break-all hover:cursor-pointer hover:bg-kumo-fill"
-                    onClick={handleCopy}
-                    aria-label={labels.copyToClipboard(name)}
-                  >
-                    {name}
-                    {copied ? (
-                      <CheckIcon
-                        size={12}
-                        weight="bold"
-                        className="ml-1.5 inline"
-                      />
-                    ) : (
-                      <CopyIcon
-                        size={12}
-                        weight="bold"
-                        className="ml-1.5 inline text-kumo-subtle group-hover:text-kumo-default"
-                      />
-                    )}
-                  </button>{" "}
-                  to confirm:
-                </span>
-              </div>
-              <Input
-                placeholder={name}
-                value={confirmationInput}
-                onChange={(event) => setConfirmationInput(event.target.value)}
-                disabled={pending}
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="off"
-                spellCheck={false}
-                aria-label={labels.deleteConfirmLabel(name)}
-                className="w-full"
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-3 border-t border-kumo-line px-6 py-4">
-            <Dialog.Close
-              render={(closeProps) => (
-                <Button {...closeProps} variant="secondary" disabled={pending}>
-                  {labels.cancel}
-                </Button>
-              )}
-            />
-            <Button
-              type="submit"
-              variant="destructive"
-              disabled={!isConfirmed || pending}
-              loading={pending}
-            >
-              {labels.deleteRepository}
-            </Button>
-          </div>
-        </form>
-      </Dialog>
-    </Dialog.Root>
-  );
-}
-
-// =============================================================================
-// CloneButton: Primary CTA ("Copy clone command") + Kumo ClipboardText Git URL
-// =============================================================================
-
-const COPIED_RESET_MS = 2500;
-
-function ClonePanel({
-  repo,
-  size = "base",
-}: {
-  repo: ArtifactsRepo;
-  size?: "base" | "lg";
-}) {
-  const { props, labels, target, namespace } = useArtifacts();
-  const { onCreateToken, allowWriteTokens, getCloneCommands } = props;
-  const [token, setToken] = useState<ArtifactsNewToken>();
-  const [minting, setMinting] = useState(false);
-  const [tokenError, setTokenError] = useState<string>();
-  const [copiedText, setCopiedText] = useState<string>();
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  const remote = httpsRemote(repo.remote);
-
-  if (!remote) {
-    return (
-      <Banner
-        variant="error"
-        title={labels.noRemote}
-        description={labels.noRemoteDescription}
-      />
-    );
-  }
-
-  const activeScope: ArtifactsTokenScope = allowWriteTokens ? "write" : "read";
-
-  const copyWithToken = async () => {
-    if (minting || !onCreateToken || !target) return;
-    let minted: ArtifactsNewToken | undefined =
-      token && token.scope === activeScope ? token : undefined;
-    setTokenError(undefined);
-    if (!minted) setMinting(true);
-
-    const buildGitCommand = (nextToken: ArtifactsNewToken) => {
-      const nextInput = {
-        repo,
-        remote,
-        namespace: namespace ?? undefined,
-        token: nextToken,
-      };
-      return (
-        getCloneCommands?.(nextInput).git ?? defaultCloneCommands(nextInput).git
-      );
-    };
-
-    const getCommand = async () => {
-      if (!minted) {
-        const created = await onCreateToken(activeScope, target);
-        minted = created;
-        setToken(created);
-      }
-      return buildGitCommand(minted);
-    };
-
-    try {
-      const clipboard = navigator.clipboard;
-      if (
-        !minted &&
-        typeof ClipboardItem === "function" &&
-        typeof clipboard?.write === "function"
-      ) {
-        // Start the clipboard write inside the click gesture so Safari accepts an async mint.
-        const commandPromise = getCommand();
-        const item = new ClipboardItem({
-          "text/plain": commandPromise.then(
-            (text) => new Blob([text], { type: "text/plain" }),
-          ),
-        });
-        try {
-          await clipboard.write([item]);
-          await commandPromise;
-        } catch (cause) {
-          const command = await commandPromise;
-          await clipboard.writeText(command).catch(() => {
-            throw cause;
-          });
-        }
-      } else {
-        const command = await getCommand();
-        await clipboard.writeText(command);
-      }
-      if (minted) {
-        const time = new Date(minted.expires_at).toLocaleTimeString([], {
-          hour: "numeric",
-          minute: "2-digit",
-        });
-        setCopiedText(labels.copiedUntil(time));
-        clearTimeout(timer.current);
-        timer.current = setTimeout(
-          () => setCopiedText(undefined),
-          COPIED_RESET_MS,
-        );
-      }
-    } catch (cause) {
-      setCopiedText(undefined);
-      setTokenError(errorText(cause, labels.tokenFailed));
-    } finally {
-      setMinting(false);
-    }
-  };
-
-  return (
-    <>
-      <div className="relative">
-        <Button
-          variant="primary"
-          size={size}
-          className={cn(
-            "w-full justify-center transition-opacity duration-150 motion-reduce:transition-none",
-            copiedText && "opacity-0",
-          )}
-          loading={minting}
-          icon={tokenError ? <ArrowClockwiseIcon /> : <CopyIcon />}
-          onClick={() => {
-            void copyWithToken();
-          }}
-        >
-          {tokenError ? labels.tryAgain : labels.copyCloneCommand}
-        </Button>
-        <output
-          aria-live="polite"
-          className={
-            copiedText
-              ? "pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5 rounded-lg border border-kumo-success/30 bg-kumo-success-tint px-3 text-sm font-medium text-kumo-success"
-              : "sr-only"
-          }
-        >
-          {copiedText && (
-            <CheckIcon aria-hidden="true" className="size-4 shrink-0" />
-          )}
-          {copiedText ?? ""}
-        </output>
+        )}
+        {info?.description && (
+          <RepoDescription
+            key={`${namespace}\n${name}`}
+            description={info.description}
+            reading={reading}
+          />
+        )}
       </div>
-
-      {tokenError && (
-        <Banner
-          role="alert"
-          variant="error"
-          size="sm"
-          icon={<WarningCircleIcon size={16} />}
-          description={tokenError}
-        />
-      )}
-
-      <div className="grid gap-1.5">
-        <span className="text-xs font-medium text-kumo-subtle">
-          {labels.gitUrl}
-        </span>
-        <ClipboardText
-          text={remote}
-          size={size}
-          className="w-full"
-          labels={{ copyAction: labels.copyRow(labels.gitUrl) }}
-        />
+      {/* One set of actions: beside the crumbs, or beside the title. On phones Clone lives inside the ⋮ sheet. */}
+      <div className="col-start-3 row-start-1 ml-auto flex shrink-0 items-center gap-1 @min-[640px]/artifacts:col-start-2 @min-[640px]/artifacts:gap-2">
+        {actions ?? (
+          <>
+            <ArtifactsRepoMenu />
+            <ArtifactsCloneButton className="@max-[640px]/artifacts:hidden" />
+          </>
+        )}
       </div>
-    </>
+    </div>
   );
 }
-
-export interface ArtifactsCloneButtonProps extends ArtifactsActionButtonProps {
-  /** Below `sm`, render as an icon-only button with `aria-label`. Used in `RepoHeader`. */
-  compactOnPhone?: boolean;
-}
-
-/**
- * Clone, in a popover without an arrow (a bottom sheet below `sm`): primary
- * "Copy clone command" CTA that mints a short-lived token lazily on click,
- * followed by Kumo's `ClipboardText` for the Git URL. Hidden when
- * `onCreateToken` is not provided.
- */
-export function ArtifactsCloneButton({
-  variant = "primary",
-  size = "sm",
-  className,
-  label,
-  compactOnPhone = false,
-}: ArtifactsCloneButtonProps) {
-  const { location, props, labels } = useArtifacts();
-  const [popover, setPopover] = useState(false);
-  const [sheet, setSheet] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  if (!location || !props.onCreateToken) return null;
-  const repo = props.repo;
-  const text = label ?? labels.clone;
-
-  return (
-    <>
-      <Popover.Root
-        open={popover}
-        onOpenChange={(open) => {
-          // Below `sm` it opens as a bottom sheet instead.
-          if (open && isPhoneWidth()) setSheet(true);
-          else setPopover(open);
-        }}
-      >
-        <Popover.Trigger
-          render={
-            <Button
-              ref={trigger}
-              variant={variant}
-              size={size}
-              className={cn(
-                // A thumb-sized icon-only target on phones; Button has no per-breakpoint size.
-                compactOnPhone && "max-sm:size-10 max-sm:px-0",
-                className,
-              )}
-              icon={
-                <TerminalIcon
-                  className={compactOnPhone ? "max-sm:size-5" : undefined}
-                />
-              }
-              aria-label={compactOnPhone ? text : undefined}
-              disabled={!repo?.data}
-            />
-          }
-        >
-          <span className={compactOnPhone ? "max-sm:sr-only" : undefined}>
-            {text}
-          </span>
-        </Popover.Trigger>
-        <Popover.Portal>
-          <Popover.Positioner side="bottom" align="end" sideOffset={6}>
-            <Popover.Popup className="grid w-[min(22rem,calc(100vw-2rem))] gap-3 p-4">
-              <div className="grid gap-0.5">
-                <Popover.Title className="m-0 text-sm leading-5 font-semibold text-kumo-default">
-                  {labels.cloneTitle(location.repo)}
-                </Popover.Title>
-                <Popover.Description className="m-0 text-xs leading-4 text-kumo-subtle">
-                  {labels.cloneDescription}
-                </Popover.Description>
-              </div>
-              {popover && <CloneBody />}
-            </Popover.Popup>
-          </Popover.Positioner>
-        </Popover.Portal>
-      </Popover.Root>
-      <CloneSheet open={sheet} onOpenChange={setSheet} finalFocus={trigger} />
-    </>
-  );
-}
-
-/** The clone panel once the repository has loaded. */
-function CloneBody({ size = "base" }: { size?: "base" | "lg" }) {
-  const { props } = useArtifacts();
-  const repo = props.repo;
-  return repo?.data ? (
-    // Keyed by repo, so a token minted for one never shows for the next.
-    <ClonePanel key={repo.data.name} repo={repo.data} size={size} />
-  ) : repo?.error ? (
-    <Banner variant="error" description={repo.error.message} />
-  ) : (
-    <Loader />
-  );
-}
-ArtifactsCloneButton.displayName = "Artifacts.CloneButton";
 
 // =============================================================================
 // RepoTabs: Files, Commits, Tokens
 // =============================================================================
 
-export interface ArtifactsRepoTabsState {
-  tab: ArtifactsTab;
-}
-
 /**
  * Files, Commits (when the root has `commits`) and Tokens (when it has
  * `tokens`), as Kumo underline tabs. With `getHref` each tab is a link.
  */
-export function ArtifactsRepoTabs({
-  className,
-  render,
-}: PartProps<ArtifactsRepoTabsState>) {
+export function ArtifactsRepoTabs({ className }: { className?: string }) {
   const { location, navigate, hrefFor, props, labels } = useArtifacts();
   const LinkComponent = useLinkComponent();
   if (!location) return null;
@@ -1431,20 +511,20 @@ export function ArtifactsRepoTabs({
     label: string;
     icon: typeof FolderIcon;
   }[] = [{ value: "files", label: labels.files, icon: FolderIcon }];
-  if (props.has.commits) {
+  if (props.commits) {
     items.push({
       value: "commits",
       label: labels.commits,
       icon: GitCommitIcon,
     });
   }
-  if (props.has.tokens) {
+  if (props.tokens) {
     items.push({ value: "tokens", label: labels.tokens, icon: LockSimpleIcon });
   }
   // Phones reach Tokens from the action sheet; the tab shows only while open.
   const phoneHidden = (value: ArtifactsTab) =>
     value === "tokens" && location.tab !== "tokens"
-      ? "max-sm:hidden"
+      ? "@max-[640px]/artifacts:hidden"
       : undefined;
   const routerOwnsClicks =
     props.location !== undefined && props.onLocationChange === undefined;
@@ -1455,65 +535,58 @@ export function ArtifactsRepoTabs({
     tab,
   });
 
-  return renderPart("div", {
-    render,
-    className,
-    state: { tab: location.tab },
-    props: {
-      "data-artifacts-part": "repo-tabs",
-      children: (
-        <Tabs
-          variant="underline"
-          aria-label={labels.repositoryTabs}
-          // Top padding sits inside the scrolling tablist (not on the wrapper)
-          // so the 2px :focus-visible ring is never clipped by overflow-y-hidden.
-          listClassName="h-9.5 px-3 pt-2"
-          value={location.tab}
-          onValueChange={(tab) => {
-            // Focus stays on the tab, as tabs do.
-            if (tab !== location.tab) {
-              navigate(target(tab as ArtifactsTab), { focus: false });
-            }
-          }}
-          tabs={items.map(({ value, label, icon: Icon }) => {
-            const href = hrefFor(target(value));
-            return {
-              value,
-              className: phoneHidden(value),
-              label: (
-                <span className="inline-flex items-center gap-1.5">
-                  <Icon className="size-3.5" />
-                  {label}
-                </span>
+  return (
+    <div data-artifacts-part="repo-tabs" className={className}>
+      <Tabs
+        variant="underline"
+        aria-label={labels.repositoryTabs}
+        // Top padding sits inside the scrolling tablist (not on the wrapper)
+        // so the 2px :focus-visible ring is never clipped by overflow-y-hidden.
+        listClassName="h-9.5 px-3 pt-2"
+        value={location.tab}
+        onValueChange={(tab) => {
+          // Focus stays on the tab, as tabs do.
+          if (tab !== location.tab) {
+            navigate(target(tab as ArtifactsTab), { focus: false });
+          }
+        }}
+        tabs={items.map(({ value, label, icon: Icon }) => {
+          const href = hrefFor(target(value));
+          return {
+            value,
+            className: phoneHidden(value) ?? "",
+            label: (
+              <span className="inline-flex items-center gap-1.5">
+                <Icon className="size-3.5" />
+                {label}
+              </span>
+            ),
+            ...(href !== undefined && {
+              nativeButton: false,
+              render: (tabProps: HTMLAttributes<HTMLAnchorElement>) => (
+                <LinkComponent
+                  {...tabProps}
+                  href={href}
+                  onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+                    const modified =
+                      event.button !== 0 ||
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      event.shiftKey ||
+                      event.altKey;
+                    if (modified || routerOwnsClicks) return;
+                    event.preventDefault();
+                    tabProps.onClick?.(event);
+                  }}
+                />
               ),
-              ...(href !== undefined && {
-                nativeButton: false,
-                render: (tabProps: HTMLAttributes<HTMLAnchorElement>) => (
-                  <LinkComponent
-                    {...tabProps}
-                    href={href}
-                    onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-                      const modified =
-                        event.button !== 0 ||
-                        event.metaKey ||
-                        event.ctrlKey ||
-                        event.shiftKey ||
-                        event.altKey;
-                      if (modified || routerOwnsClicks) return;
-                      event.preventDefault();
-                      tabProps.onClick?.(event);
-                    }}
-                  />
-                ),
-              }),
-            };
-          })}
-        />
-      ),
-    },
-  });
+            }),
+          };
+        })}
+      />
+    </div>
+  );
 }
-ArtifactsRepoTabs.displayName = "Artifacts.RepoTabs";
 
 // =============================================================================
 // PathBar: the ref picker, breadcrumbs, Find a file
@@ -1563,7 +636,6 @@ export function ArtifactsBreadcrumbs({ className }: { className?: string }) {
     </Breadcrumbs>
   );
 }
-ArtifactsBreadcrumbs.displayName = "Artifacts.Breadcrumbs";
 
 /**
  * Branch and tag picker, as a Kumo `Combobox`: search the branches and
@@ -1682,7 +754,6 @@ export function ArtifactsRefPicker({
     </div>
   );
 }
-ArtifactsRefPicker.displayName = "Artifacts.RefPicker";
 
 /**
  * Below `sm`, in place of the ref picker: a button naming the branch that
@@ -1728,7 +799,6 @@ export function ArtifactsBranchSheet({ className }: { className?: string }) {
     </>
   );
 }
-ArtifactsBranchSheet.displayName = "Artifacts.BranchSheet";
 
 function BranchSheetBody({ close }: { close: () => void }) {
   const { location, labels } = useArtifacts();
@@ -1826,10 +896,7 @@ const firstFinderResult = (from: HTMLElement) =>
  * the branch button, then the file button (with `paths`; else the
  * breadcrumbs), each opening a bottom sheet.
  */
-export function ArtifactsPathBar({
-  className,
-  render,
-}: PartProps<{ tab: ArtifactsTab }>) {
+export function ArtifactsPathBar({ className }: { className?: string }) {
   const {
     location,
     labels,
@@ -1847,106 +914,98 @@ export function ArtifactsPathBar({
   const searching = files && finderOpen;
   const deep = Boolean(location.file ?? location.path);
 
-  return renderPart("div", {
-    render,
-    className,
-    // Below `sm`: the branch and file buttons, 40px each.
-    baseClassName: cn(BAR_CLASSES, "max-sm:h-14"),
-    state: { tab: location.tab },
-    props: {
-      "data-artifacts-part": "path-bar",
-      children: (
-        <>
-          {/* Searching shrinks the picker to a branch button, as in the explorer. */}
-          <div
-            className={cn(
-              "-m-px shrink-0 overflow-hidden p-px max-sm:hidden",
-              ARTIFACTS_MORPH_CLASSES,
-              // The picker's width plus the 1px each side that keeps its ring.
-              searching ? "w-[calc(1.625rem+2px)]" : "w-[calc(11rem+2px)]",
-            )}
-          >
-            {searching ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                shape="square"
-                icon={<GitBranchIcon />}
-                aria-label={labels.branchOrTag}
-                title={labels.branchOrTag}
-                onClick={() => {
-                  setFinderOpen(false);
-                  // Let the picker grow back before it opens.
-                  timer.current = setTimeout(() => setPickerOpen(true), 210);
-                }}
-              />
-            ) : (
-              <ArtifactsRefPicker
-                className="w-44"
-                open={pickerOpen}
-                onOpenChange={setPickerOpen}
-              />
-            )}
-          </div>
-          <ArtifactsBranchSheet className="sm:hidden" />
-          {/* The header names the repository, so the path shows only below
+  return (
+    <div
+      data-artifacts-part="path-bar"
+      className={cn(cn(BAR_CLASSES, "@max-[640px]/artifacts:h-14"), className)}
+    >
+      {/* Searching shrinks the picker to a branch button, as in the explorer. */}
+      <div
+        className={cn(
+          "-m-px shrink-0 overflow-hidden p-px @max-[640px]/artifacts:hidden",
+          ARTIFACTS_MORPH_CLASSES,
+          // The picker's width plus the 1px each side that keeps its ring.
+          searching ? "w-[calc(1.625rem+2px)]" : "w-[calc(11rem+2px)]",
+        )}
+      >
+        {searching ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            shape="square"
+            icon={<GitBranchIcon />}
+            aria-label={labels.branchOrTag}
+            title={labels.branchOrTag}
+            onClick={() => {
+              setFinderOpen(false);
+              // Let the picker grow back before it opens.
+              timer.current = setTimeout(() => setPickerOpen(true), 210);
+            }}
+          />
+        ) : (
+          <ArtifactsRefPicker
+            className="w-44"
+            open={pickerOpen}
+            onOpenChange={setPickerOpen}
+          />
+        )}
+      </div>
+      <ArtifactsBranchSheet className="@min-[640px]/artifacts:hidden" />
+      {/* The header names the repository, so the path shows only below
             the root. Phones with `paths` get the file button instead. */}
-          {files && deep && !searching && (
-            <ArtifactsBreadcrumbs
-              className={cn(
-                // 12px from the picker, a step more than the bar's gap, so
-                // the crumbs don't read as part of the picker.
-                "ml-1 flex-1",
-                props.has.paths && "max-sm:hidden",
-              )}
-            />
+      {files && deep && !searching && (
+        <ArtifactsBreadcrumbs
+          className={cn(
+            // 12px from the picker, a step more than the bar's gap, so
+            // the crumbs don't read as part of the picker.
+            "ml-1 flex-1",
+            Boolean(props.paths) && "@max-[640px]/artifacts:hidden",
           )}
-          {/* On desktop, the newest commit sits on the branch bar: inline
+        />
+      )}
+      {/* On desktop, the newest commit sits on the branch bar: inline
             beside the picker at the root, or a compact chip beside search when
             breadcrumbs take the middle. */}
-          {files && !searching && (
-            <ArtifactsBranchCommit
-              variant={deep ? "chip" : "line"}
-              className="max-sm:hidden"
-            />
+      {files && !searching && (
+        <ArtifactsBranchCommit
+          variant={deep ? "chip" : "line"}
+          className="@max-[640px]/artifacts:hidden"
+        />
+      )}
+      {files && Boolean(props.paths) && (
+        <ArtifactsFileSheet className="flex-1 @min-[640px]/artifacts:hidden" />
+      )}
+      {files && Boolean(props.paths) && (
+        <ArtifactsSearchMorph
+          className={cn(
+            // When deep and not searching, Breadcrumbs is `flex-1` so the
+            // chip and search sit together at the right; otherwise `ml-auto`
+            // pushes search to the right edge.
+            (!deep || searching) && "ml-auto",
+            "@max-[640px]/artifacts:hidden",
           )}
-          {files && props.has.paths && (
-            <ArtifactsFileSheet className="flex-1 sm:hidden" />
-          )}
-          {files && props.has.paths && (
-            <ArtifactsSearchMorph
-              className={cn(
-                // When deep and not searching, Breadcrumbs is `flex-1` so the
-                // chip and search sit together at the right; otherwise `ml-auto`
-                // pushes search to the right edge.
-                (!deep || searching) && "ml-auto",
-                "max-sm:hidden",
-              )}
-              // The row less the branch button and the gap.
-              openClassName="w-[calc(100%-2.125rem-2px)]"
-              open={searching}
-              onOpenChange={setFinderOpen}
-              value={finderQuery}
-              onValueChange={setFinderQuery}
-              label={labels.findFileByName}
-              placeholder={labels.findFileByName}
-              cancelLabel={labels.cancelSearch}
-              triggerProps={{ "data-artifacts-finder-trigger": "" }}
-              inputProps={{ "data-artifacts-finder-input": "" }}
-              onKeyDown={(event) => {
-                // Empty, the first row is a recent file: Enter waits for a query.
-                if (event.key === "Enter" && finderQuery.trim())
-                  firstFinderResult(event.currentTarget)?.click();
-                if (event.key === "ArrowDown") {
-                  event.preventDefault();
-                  firstFinderResult(event.currentTarget)?.focus();
-                }
-              }}
-            />
-          )}
-        </>
-      ),
-    },
-  });
+          // The row less the branch button and the gap.
+          openClassName="w-[calc(100%-2.125rem-2px)]"
+          open={searching}
+          onOpenChange={setFinderOpen}
+          value={finderQuery}
+          onValueChange={setFinderQuery}
+          label={labels.findFileByName}
+          placeholder={labels.findFileByName}
+          cancelLabel={labels.cancelSearch}
+          triggerProps={{ "data-artifacts-finder-trigger": "" }}
+          inputProps={{ "data-artifacts-finder-input": "" }}
+          onKeyDown={(event) => {
+            // Empty, the first row is a recent file: Enter waits for a query.
+            if (event.key === "Enter" && finderQuery.trim())
+              firstFinderResult(event.currentTarget)?.click();
+            if (event.key === "ArrowDown") {
+              event.preventDefault();
+              firstFinderResult(event.currentTarget)?.focus();
+            }
+          }}
+        />
+      )}
+    </div>
+  );
 }
-ArtifactsPathBar.displayName = "Artifacts.PathBar";

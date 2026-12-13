@@ -1,38 +1,34 @@
-import { useEffect, useState, type ReactNode } from "react";
 import { CodeIcon, GitCommitIcon, RobotIcon } from "@phosphor-icons/react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Badge, Button, buttonVariants, Link, cn } from "@cloudflare/kumo";
+import { useAuthor, type ArtifactsShownAuthor } from "./artifacts-authors";
+import {
+  ArtifactsLink,
+  useArrivalFocus,
+  useArtifacts,
+} from "./artifacts-context";
+import type { ArtifactsResource } from "./artifacts-data";
 import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
-  ArtifactsLink,
   ArtifactsSkeletonRows,
   ArtifactsSkeletonShape,
   ArtifactsSkeletonText,
+  FOOTER_CLASSES,
   LIST_CLASSES,
-  SKELETON_WIDTHS,
   onRowKeyDown,
-  renderPart,
   resourceState,
   ROW_CLASSES,
+  SKELETON_WIDTHS,
   staleListError,
-  statusOf,
-  useArrivalFocus,
-  useArtifacts,
-  useAuthor,
-  useNeed,
-  type ArtifactsShownAuthor,
-  type ArtifactsStatus,
-  type PartProps,
   STATIC_BADGE_CLASSES,
-} from "./artifacts-context";
-import { pagedListFailure } from "./artifacts-data";
-import { FOOTER_CLASSES } from "./artifacts-repo-list";
+  statusOf,
+} from "./artifacts-shared";
 import type {
   ArtifactsChangedFile,
   ArtifactsCommit,
   ArtifactsCommitDetail,
   ArtifactsPerson,
-  ArtifactsResource,
 } from "./artifacts-types";
 import { messageBody, shortHash, subject, toMillis } from "./artifacts-utils";
 
@@ -107,8 +103,8 @@ function AvatarView({
   author: ArtifactsShownAuthor;
   size: number;
   /** The accessible name; without it the avatar is hidden from assistive tech. */
-  label?: string;
-  className?: string;
+  label?: string | undefined;
+  className?: string | undefined;
 }) {
   const photo = usePhotoLoaded(author.avatarUrl);
   return (
@@ -163,7 +159,7 @@ export function ArtifactsAvatar({
   size?: number;
   /** Hide from assistive tech when an enclosing link already names the control. */
   decorative?: boolean;
-  className?: string;
+  className?: string | undefined;
 }) {
   const author = useAuthor(person);
   return (
@@ -176,7 +172,6 @@ export function ArtifactsAvatar({
     />
   );
 }
-ArtifactsAvatar.displayName = "Artifacts.Avatar";
 
 /**
  * Avatar, then the name (a link when the author has `href`), then an
@@ -190,7 +185,7 @@ export function ArtifactsAuthorLabel({
 }: {
   person: ArtifactsPerson;
   size?: number;
-  className?: string;
+  className?: string | undefined;
   /** On the name and agent label, to hide them where only the avatar fits. */
   nameClassName?: string;
 }) {
@@ -235,41 +230,35 @@ export function ArtifactsAuthorLabel({
           )}
         >
           <RobotIcon aria-hidden className="size-3 flex-none" />
-          <span className="max-sm:sr-only">{labels.agent}</span>
+          <span className="@max-[640px]/artifacts:sr-only">{labels.agent}</span>
         </span>
       )}
     </span>
   );
 }
-ArtifactsAuthorLabel.displayName = "Artifacts.AuthorLabel";
 
 // =============================================================================
 // Commits: the history
 // =============================================================================
 
-export interface ArtifactsCommitsState {
-  status: ArtifactsStatus;
-}
-
-export type ArtifactsCommitsProps = PartProps<ArtifactsCommitsState>;
+export type ArtifactsCommitsProps = { className?: string };
 
 /** History at the current ref, newest first, with Load more. Reads `commits`. */
-export function ArtifactsCommits({ className, render }: ArtifactsCommitsProps) {
-  const { location, props, labels } = useArtifacts();
-  const commits = props.commits;
-  useNeed("commits");
+export function ArtifactsCommits({ className }: ArtifactsCommitsProps) {
+  const { queries, location, props, labels } = useArtifacts();
+  const commits = queries.commits;
   const status = statusOf(commits, (data) => data.items.length === 0);
-  const focus = useArrivalFocus(status !== "loading" || !props.has.commits);
+  const focus = useArrivalFocus(status !== "loading" || !props.commits);
   if (!location) return null;
   const items = commits?.data?.items;
 
-  const body: ReactNode = !props.has.commits ? (
+  const body: ReactNode = !props.commits ? (
     resourceState(undefined, { title: "", configured: false })
   ) : commits?.error && !items?.length ? (
     <ArtifactsErrorBanner
       title={labels.loadCommitsFailed}
       error={commits.error}
-      onRetry={pagedListFailure(commits)?.retry}
+      onRetry={commits.retry}
     />
   ) : (
     (resourceState(commits, {
@@ -295,11 +284,11 @@ export function ArtifactsCommits({ className, render }: ArtifactsCommitsProps) {
             </li>
           ))}
         </ul>
-        {commits?.data?.hasMore && commits.loadMore && (
+        {commits?.data?.hasMore && (
           <div className={FOOTER_CLASSES}>
             <Button
               size="sm"
-              loading={commits.isFetching}
+              loading={Boolean(commits.isFetching)}
               onClick={commits.loadMore}
             >
               {labels.loadMore}
@@ -310,24 +299,21 @@ export function ArtifactsCommits({ className, render }: ArtifactsCommitsProps) {
     )))
   );
 
-  return renderPart("div", {
-    render,
-    className,
-    state: { status },
-    props: {
-      ...focus,
-      className: "outline-none",
-      "data-artifacts-part": "commits",
-      "data-status": status,
-      children: body,
-    },
-  });
+  return (
+    <div
+      {...focus}
+      data-artifacts-part="commits"
+      data-status={status}
+      className={cn("outline-none", className)}
+    >
+      {body}
+    </div>
+  );
 }
-ArtifactsCommits.displayName = "Artifacts.Commits";
 
 /** CommitRow's loading look: subject, author and time, hash, Browse files. */
 function CommitRowSkeleton(index: number) {
-  const width = SKELETON_WIDTHS[index % SKELETON_WIDTHS.length];
+  const width = SKELETON_WIDTHS[index % SKELETON_WIDTHS.length]!;
   const delay = index * 0.08;
   return (
     <div className={ROW_CLASSES}>
@@ -350,10 +336,10 @@ function CommitRowSkeleton(index: number) {
         size="xs"
         width={100}
         delay={delay}
-        className="w-14 shrink-0 max-sm:hidden"
+        className="w-14 shrink-0 @max-[640px]/artifacts:hidden"
       />
       <ArtifactsSkeletonShape
-        className="size-6.5 rounded-md max-sm:hidden"
+        className="size-6.5 rounded-md @max-[640px]/artifacts:hidden"
         delay={delay}
       />
     </div>
@@ -377,7 +363,7 @@ function CommitRow({ commit }: { commit: ArtifactsCommit }) {
           data-artifacts-row=""
           onKeyDown={onRowKeyDown}
           // Phones wrap the message to two lines instead of cutting it short.
-          className="max-w-full justify-self-start truncate font-medium text-kumo-default hover:underline focus-visible:underline focus-visible:outline-none max-sm:line-clamp-2 max-sm:whitespace-normal"
+          className="max-w-full justify-self-start truncate font-medium text-kumo-default hover:underline focus-visible:underline focus-visible:outline-none @max-[640px]/artifacts:line-clamp-2 @max-[640px]/artifacts:whitespace-normal"
         >
           {subject(commit.message, labels.noMessage)}
         </ArtifactsLink>
@@ -390,7 +376,7 @@ function CommitRow({ commit }: { commit: ArtifactsCommit }) {
       </span>
       {/* Phones give the author the room; the commit view has both. */}
       <span
-        className="shrink-0 font-mono text-xs text-kumo-subtle max-sm:hidden"
+        className="shrink-0 font-mono text-xs text-kumo-subtle @max-[640px]/artifacts:hidden"
         title={commit.hash}
       >
         {short}
@@ -405,7 +391,7 @@ function CommitRow({ commit }: { commit: ArtifactsCommit }) {
             shape: "square",
             variant: "ghost",
           }),
-          "max-sm:hidden",
+          "@max-[640px]/artifacts:hidden",
         )}
       >
         <CodeIcon aria-hidden />
@@ -445,7 +431,7 @@ function CommitViewSkeleton() {
               delay={index * 0.08}
             />
             <ArtifactsSkeletonText
-              width={SKELETON_WIDTHS[index] / 2}
+              width={SKELETON_WIDTHS[index]! / 2}
               delay={index * 0.08}
               className="flex-1"
             />
@@ -467,37 +453,28 @@ const STATUS_BADGE = {
   renamed: "info",
 } as const;
 
-export interface ArtifactsCommitViewState {
-  status: ArtifactsStatus;
-  /** The commit lists the files it touched. */
-  hasFiles: boolean;
-}
-
-export type ArtifactsCommitViewProps = PartProps<ArtifactsCommitViewState>;
+export type ArtifactsCommitViewProps = { className?: string };
 
 /**
  * One commit: its message, author, date and parent, and, when `commit.files`
  * is given, the files it touched as a list. Diffs are left out on purpose.
  * Reads `commit`.
  */
-export function ArtifactsCommitView({
-  className,
-  render,
-}: ArtifactsCommitViewProps) {
-  const { location, props, labels } = useArtifacts();
+export function ArtifactsCommitView({ className }: ArtifactsCommitViewProps) {
+  const { queries, location, props, labels } = useArtifacts();
   // Without a `commit` prop, show the commit from the loaded history,
   // without its files.
-  const listed = props.commits?.data?.items.find(
+  const listed = queries.commits?.data?.items.find(
     (item) => item.hash === location?.commit,
   );
-  const resource: ArtifactsResource<ArtifactsCommitDetail> | undefined = props
-    .has.commit
-    ? props.commit
-    : listed
-      ? { data: { commit: listed } }
-      : props.commits?.isLoading
-        ? { isLoading: true }
-        : undefined;
+  const resource: ArtifactsResource<ArtifactsCommitDetail> | undefined =
+    props.commit
+      ? queries.commit
+      : listed
+        ? { data: { commit: listed } }
+        : queries.commits?.isLoading
+          ? { isLoading: true }
+          : undefined;
   const status = statusOf(resource);
   const focus = useArrivalFocus(status !== "loading" || !resource);
   if (!location?.commit) return null;
@@ -628,25 +605,18 @@ export function ArtifactsCommitView({
     );
   }
 
-  return renderPart("div", {
-    render,
-    className,
-    state: { status, hasFiles: Boolean(detail?.files) },
-    props: {
-      ...focus,
-      className: "outline-none",
-      "data-artifacts-part": "commit-view",
-      "data-status": status,
-      children: (
-        <>
-          {header}
-          {body}
-        </>
-      ),
-    },
-  });
+  return (
+    <div
+      {...focus}
+      data-artifacts-part="commit-view"
+      data-status={status}
+      className={cn("outline-none", className)}
+    >
+      {header}
+      {body}
+    </div>
+  );
 }
-ArtifactsCommitView.displayName = "Artifacts.CommitView";
 
 function ChangedFileRow({
   file,

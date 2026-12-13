@@ -1,90 +1,62 @@
-import { useMemo, useState, type FormEvent } from "react";
 import {
   BookBookmarkIcon,
   CaretRightIcon,
   MagnifyingGlassIcon,
   PlusIcon,
 } from "@phosphor-icons/react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Badge, Banner, Button, buttonVariants, Input, LayerCard, Select, Tabs, cn } from "@cloudflare/kumo";
 import {
-  Badge,
-  Banner,
-  Button,
-  LinkButton,
-  Input,
-  Select,
-  LayerCard,
-  Tabs,
-  type ButtonProps,
-  type LinkButtonProps,
-} from "@cloudflare/kumo";
+  ArtifactsLink,
+  useArrivalFocus,
+  useArtifacts,
+} from "./artifacts-context";
+import { useRepositories } from "./artifacts-data";
 import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
-  ArtifactsLink,
   ArtifactsSearchMorph,
   ArtifactsSkeleton,
   ArtifactsSkeletonRows,
   ArtifactsSkeletonShape,
   ArtifactsSkeletonText,
-  SKELETON_WIDTHS,
+  FOOTER_CLASSES,
+  HEADER_CLASSES,
   INTERACTIVE_ROW_CLASSES,
   LIST_CLASSES,
   onRowKeyDown,
-  renderPart,
   resourceState,
   ROW_CLASSES,
+  SKELETON_WIDTHS,
   staleListError,
-  statusOf,
-  useArrivalFocus,
-  useArtifacts,
-  useNeed,
-  type ArtifactsStatus,
-  type PartProps,
   STATIC_BADGE_CLASSES,
-} from "./artifacts-context";
-import { pagedListFailure } from "./artifacts-data";
+  statusOf,
+  TITLE_CLASSES,
+} from "./artifacts-shared";
 import type { ArtifactsRepo } from "./artifacts-types";
-import { toMillis } from "./artifacts-utils";
-
-/** Card header, after the reference's `.cfa-header`. */
-export const HEADER_CLASSES =
-  "flex flex-wrap items-center gap-3 border-b border-kumo-hairline px-4 py-3";
-export const TITLE_CLASSES =
-  "m-0 flex min-w-0 items-center gap-2 text-base font-semibold text-kumo-default";
-/** Centered footer button, after `.cfa-footer`. */
-export const FOOTER_CLASSES =
-  "flex justify-center border-t border-kumo-hairline p-2.5";
+import {
+  DESCRIPTION_MAX_LENGTH,
+  NAME_MAX_LENGTH,
+  NAME_PATTERN,
+  toMillis,
+} from "./artifacts-utils";
 
 // =============================================================================
 // RepoList
 // =============================================================================
 
-export interface ArtifactsRepoListState {
-  status: ArtifactsStatus;
-  /** The filter box has text. */
-  filtered: boolean;
-}
-
-export interface ArtifactsRepoListProps extends PartProps<ArtifactsRepoListState> {
-  /** Shown in the header. Default: the root's `title`, else `"Repositories"`. */
-  title?: string;
-}
-
 /**
  * The repositories, with a filter box, "New repository" and Load more. Reads
  * `repos`. With several namespaces, rows show theirs and the filter matches it.
  */
-export function ArtifactsRepoList({
-  title,
-  className,
-  render,
-}: ArtifactsRepoListProps) {
-  const { props, labels, namespaces } = useArtifacts();
-  const { repos, onCreateRepo } = props;
+export function ArtifactsRepoList() {
+  const { props, labels, namespaces, generation } = useArtifacts();
+  const repos = useRepositories(props.repos, namespaces, generation);
   const several = namespaces.length > 1;
+  const canCreate = Boolean(props.onCreateRepo || props.onImportRepo);
+  const importOnly = !props.onCreateRepo && Boolean(props.onImportRepo);
   const [filter, setFilter] = useState("");
   const [filtering, setFiltering] = useState(false);
-  useNeed("repos");
   const items = repos?.data?.items;
   const hasMore = repos?.data?.hasMore ?? false;
   // Without a total, a count of the first page would understate it.
@@ -103,16 +75,15 @@ export function ArtifactsRepoList({
   }, [items, query, several]);
 
   const status = statusOf(repos, (data) => data.items.length === 0);
-  const state = { status, filtered: query !== "" };
-  const focus = useArrivalFocus(status !== "loading" || !props.has.repos);
+  const focus = useArrivalFocus(status !== "loading" || !props.repos);
 
-  const body = !props.has.repos ? (
+  const body = !props.repos ? (
     resourceState(undefined, { title: "", configured: false })
   ) : repos?.error && !items?.length ? (
     <ArtifactsErrorBanner
       title={labels.loadRepositoriesFailed}
       error={repos.error}
-      onRetry={pagedListFailure(repos)?.retry}
+      onRetry={repos.retry}
     />
   ) : !items ? (
     <ArtifactsSkeleton>
@@ -123,9 +94,11 @@ export function ArtifactsRepoList({
       icon={<BookBookmarkIcon size={32} />}
       title={labels.noRepositories}
       description={
-        onCreateRepo
+        props.onCreateRepo && props.onImportRepo
           ? labels.noRepositoriesCanCreate
-          : labels.noRepositoriesHint
+          : !canCreate
+            ? labels.noRepositoriesHint
+            : undefined
       }
     />
   ) : visible.length === 0 ? (
@@ -143,101 +116,80 @@ export function ArtifactsRepoList({
     </ul>
   );
 
-  return renderPart(LayerCard, {
-    render,
-    className,
-    state,
-    props: {
-      ...focus,
-      className: "outline-none",
-      "data-artifacts-part": "repo-list",
-      "data-status": status,
-      children: (
-        <>
-          <div className={HEADER_CLASSES}>
-            <h2 className={TITLE_CLASSES}>
-              <span className="truncate">
-                {title ?? props.title ?? labels.repositories}
-              </span>
-              {total > 0 && <Badge variant="secondary">{total}</Badge>}
-            </h2>
-            <span className="flex-1" />
-            {/* Shown (disabled) while loading, so it doesn't pop in. */}
-            {(!items || items.length > 0) && (
-              <ArtifactsSearchMorph
-                openClassName="w-44 sm:w-64"
-                disabled={!items}
-                open={filtering || filter !== ""}
-                onOpenChange={setFiltering}
-                value={filter}
-                onValueChange={setFilter}
-                label={labels.filterRepositories}
-                placeholder={
-                  hasMore
-                    ? labels.filterLoadedRepositories
-                    : several
-                      ? labels.filterByNameOrNamespace
-                      : labels.filterRepositories
-                }
-                cancelLabel={labels.cancelSearch}
-              />
-            )}
-            {onCreateRepo && (
-              <ArtifactsLink
-                to={{ view: "create" }}
-                // A Kumo primary Button, or a LinkButton when the root has `getHref`.
-                render={({ className: _link, ...link }) =>
-                  link.href === undefined ? (
-                    <Button
-                      {...(link as ButtonProps)}
-                      variant="primary"
-                      size="sm"
-                      icon={PlusIcon}
-                    />
-                  ) : (
-                    <LinkButton
-                      {...(link as LinkButtonProps)}
-                      variant="primary"
-                      size="sm"
-                      icon={PlusIcon}
-                    />
-                  )
-                }
-              >
-                {labels.newRepository}
-              </ArtifactsLink>
-            )}
-          </div>
-          {staleListError(repos, {
-            initial: labels.loadRepositoriesFailed,
-            more: labels.loadMoreRepositoriesFailed,
-          })}
-          {body}
-          {hasMore && repos?.loadMore && (
-            <div className={FOOTER_CLASSES}>
-              <Button
-                size="sm"
-                loading={repos.isFetching}
-                onClick={repos.loadMore}
-              >
-                {labels.loadMore}
-              </Button>
-            </div>
-          )}
-        </>
-      ),
-    },
-  });
+  return (
+    <LayerCard
+      {...focus}
+      data-artifacts-part="repo-list"
+      data-status={status}
+      className="outline-none"
+    >
+      <div className={HEADER_CLASSES}>
+        <h2 className={TITLE_CLASSES}>
+          <span className="truncate">{labels.repositories}</span>
+          {total > 0 && <Badge variant="secondary">{total}</Badge>}
+        </h2>
+        <span className="flex-1" />
+        {/* Shown (disabled) while loading, so it doesn't pop in. */}
+        {(!items || items.length > 0) && (
+          <ArtifactsSearchMorph
+            openClassName="w-44 @min-[640px]/artifacts:w-64"
+            disabled={!items}
+            open={filtering || filter !== ""}
+            onOpenChange={setFiltering}
+            value={filter}
+            onValueChange={setFilter}
+            label={labels.filterRepositories}
+            placeholder={
+              hasMore
+                ? labels.filterLoadedRepositories
+                : several
+                  ? labels.filterByNameOrNamespace
+                  : labels.filterRepositories
+            }
+            cancelLabel={labels.cancelSearch}
+          />
+        )}
+        {canCreate && (
+          <ArtifactsLink
+            to={
+              importOnly
+                ? { view: "create", mode: "import" }
+                : { view: "create" }
+            }
+            className={buttonVariants({ size: "sm", variant: "primary" })}
+          >
+            <PlusIcon aria-hidden />
+            {importOnly ? labels.importRepository : labels.newRepository}
+          </ArtifactsLink>
+        )}
+      </div>
+      {staleListError(repos, {
+        initial: labels.loadRepositoriesFailed,
+        more: labels.loadMoreRepositoriesFailed,
+      })}
+      {body}
+      {hasMore && repos && (
+        <div className={FOOTER_CLASSES}>
+          <Button
+            size="sm"
+            loading={Boolean(repos.isFetching)}
+            onClick={repos.loadMore}
+          >
+            {labels.loadMore}
+          </Button>
+        </div>
+      )}
+    </LayerCard>
+  );
 }
-ArtifactsRepoList.displayName = "Artifacts.RepoList";
 
 /** RepoRow's loading look: the same row, with bars for the name, description and pushed time. */
 function RepoRowSkeleton(index: number) {
-  const width = SKELETON_WIDTHS[index % SKELETON_WIDTHS.length];
+  const width = SKELETON_WIDTHS[index % SKELETON_WIDTHS.length]!;
   const delay = index * 0.08;
   return (
     <div className={ROW_CLASSES}>
-      <span className="mr-4 grid min-w-0 flex-1 gap-0.5 sm:mr-10">
+      <span className="mr-4 grid min-w-0 flex-1 gap-0.5 @min-[640px]/artifacts:mr-10">
         <ArtifactsSkeletonText width={width / 2} delay={delay} />
         <ArtifactsSkeletonText size="xs" width={width} delay={delay} />
       </span>
@@ -282,7 +234,7 @@ function RepoRow({
       className={`${ROW_CLASSES} ${INTERACTIVE_ROW_CLASSES}`}
     >
       {/* Extra room before "Pushed …", so a long name or description never runs into it. */}
-      <span className="mr-4 grid min-w-0 flex-1 gap-0.5 sm:mr-10">
+      <span className="mr-4 grid min-w-0 flex-1 gap-0.5 @min-[640px]/artifacts:mr-10">
         {/* One line tall, so a row with a badge is as tall as one without.
           Name and description stop at a readable width, however wide the row. */}
         <span className="flex h-lh max-w-xl min-w-0 items-center gap-2">
@@ -315,39 +267,39 @@ function RepoRow({
 // CreateRepo
 // =============================================================================
 
-/** Repository names: a letter or digit, then letters, digits, `.`, `_` or `-`. */
-export const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-/** The API's limits (`maxLength` in `POST /repos` and `/fork`). */
-export const NAME_MAX_LENGTH = 256;
-export const DESCRIPTION_MAX_LENGTH = 1024;
-
-export interface ArtifactsCreateRepoState {
-  mode: "empty" | "import";
-  pending: boolean;
-}
-
-export type ArtifactsCreateRepoProps = PartProps<ArtifactsCreateRepoState>;
+export type ArtifactsCreateRepoProps = { className?: string };
 
 /**
  * A form that creates an empty repository or imports one from an HTTPS git
- * remote. Submits to `onCreateRepo`, then opens the new repository.
+ * remote. Each action is available when its callback is supplied.
  */
-export function ArtifactsCreateRepo({
-  className,
-  render,
-}: ArtifactsCreateRepoProps) {
-  const { props, labels, navigate, setCreating, creating, namespaces } =
-    useArtifacts();
-  const { onCreateRepo, allowImport = true } = props;
-  const start =
-    props.location?.view === "create" ? props.location.mode : undefined;
-  const [namespace, setNamespace] = useState(
-    (props.location?.view === "create" && props.location.namespace) ||
-      (namespaces[0] ?? ""),
-  );
-  const [mode, setMode] = useState<"empty" | "import">(
-    start === "import" && allowImport ? "import" : "empty",
-  );
+export function ArtifactsCreateRepo({ className }: ArtifactsCreateRepoProps) {
+  const {
+    props,
+    labels,
+    navigate,
+    setCreating,
+    creating,
+    createLocation,
+    namespaces,
+  } = useArtifacts();
+  const { onCreateRepo, onImportRepo } = props;
+  const submission = useRef<symbol | null>(null);
+  const namespace = createLocation?.namespace ?? namespaces[0] ?? "";
+  const mode =
+    onImportRepo && (createLocation?.mode === "import" || !onCreateRepo)
+      ? "import"
+      : "empty";
+  const submitRepo = mode === "import" ? onImportRepo : onCreateRepo;
+  const change = (nextMode: "empty" | "import", nextNamespace: string) =>
+    navigate(
+      {
+        view: "create",
+        mode: nextMode,
+        ...(namespaces.length > 1 && { namespace: nextNamespace }),
+      },
+      { focus: false },
+    );
   const focus = useArrivalFocus(creating);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -355,6 +307,16 @@ export function ArtifactsCreateRepo({
   const [branch, setBranch] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
+
+  // A controlled Back or namespace change can replace the route during submit.
+  // Keep the draft, but a result from the old route no longer owns this form.
+  useEffect(() => {
+    setPending(false);
+    setError(undefined);
+    return () => {
+      submission.current = null;
+    };
+  }, [namespace, mode]);
 
   const trimmedName = name.trim();
   const nameError =
@@ -366,18 +328,20 @@ export function ArtifactsCreateRepo({
       ? labels.sourceUrlRule
       : undefined;
   const canSubmit =
-    Boolean(onCreateRepo) &&
+    Boolean(submitRepo) &&
     !pending &&
     NAME_PATTERN.test(trimmedName) &&
     (mode === "empty" || (/^https:\/\/.+/.test(url.trim()) && !urlError));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!canSubmit || !onCreateRepo) return;
+    if (!canSubmit || !submitRepo) return;
+    const request = Symbol();
+    submission.current = request;
     setPending(true);
     setError(undefined);
     try {
-      const created = await onCreateRepo({
+      const created = await submitRepo({
         mode,
         namespace,
         name: trimmedName,
@@ -386,12 +350,13 @@ export function ArtifactsCreateRepo({
           ? { url: url.trim(), branch: branch.trim() || undefined }
           : {}),
       });
-      props.repos?.refetch?.();
+      if (submission.current !== request) return;
       navigate({
         ...(namespaces.length > 1 && { namespace }),
         repo: created.name,
       });
     } catch (cause) {
+      if (submission.current !== request) return;
       setError(
         cause instanceof Error && cause.message
           ? cause.message
@@ -401,127 +366,133 @@ export function ArtifactsCreateRepo({
     }
   };
 
-  return renderPart(LayerCard, {
-    render,
-    className,
-    state: { mode, pending },
-    props: {
-      ...focus,
-      className: "outline-none",
-      "data-artifacts-part": "create-repo",
-      children: (
-        <>
-          <div className={HEADER_CLASSES}>
-            <h2 className={TITLE_CLASSES}>{labels.newRepository}</h2>
-            <span className="flex-1" />
-            {allowImport && (
-              <Tabs
-                variant="segmented"
-                size="sm"
-                aria-label={labels.howToStart}
-                value={mode}
-                onValueChange={(next) =>
-                  setMode(next === "import" ? "import" : "empty")
-                }
-                tabs={[
-                  // Settle the request before switching what it creates.
-                  {
-                    value: "empty",
-                    label: labels.startEmpty,
-                    disabled: pending,
-                  },
-                  {
-                    value: "import",
-                    label: labels.startImport,
-                    disabled: pending,
-                  },
-                ]}
-              />
-            )}
-          </div>
-          <form className="grid gap-4 p-4" onSubmit={submit} noValidate>
-            {namespaces.length > 1 && (
-              <Select
-                label={labels.namespace}
-                className="w-full"
-                value={namespace}
-                disabled={pending}
-                onValueChange={(value) => setNamespace(String(value))}
-                items={namespaces.map((ns) => ({ label: ns, value: ns }))}
-              />
-            )}
-            {mode === "import" && (
-              <>
-                <Input
-                  label={labels.sourceUrl}
-                  type="url"
-                  required
-                  placeholder="https://github.com/owner/repo"
-                  value={url}
-                  error={urlError}
-                  onChange={(event) => setUrl(event.target.value)}
-                />
-                <Input
-                  label={labels.branch}
-                  required={false}
-                  placeholder={labels.branchPlaceholder}
-                  value={branch}
-                  onChange={(event) => setBranch(event.target.value)}
-                />
-              </>
-            )}
+  if (!submitRepo) {
+    return (
+      <ArtifactsEmpty
+        title={labels.notAvailable}
+        contents={
+          <ArtifactsLink to={null}>{labels.backToRepositories}</ArtifactsLink>
+        }
+      />
+    );
+  }
+
+  return (
+    <LayerCard
+      {...focus}
+      data-artifacts-part="create-repo"
+      className={cn("outline-none", className)}
+    >
+      <div className={HEADER_CLASSES}>
+        <h2 className={TITLE_CLASSES}>{labels.newRepository}</h2>
+        <span className="flex-1" />
+        {onImportRepo && onCreateRepo && (
+          <Tabs
+            variant="segmented"
+            size="sm"
+            aria-label={labels.howToStart}
+            value={mode}
+            onValueChange={(next) =>
+              change(next === "import" ? "import" : "empty", namespace)
+            }
+            tabs={[
+              // Settle the request before switching what it creates.
+              {
+                value: "empty",
+                label: labels.startEmpty,
+                disabled: pending,
+              },
+              {
+                value: "import",
+                label: labels.startImport,
+                disabled: pending,
+              },
+            ]}
+          />
+        )}
+      </div>
+      <form className="grid gap-4 p-4" onSubmit={submit} noValidate>
+        {namespaces.length > 1 && (
+          <Select
+            label={labels.namespace}
+            className="w-full"
+            value={namespace}
+            disabled={pending}
+            onValueChange={(value) => {
+              if (value != null) change(mode, value);
+            }}
+            items={namespaces.map((ns) => ({ label: ns, value: ns }))}
+          />
+        )}
+        {mode === "import" && (
+          <>
             <Input
-              label={labels.name}
-              data-artifacts-focus=""
+              label={labels.sourceUrl}
+              type="url"
               required
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="my-repo"
-              maxLength={NAME_MAX_LENGTH}
-              value={name}
-              error={nameError}
-              onChange={(event) => setName(event.target.value)}
+              placeholder="https://github.com/owner/repo"
+              value={url}
+              {...(urlError && { error: urlError })}
+              onChange={(event) => setUrl(event.target.value)}
             />
             <Input
-              label={labels.description}
+              label={labels.branch}
               required={false}
-              maxLength={DESCRIPTION_MAX_LENGTH}
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
+              placeholder={labels.branchPlaceholder}
+              value={branch}
+              onChange={(event) => setBranch(event.target.value)}
             />
-            {error && (
-              <Banner
-                variant="error"
-                title={
-                  mode === "import" ? labels.importFailed : labels.createFailed
-                }
-                description={error}
-              />
-            )}
-            <div className="flex justify-end gap-2">
-              {/* The request can't be undone once sent, so Cancel waits for it. */}
-              <Button
-                type="button"
-                disabled={pending}
-                onClick={() => setCreating(false)}
-              >
-                {labels.cancel}
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                loading={pending}
-                disabled={!canSubmit}
-              >
-                {mode === "import"
-                  ? labels.importRepository
-                  : labels.createRepository}
-              </Button>
-            </div>
-          </form>
-        </>
-      ),
-    },
-  });
+          </>
+        )}
+        <Input
+          label={labels.name}
+          data-artifacts-focus=""
+          required
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="my-repo"
+          maxLength={NAME_MAX_LENGTH}
+          value={name}
+          {...(nameError && { error: nameError })}
+          onChange={(event) => setName(event.target.value)}
+        />
+        <Input
+          label={labels.description}
+          required={false}
+          maxLength={DESCRIPTION_MAX_LENGTH}
+          value={description}
+          onChange={(event) => setDescription(event.target.value)}
+        />
+        {error && (
+          <Banner
+            variant="error"
+            title={
+              mode === "import" ? labels.importFailed : labels.createFailed
+            }
+            description={error}
+          />
+        )}
+        <div className="flex justify-end gap-2">
+          {/* The request can't be undone once sent, so Cancel waits for it. */}
+          <Button
+            type="button"
+            disabled={pending}
+            onClick={() => setCreating(false)}
+          >
+            {labels.cancel}
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            loading={pending}
+            disabled={!canSubmit}
+          >
+            {mode === "import"
+              ? labels.importRepository
+              : labels.createRepository}
+          </Button>
+        </div>
+      </form>
+    </LayerCard>
+  );
 }
-ArtifactsCreateRepo.displayName = "Artifacts.CreateRepo";

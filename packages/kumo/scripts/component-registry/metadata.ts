@@ -238,41 +238,6 @@ export const ADDITIONAL_COMPONENT_PROPS: Record<
   string,
   Record<string, PropSchema>
 > = {
-  // The block's callbacks start with "on", which the prop filter drops as DOM handlers.
-  Artifacts: {
-    onLocationChange: {
-      type: "(location: ArtifactsLocation | null, details: { replace: boolean }) => void",
-      description:
-        "Called whenever the user goes somewhere else, before the block shows it. Fetch the data for `location` here, or write it to your router. `replace` is true for corrections that should replace the history entry.",
-    },
-    onFinderOpenChange: {
-      type: "(open: boolean) => void",
-      description: 'Called when "Find a file" opens or closes.',
-    },
-    onCreateRepo: {
-      type: "(input: ArtifactsCreateRepoInput) => Promise<{ name: string }>",
-      description:
-        'Shows "New repository". Resolve with the new repo to open it; reject to show the error.',
-    },
-    onForkRepo: {
-      type: "(name: string) => Promise<{ name: string }>",
-      description: "Shows Fork. Resolve with the fork to open it.",
-    },
-    onDeleteRepo: {
-      type: "(repo: string) => Promise<void>",
-      description:
-        "Shows Delete. Resolve once the repository is gone; the block goes back to the list.",
-    },
-    onCreateToken: {
-      type: '(scope: "read" | "write") => Promise<ArtifactsNewToken>',
-      description:
-        'Shows "Get clone command" in the clone menu. Mint the token on your server. Without it, the commands read $ARTIFACTS_TOKEN.',
-    },
-    onRevokeToken: {
-      type: "(id: string) => Promise<void>",
-      description: "Shows Revoke on active tokens.",
-    },
-  },
   InlineCopyText: {
     children: {
       type: "ReactNode",
@@ -684,19 +649,6 @@ export const ADDITIONAL_COMPONENT_PROPS: Record<
  * Maps component name -> prop name -> cleaner type string.
  */
 export const PROP_TYPE_OVERRIDES: Record<string, Record<string, string>> = {
-  // The schema printer gives generic interface arrays and function props
-  // unreadable names ("def-interface-…", "object").
-  Artifacts: {
-    tree: "ArtifactsData<ArtifactsTreeEntry[], ArtifactsPathArgs>",
-    tokens:
-      "ArtifactsData<ArtifactsToken[] | ArtifactsPage<ArtifactsToken>, ArtifactsRepoArgs>",
-    getHref: "(location: ArtifactsLocation | null) => string",
-    getCloneCommands:
-      "(input: ArtifactsCloneInput) => Partial<ArtifactsCloneCommands>",
-    getAuthor: "(person: ArtifactsPerson) => ArtifactsAuthor | undefined",
-    renderCode: "(input: ArtifactsRenderCodeInput) => ReactNode",
-    previews: "readonly ArtifactsPreview[]",
-  },
   Code: {
     values: "Record<string, { value: string; highlight?: boolean }>",
   },

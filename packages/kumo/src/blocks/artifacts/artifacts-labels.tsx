@@ -1,213 +1,13 @@
+import type { ReactNode } from "react";
+import { createContext, useContext } from "react";
 import { shortTimeAgo, timeAgo } from "./artifacts-utils";
 
-/**
- * Every piece of copy the block shows. Functions get the values to put in
- * the text; `timeAgo` gets Unix milliseconds.
- */
-export interface ArtifactsLabels {
-  // Shared
-  loading: string;
-  somethingWentWrong: string;
-  notAvailable: string;
-  notAvailableHint: string;
-  tryAgain: string;
-  loadMore: string;
-  timeAgo: (ms: number) => string;
-  /** Compact relative time for tight slots like the path bar's commit chip. */
-  shortTimeAgo: (ms: number) => string;
-  // Repository list
-  repositories: string;
-  newRepository: string;
-  filterRepositories: string;
-  filterLoadedRepositories: string;
-  /** The filter's placeholder with several namespaces: it matches them too. */
-  filterByNameOrNamespace: string;
-  loadRepositoriesFailed: string;
-  loadMoreRepositoriesFailed: string;
-  noRepositories: string;
-  noRepositoriesCanCreate: string;
-  noRepositoriesHint: string;
-  noRepositoryMatches: (query: string) => string;
-  pushed: (ago: string) => string;
-  noPushes: string;
-  // Create form
-  howToStart: string;
-  startEmpty: string;
-  startImport: string;
-  sourceUrl: string;
-  sourceUrlRule: string;
-  branch: string;
-  branchPlaceholder: string;
-  name: string;
-  nameRule: string;
-  description: string;
-  cancel: string;
-  createRepository: string;
-  importRepository: string;
-  createFailed: string;
-  importFailed: string;
-  // Repository header and actions
-  switchRepository: string;
-  allRepositories: string;
-  /** With several namespaces: the create form's field, and what screen readers hear before a row's namespace. */
-  namespace: string;
-  repositoryCrumbs: string;
-  backToRepositories: string;
-  openFailed: (repo: string) => string;
-  fork: string;
-  forkTitle: (repo: string) => string;
-  forkName: string;
-  forkRepository: string;
-  forkFailed: string;
-  delete: string;
-  repositoryActions: string;
-  close: string;
-  copyToClipboard: (name: string) => string;
-  deleteLabel: (repo: string) => string;
-  deleteTitle: (repo: string) => string;
-  deleteDescription: string;
-  deleteConfirmLabel: (repo: string) => string;
-  keepRepository: string;
-  deleteRepository: string;
-  deleteFailed: string;
-  showMore: string;
-  showLess: string;
-  // Clone menu
-  clone: string;
-  cloneTitle: (repo: string) => string;
-  cloneDescription: string;
-  copyCloneCommand: string;
-  noRemote: string;
-  noRemoteDescription: string;
-  gitUrl: string;
-  tokenFailed: string;
-  copyRow: (name: string) => string;
-  copied: string;
-  copiedUntil: (time: string) => string;
-  // Tabs and path bar
-  repositoryTabs: string;
-  files: string;
-  commits: string;
-  tokens: string;
-  path: string;
-  findFile: string;
-  branchOrTag: string;
-  branches: string;
-  tags: string;
-  commitRef: string;
-  goTo: string;
-  goToRef: (ref: string) => string;
-  findRef: string;
-  noRefMatches: string;
-  refsFailed: string;
-  /** Phones: the branch button's name, and the sheet it opens. `defaultBranch` also marks it in the ref picker. */
-  refButton: (ref: string) => string;
-  switchBranch: string;
-  defaultBranch: string;
-  /** Phones: the file button's name, which also shows the open path. Recent files head the file sheet and Find a file. */
-  filesButton: (path: string) => string;
-  fileSheetDescription: (ref: string, count: number) => string;
-  recentFiles: string;
-  /** Tooltip for the compact head-commit chip on the path bar. */
-  latestCommitOn: (ref: string, message: string) => string;
-  // Files
-  listFilesFailed: string;
-  openFolderFailed: (path: string) => string;
-  emptyRepository: string;
-  emptyRepositoryHint: string;
-  emptyFolder: string;
-  submodule: string;
-  symlink: string;
-  // File view
-  openFileFailed: (name: string) => string;
-  lines: (count: number) => string;
-  view: string;
-  preview: string;
-  code: string;
-  copyPath: string;
-  download: string;
-  contentsOf: (name: string) => string;
-  binaryFile: string;
-  binaryFileHint: string;
-  binaryNoDownload: string;
-  showingLines: (shown: number, total: number) => string;
-  /** Under a CSV or TSV table capped at its first rows. */
-  showingRows: (shown: number, total: number) => string;
-  /** After a folded JSON object or array. */
-  jsonEntries: (count: number, list: boolean) => string;
-  moreJsonEntries: (count: number) => string;
-  showAll: string;
-  tooLargeToPreview: (size: string) => string;
-  showAnyway: string;
-  loadingPreview: string;
-  previewFailed: string;
-  showCode: string;
-  readmeFailed: (name: string) => string;
-  showAllEntries: (count: number) => string;
-  image: string;
-  noMessage: string;
-  // Finder
-  findFileByName: string;
-  cancelSearch: string;
-  readFileListFailed: string;
-  readingFileList: string;
-  fileCount: (count: number) => string;
-  /** A folder too big for the file tree: how many entries it leaves out. */
-  moreEntries: (count: number) => string;
-  noFileMatches: (query: string) => string;
-  // Commits
-  loadCommitsFailed: string;
-  loadMoreCommitsFailed: string;
-  noCommits: string;
-  noCommitsHint: string;
-  committed: (ago: string) => string;
-  browseFiles: string;
-  browseFilesAt: (hash: string) => string;
-  agent: string;
-  // One commit
-  allCommits: string;
-  loadCommitFailed: string;
-  commitNotLoaded: string;
-  commitNotLoadedHint: string;
-  parentMissing: string;
-  omittedFiles: (count: number) => string;
-  parent: string;
-  firstCommit: string;
-  filesChanged: (count: number, more: boolean) => string;
-  noFilesChanged: string;
-  tooManyFiles: string;
-  fileStatus: {
-    added: string;
-    modified: string;
-    deleted: string;
-    renamed: string;
-  };
-  // Tokens
-  loadTokensFailed: string;
-  noTokens: string;
-  noActiveTokens: string;
-  noTokensHint: string;
-  tokenScope: (scope: "read" | "write") => string;
-  tokenState: { active: string; expired: string; revoked: string };
-  created: (ago: string) => string;
-  expires: (date: string) => string;
-  expired: (ago: string) => string;
-  revoke: string;
-  revokeToken: string;
-  keep: string;
-  revokeFailed: string;
-  showInactive: (count: number) => string;
-  hideInactive: (count: number) => string;
-}
-
-/**
- * Every piece of copy the block shows. Pass any of them to the root's
- * `labels` to translate or reword them; the rest keep these defaults.
- */
-export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
+/** Edit the copy here, or provide a translated set around a browser. */
+export const ARTIFACTS_DEFAULT_LABELS = {
   // Shared
   loading: "Loading…",
   somethingWentWrong: "Something went wrong.",
+  namespaceUnavailable: "Namespace unavailable",
   notAvailable: "Not available here",
   notAvailableHint: "This view has no data source in this app.",
   tryAgain: "Try again",
@@ -270,6 +70,9 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   deleteTitle: (repo: string) => `Delete ${repo}`,
   deleteDescription:
     "This action cannot be undone. This will permanently delete the repository and all of its tokens.",
+  deleteInstruction: (name: ReactNode): ReactNode => (
+    <>Type {name} to confirm</>
+  ),
   deleteConfirmLabel: (repo: string) => `Type ${repo} to confirm deletion`,
   keepRepository: "Keep repository",
   deleteRepository: "Delete repository",
@@ -280,7 +83,7 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   // Clone menu
   clone: "Clone",
   cloneTitle: (repo: string) => `Clone ${repo}`,
-  cloneDescription: "Mints a 1-hour token on copy. Never shown.",
+  cloneDescription: "Creates a temporary token when you copy the command.",
   copyCloneCommand: "Copy clone command",
   noRemote: "No remote",
   noRemoteDescription:
@@ -424,3 +227,9 @@ export const ARTIFACTS_DEFAULT_LABELS: ArtifactsLabels = {
   showInactive: (count: number) => `Show ${count} revoked or expired`,
   hideInactive: (count: number) => `Hide ${count} revoked or expired`,
 };
+
+export type ArtifactsLabels = typeof ARTIFACTS_DEFAULT_LABELS;
+export const LabelsContext = createContext(ARTIFACTS_DEFAULT_LABELS);
+export function useLabels() {
+  return useContext(LabelsContext);
+}

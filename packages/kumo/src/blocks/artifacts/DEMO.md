@@ -1,69 +1,20 @@
-# Artifacts block demo
+# Verify the Artifacts block
 
-Working note for reviewers; drop it before the branch becomes an MR.
-
-## Open it
-
-- Docs page with the live demos: http://127.0.0.1:4380/blocks/artifacts
-  - The hero runs the whole block on made-up data across `acme-agents` and
-    `acme-sites`, listed together with a namespace badge on each row; type a
-    namespace in the filter to narrow it. **Demo API** makes it slow, makes it
-    fail, or makes older commits fail.
-  - In `acme-agents`, `locked-repo` fails to open and `empty-repo` has no
-    commits. Both are on page two of the list, under "Load more".
-  - Further down the page: resources instead of loaders (with a state
-    switch), the three wirings (useState, URL fragment, a router's Link), Shiki,
-    react-markdown overriding the built-in Markdown preview with HTML turned on
-    (every other type uses the built-ins: data/, docs/runbook.pdf, assets/,
-    public/receipt.html), and a custom layout with French labels.
-- Screen sizes: http://127.0.0.1:4380/tests/artifacts-viewports shows the
-  block at 1920, 1280, 768 and 390 px wide, each in its own iframe so the
-  breakpoints see that width. Pick the theme, demo API and starting view at
-  the top. Each frame (`/tests/artifacts-frame`) can be opened alone.
-- Scratch app, fresh after the review, installed with `kumo init` and
-  `kumo add Artifacts`: http://127.0.0.1:4317/
-  (`/Users/wking/Developer/work/artifacts-orchestration/kumo-block-sandbox-r2/`).
-  Routes: `/` (useState), `/quick` (the docs' five-loader quick start),
-  `/hash`, `/router` (the docs' React Router snippet), `/one` (one-repo
-  embed) and `/sdk` (the docs' SDK recipe on the SDK's mock transport).
-  `extract-snippets.mjs` copies the Next.js, React Router and SDK snippets
-  out of the docs page, so `tsc` checks them as written.
-
-## Restart
+Run these commands from the repository root with the workspace dependencies installed.
 
 ```sh
-cd /Users/wking/Developer/work/kumo/artifacts-block/packages/kumo-docs-astro
-pnpm exec astro dev stop             # if one is running
-nohup pnpm exec astro dev --port 4380 --host 127.0.0.1 > /tmp/kumo-artifacts-docs.log 2>&1 &
-pnpm exec astro dev status           # Astro runs it in the background
+pnpm --filter @cloudflare/kumo build
+pnpm --filter @cloudflare/kumo test src/blocks/artifacts tests/imports/artifacts-install.test.ts
+pnpm --filter @cloudflare/kumo exec vp test run --config=vitest.visual-contracts.config.ts src/blocks/artifacts/artifacts.visual.browser.test.tsx
+pnpm dev
 ```
 
-The docs use the block copy in `src/components/kumo/artifacts/`. After
-changing the block in `packages/kumo/src/blocks/artifacts/`, refresh that copy:
+The install test packs Kumo, runs the CLI without `kumo init` in a temporary project and compiles the three examples from `kumo doc Artifacts`. It also checks both React examples against the proposed declarations in the [SDK implementation brief](./SDK.md). It uses the workspace’s React version. The browser tests require Playwright Chromium.
 
-```sh
-cd /Users/wking/Developer/work/kumo/artifacts-block/packages/kumo
-npx tsx scripts/css-build.ts         # copies block sources to dist/blocks-source
-cd ../kumo-docs-astro
-rm -rf src/components/kumo/artifacts && node ../kumo/dist/command-line/cli.js add Artifacts
-```
+- Open `/blocks/artifacts` on the docs server. In the quick start open **docs**, follow the README link to **config.json** and switch to Code.
+- In the URL example, fork **beta/docs**. Check the displayed source and destination, then use Back and Forward.
+- In the custom layout, go Back to the list, open New repository, switch to Import, cancel and reopen a repository. Check that the sidebar returns.
+- In the full demo, switch the API to slow or failing. Check loading, retry and pagination.
+- Open `/tests/artifacts-viewports` for the same browser at four viewport sizes. The browser tests also cover a 390 px panel in a wide viewport.
 
-Scratch app:
-
-```sh
-cd /Users/wking/Developer/work/artifacts-orchestration/kumo-block-sandbox-r2
-node extract-snippets.mjs && npm run build
-nohup npx vite preview --port 4317 --host 127.0.0.1 > /tmp/r2-preview.log 2>&1 &
-node review-check.mjs        # walks the review's must-fixes; log in review-check.log
-```
-
-If the docs page logs "Outdated Optimize Dep" after the block gains a Kumo
-component, restart the docs server.
-
-## Screenshots
-
-After the review: `/Users/wking/Developer/work/artifacts-orchestration/screens/kumo-block-r2/`,
-light and dark, 17 views each (new: 15 binary file with no Download, 16 ref
-picker search, 17 narrow path bar). Retake them with the docs server running:
-`node /Users/wking/Developer/work/artifacts-orchestration/screens/kumo-block-shots-r2.mjs`.
-The first pass is in `screens/kumo-block/`.
+All demos use local data. No account, SDK or credentials are required.

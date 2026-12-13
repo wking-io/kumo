@@ -1,7 +1,5 @@
 import {
-  cloneElement,
   createContext,
-  isValidElement,
   useCallback,
   useContext,
   useEffect,
@@ -9,699 +7,29 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type AnchorHTMLAttributes,
-  type ElementType,
-  type KeyboardEvent,
+  type ButtonHTMLAttributes,
   type MouseEvent,
-  type ReactElement,
   type ReactNode,
 } from "react";
-import {
-  MagnifyingGlassIcon,
-  WarningCircleIcon,
-  XIcon,
-} from "@phosphor-icons/react";
-import {
-  Banner,
-  Empty,
-  InputGroup,
-  Loader,
-  SkeletonLine,
-  cn,
-  useLinkComponent,
-} from "@cloudflare/kumo";
-import {
-  ARTIFACTS_DEFAULT_LABELS,
-  type ArtifactsLabels,
-} from "./artifacts-labels";
+import { cn, useLinkComponent } from "@cloudflare/kumo";
+import { Authors } from "./artifacts-authors";
+import { useArtifactsData } from "./artifacts-data";
+import { useLabels } from "./artifacts-labels";
+import { ArtifactsEmpty } from "./artifacts-shared";
 import type {
-  ArtifactsAuthor,
-  ArtifactsCloneCommands,
-  ArtifactsCloneInput,
-  ArtifactsCommit,
-  ArtifactsCommitDetail,
-  ArtifactsCreateRepoInput,
-  ArtifactsError,
-  ArtifactsFile,
-  ArtifactsListResource,
   ArtifactsLocation,
-  ArtifactsPage,
-  ArtifactsNewToken,
-  ArtifactsPerson,
-  ArtifactsPreviews,
-  ArtifactsRefs,
-  ArtifactsRepo,
-  ArtifactsResource,
-  ArtifactsTokenScope,
-  ArtifactsToken,
-  ArtifactsTreeEntry,
-  ArtifactsRepoTarget,
+  ArtifactsProps,
   ArtifactsRepoLocation,
 } from "./artifacts-types";
-import {
-  deriveRepoState,
-  pagedListFailure,
-  useArtifactsData,
-  type ArtifactsLoadedList,
-  type ArtifactsRepoState,
-} from "./artifacts-data";
 import {
   formatLocation,
   isCreateLocation,
   resolveLocation,
   sameLocation,
-  type ArtifactsResolvedLocation,
 } from "./artifacts-utils";
 
-// =============================================================================
-// Data: a resource or a loader
-// =============================================================================
-
-/** What the repository list loader gets: the namespaces to list. */
-export interface ArtifactsReposArgs {
-  /**
-   * Every namespace on the root (an SDK `listReposAcross` fits with
-   * several). Empty when the root has no `namespace`.
-   */
-  namespaces: readonly string[];
-}
-
-/** What a loader for one repository gets. */
-export interface ArtifactsRepoArgs {
-  /** The repository's namespace; `""` when the root has none. */
-  namespace: string;
-  repo: string;
-}
-/** What a loader for a ref of a repository gets. `ref` is `""` for the default branch. */
-export interface ArtifactsRefArgs extends ArtifactsRepoArgs {
-  ref: string;
-}
-/** What a folder or file loader gets. `path` is from the repository root. */
-export interface ArtifactsPathArgs extends ArtifactsRefArgs {
-  path: string;
-}
-/** What a commit loader gets. */
-export interface ArtifactsCommitArgs extends ArtifactsRepoArgs {
-  hash: string;
-}
-/** What `loadAuthors` gets: the authors on screen it has not been asked about yet. */
-export interface ArtifactsAuthorsArgs {
-  people: readonly ArtifactsPerson[];
-}
-/** What a list loader gets on top: where the next page starts. */
-export interface ArtifactsPageArgs {
-  /** Items already loaded. `0` for the first page. */
-  offset: number;
-  /** The `cursor` the last page returned, if any. */
-  cursor?: string;
-}
-
-/** Abort `signal` fires once the block no longer needs the result. */
-export type ArtifactsLoader<T, Args> = (
-  args: Args,
-  options: { signal: AbortSignal },
-) => Promise<T>;
-
-/** A data prop: a resource you load, or a loader the block calls. */
-export type ArtifactsData<T, Args> =
-  | ArtifactsResource<T>
-  | ArtifactsLoader<T, Args>;
-
-/** A list loader returns one page; return a `cursor` to get it back for the next page. */
-export type ArtifactsListLoader<T, Args> = ArtifactsLoader<
-  ArtifactsPage<T> & { cursor?: string },
-  Args & ArtifactsPageArgs
->;
-
-/** A list prop: a list resource you load, or a page loader the block calls. */
-export type ArtifactsListData<T, Args> =
-  | ArtifactsListResource<T>
-  | ArtifactsListLoader<T, Args>;
-
-// =============================================================================
-// Authors: getAuthor, then loadAuthors in batches, then the defaults
-// =============================================================================
-
-/** `undefined`: not answered yet. `null`: answered with nothing (or failed). */
-type AuthorAnswer = ArtifactsAuthor | null | undefined;
-
-const emailKey = (email: string) => email.trim().toLowerCase();
-
-/**
- * One per root, so answers outlive navigation. People asked for in the same
- * render go out in one `loadAuthors` call on the next task.
- */
-function createAuthorStore(
-  getLoader: () => ArtifactsProps["loadAuthors"] | undefined,
-) {
-  const answers = new Map<string, ArtifactsAuthor | null>();
-  const queued = new Map<string, ArtifactsPerson>();
-  const asked = new Set<string>();
-  const listeners = new Set<() => void>();
-  const controllers = new Set<AbortController>();
-  let scheduled = false;
-
-  const flush = () => {
-    scheduled = false;
-    const loader = getLoader();
-    const people = [...queued.values()];
-    queued.clear();
-    if (!loader || people.length === 0) return;
-    const keys = people.map((person) => emailKey(person.email));
-    keys.forEach((key) => asked.add(key));
-    const controller = new AbortController();
-    controllers.add(controller);
-    const settle = (found: Record<string, ArtifactsAuthor | undefined>) => {
-      controllers.delete(controller);
-      if (controller.signal.aborted) return;
-      people.forEach((person, index) => {
-        const key = keys[index]!;
-        asked.delete(key);
-        answers.set(key, found[person.email] ?? found[key] ?? null);
-      });
-      listeners.forEach((listener) => listener());
-    };
-    loader({ people }, { signal: controller.signal }).then(
-      (found) => settle(found ?? {}),
-      // Avatars are decoration: a failed lookup keeps the initials.
-      () => settle({}),
-    );
-  };
-
-  return {
-    get: (email: string): AuthorAnswer => answers.get(emailKey(email)),
-    request: (person: ArtifactsPerson) => {
-      const key = emailKey(person.email);
-      if (answers.has(key) || asked.has(key) || queued.has(key)) return;
-      queued.set(key, person);
-      if (!scheduled) {
-        scheduled = true;
-        setTimeout(flush, 0);
-      }
-    },
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    /** Drops calls in flight; their people can be asked for again. */
-    abort: () => {
-      controllers.forEach((controller) => controller.abort());
-      controllers.clear();
-      asked.clear();
-    },
-  };
-}
-
-export type ArtifactsAuthorStore = ReturnType<typeof createAuthorStore>;
-
-/** An author as the block shows them, every field filled in. */
-export interface ArtifactsShownAuthor {
-  name: string;
-  avatarUrl?: string;
-  agent: boolean;
-  href?: string;
-}
-
-/** `dependabot[bot]`-style names and emails, the git convention for bots. */
-const looksLikeBot = (person: ArtifactsPerson) =>
-  /\[bot\]/i.test(person.name) || /\[bot\]@/i.test(person.email);
-
-/**
- * How the block shows `person`: `getAuthor` first, then what `loadAuthors`
- * answered, then the git name and the `[bot]` check. Asks `loadAuthors` only
- * when `getAuthor` gave neither a photo nor an agent flag.
- */
-export function useAuthor(person: ArtifactsPerson): ArtifactsShownAuthor {
-  const { props, authors } = useArtifacts();
-  const own = props.getAuthor?.(person);
-  const ask = Boolean(props.loadAuthors) && !own?.avatarUrl && !own?.agent;
-  useEffect(() => {
-    if (ask) authors.request(person);
-    // A person is their email and name.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ask, authors, person.email, person.name]);
-  const loaded = useSyncExternalStore(
-    authors.subscribe,
-    () => (ask ? authors.get(person.email) : undefined),
-    // The server never asks, so it renders what `getAuthor` gives.
-    () => undefined,
-  );
-  return {
-    name: own?.name ?? loaded?.name ?? person.name,
-    avatarUrl: own?.avatarUrl ?? loaded?.avatarUrl,
-    agent: own?.agent ?? loaded?.agent ?? looksLikeBot(person),
-    href: own?.href ?? loaded?.href,
-  };
-}
-
-/** The root's props with every data prop as a resource for the current place. */
-export interface ArtifactsResolvedProps extends Omit<
-  ArtifactsProps,
-  | "repos"
-  | "repo"
-  | "refs"
-  | "tree"
-  | "readme"
-  | "file"
-  | "paths"
-  | "commits"
-  | "commit"
-  | "tokens"
-> {
-  repos?: ArtifactsListResource<ArtifactsRepo>;
-  repo?: ArtifactsResource<ArtifactsRepo>;
-  refs?: ArtifactsResource<ArtifactsRefs>;
-  tree?: ArtifactsResource<readonly ArtifactsTreeEntry[]>;
-  readme?: ArtifactsResource<ArtifactsFile>;
-  file?: ArtifactsResource<ArtifactsFile>;
-  paths?: ArtifactsResource<readonly string[]>;
-  commits?: ArtifactsListResource<ArtifactsCommit>;
-  commit?: ArtifactsResource<ArtifactsCommitDetail>;
-  tokens?: ArtifactsResource<readonly ArtifactsToken[]>;
-  /** The Tokens tab shows: the root has `tokens`. Same as `has.tokens`. */
-  hasTokens: boolean;
-  /**
-   * Which data props the root was given. A part whose data is missing hides
-   * the control that needs it (no `paths`, no "Find a file"), so nothing
-   * waits for data that will never come.
-   */
-  has: Record<ArtifactsDataName, boolean>;
-}
-
-/** The root's data props. */
-export type ArtifactsDataName =
-  | "repos"
-  | "repo"
-  | "refs"
-  | "tree"
-  | "readme"
-  | "file"
-  | "paths"
-  | "commits"
-  | "commit"
-  | "tokens";
-
-// =============================================================================
-// Root props
-// =============================================================================
-
-/** How a navigation happened. */
-export interface ArtifactsNavigateDetails {
-  /**
-   * True when the move corrects the last one (a link that named a folder as
-   * a file), so a router should replace the history entry instead of adding
-   * one.
-   */
-  replace: boolean;
-}
-
-/** What `renderCode` gets. */
-export interface ArtifactsRenderCodeInput {
-  /** Path from the repository root; its extension names the language. */
-  path: string;
-  contents: string;
-  /** `contents` split into lines, without a trailing empty line. */
-  lines: string[];
-  /**
-   * The file is long, so `contents` and `lines` hold only its start; the
-   * block shows "Show all" under it.
-   */
-  truncated: boolean;
-}
-
-export interface ArtifactsProps {
-  // --- Navigation -----------------------------------------------------------
-
-  /**
-   * Where the block is: a repository and the place in it, `{ view: "create" }`
-   * for the create form, or `null` for the repository list. Pass it with
-   * `onLocationChange` to keep it in your own state or router. Left out, the
-   * block keeps track itself.
-   */
-  location?: ArtifactsLocation | null;
-  /** Where an uncontrolled block starts. Default `null`, the repository list. */
-  defaultLocation?: ArtifactsLocation | null;
-  /**
-   * Called whenever the user goes somewhere else, before the block shows it.
-   * Fetch the data for `location` here, or write it to your router.
-   */
-  onLocationChange?: (
-    location: ArtifactsLocation | null,
-    details: ArtifactsNavigateDetails,
-  ) => void;
-  /**
-   * Builds the URL for a location. With it, every place the block links to
-   * renders as a real link (through Kumo's `LinkProvider`), so it can be
-   * opened in a new tab or copied. A plain click still goes through
-   * `onLocationChange`. Without it, links render as buttons.
-   */
-  getHref?: (location: ArtifactsLocation | null) => string;
-  /** Whether "Find a file" is open. Pair with `onFinderOpenChange`. */
-  finderOpen?: boolean;
-  /** Whether "Find a file" starts open. Default `false`. */
-  defaultFinderOpen?: boolean;
-  /** Called when "Find a file" opens or closes. Load `paths` once it is open. */
-  onFinderOpenChange?: (open: boolean) => void;
-
-  // --- Data: a resource, or a loader the block calls ------------------------
-  //
-  // Each takes either a resource you load (an SDK hook result fits where its
-  // arguments match), or an async function the block calls with the place it
-  // needs, only when a part on screen needs it. Loaders are keyed by their
-  // arguments and `namespace`. Leave a prop out and the control that needs it
-  // is hidden.
-
-  /** The repository list. An SDK `useRepos()` result fits; pass `loadMore` for paging. */
-  repos?: ArtifactsListData<ArtifactsRepo, ArtifactsReposArgs>;
-  /** The open repository. An SDK `useRepo()` result fits. */
-  repo?: ArtifactsData<ArtifactsRepo, ArtifactsRepoArgs>;
-  /** Its branches and tags, for the ref picker. An SDK `useRefs()` result fits. */
-  refs?: ArtifactsData<ArtifactsRefs, ArtifactsRepoArgs>;
-  /**
-   * The open folder's entries (`location.path` at `location.ref`). The block
-   * asks by path; the SDK's `useTree()` reads by tree hash, so use a loader
-   * that walks the path (see the docs' SDK recipe).
-   */
-  tree?: ArtifactsData<readonly ArtifactsTreeEntry[], ArtifactsPathArgs>;
-  /**
-   * The open folder's README, rendered under its entries. A loader gets the
-   * README's path; with a resource, find it with `findReadme(tree.data)`.
-   * Left out, a `file` loader reads it.
-   */
-  readme?: ArtifactsData<ArtifactsFile, ArtifactsPathArgs>;
-  /**
-   * The open file (`location.file`). An SDK `useFile()` result fits once
-   * you pass it a branch name: `ref` is `""` for the default branch.
-   */
-  file?: ArtifactsData<ArtifactsFile, ArtifactsPathArgs>;
-  /** Every file path at `location.ref`. Shows "Find a file"; a loader runs once it opens. */
-  paths?: ArtifactsData<readonly string[], ArtifactsRefArgs>;
-  /**
-   * History at `location.ref`, newest first. Shows the Commits tab and the
-   * head commit over the file list. `useCommits()` fits once `loadOlder` is
-   * passed as `loadMore`. A loader's later pages get `ref` pinned to the
-   * newest commit's hash, so a push while paging does not repeat commits.
-   */
-  commits?: ArtifactsListData<ArtifactsCommit, ArtifactsRefArgs>;
-  /**
-   * The open commit (`location.commit`), with the files it touched. An SDK
-   * `useCommitDiff()` result fits. Left out, a commit from `commits` shows
-   * without its files.
-   */
-  commit?: ArtifactsData<ArtifactsCommitDetail, ArtifactsCommitArgs>;
-  /**
-   * The repository's tokens: an array or a page. Shows the Tokens tab. An
-   * SDK `useTokens()` result fits.
-   */
-  tokens?: ArtifactsData<
-    readonly ArtifactsToken[] | ArtifactsPage<ArtifactsToken>,
-    ArtifactsRepoArgs
-  >;
-  /**
-   * Reloads what is on screen every this many milliseconds while the page is
-   * visible, keeping it shown meanwhile: agents push while people watch.
-   * Resources get `refetch` called. Off by default. See also `refresh()` from
-   * `useArtifacts()`.
-   */
-  refreshInterval?: number;
-
-  // --- Actions: each one shows its control when given -----------------------
-
-  /** Shows "New repository". Resolve with the new repo to open it. Reject to show the error. */
-  onCreateRepo?: (input: ArtifactsCreateRepoInput) => Promise<{ name: string }>;
-  /** Offer Import in the create form. Default `true`. */
-  allowImport?: boolean;
-  /** Shows Fork. `name` is the new repo's, in the source's namespace. Resolve with the fork to open it. */
-  onForkRepo?: (
-    name: string,
-    source: ArtifactsRepoTarget,
-  ) => Promise<{ name: string }>;
-  /** Shows Delete. Resolve once the repository is gone; the block goes back to the list. */
-  onDeleteRepo?: (repo: string, target: ArtifactsRepoTarget) => Promise<void>;
-  /**
-   * Shows the Clone button and mints a short-lived token when the user clicks
-   * "Copy clone command". Omit when the user cannot clone the repository:
-   * `Artifacts.CloneButton` renders nothing without it. Mint the token on your
-   * server, after checking the user may use the repo.
-   */
-  onCreateToken?: (
-    scope: ArtifactsTokenScope,
-    target: ArtifactsRepoTarget,
-  ) => Promise<ArtifactsNewToken>;
-  /**
-   * Mint read-write tokens in the clone popover. When `true`, cloning mints
-   * with `"write"` scope (read & write). Default `false` (`"read"` scope,
-   * read-only).
-   */
-  allowWriteTokens?: boolean;
-  /** Shows Revoke on active tokens. */
-  onRevokeToken?: (id: string, target: ArtifactsRepoTarget) => Promise<void>;
-
-  // --- Presentation ---------------------------------------------------------
-
-  /** The repository list's title, and the first crumb in a repository. Default `labels.repositories`. */
-  title?: string;
-  /** Replaces any of the block's copy, to translate or reword it. See `ARTIFACTS_DEFAULT_LABELS`. */
-  labels?: Partial<ArtifactsLabels>;
-  /**
-   * The namespace, or the namespaces the user may see. One shows that
-   * namespace's repositories. Several are listed together: each row shows its
-   * namespace as a badge (a repository page doesn't), the filter matches
-   * namespaces too, repository locations carry `namespace`, and the create
-   * form asks where. Loaders get the namespace in their arguments.
-   */
-  namespace?: string | readonly string[];
-  /** Replaces the clone popover's git command. */
-  getCloneCommands?: (
-    input: ArtifactsCloneInput,
-  ) => Partial<ArtifactsCloneCommands>;
-  /**
-   * How to show a commit author: a display name, a photo, a profile link, or
-   * an agent. Runs while rendering, on the server too, so keep it
-   * synchronous: read a map you already have. Fields it leaves out come from
-   * `loadAuthors`, then the defaults: the git name, initials in a colour
-   * picked from the email, and `[bot]` names marked as agents. The block
-   * makes no request of its own: no Gravatar, no third-party images.
-   *
-   * @example
-   * getAuthor={(person) => usersByEmail.get(person.email.toLowerCase())}
-   */
-  getAuthor?: (person: ArtifactsPerson) => ArtifactsAuthor | undefined;
-  /**
-   * Looks authors up in the background, in batches. The block collects the
-   * authors on screen that `getAuthor` gave no photo and no agent flag, and
-   * calls this once with all of them. Answers are kept while the root is
-   * mounted, so moving between views does not ask again (a new root `key`
-   * does). Return a record keyed by email; leave someone out to keep their
-   * initials. A rejection also keeps the initials, without an error.
-   * Initials show until the answer and the photo arrive, in the same space,
-   * so rows never move. Never called while rendering on the server.
-   *
-   * @example
-   * loadAuthors={async ({ people }, { signal }) => {
-   *   const res = await fetch("/api/users/by-email", {
-   *     method: "POST",
-   *     body: JSON.stringify(people.map((p) => p.email)),
-   *     signal,
-   *   });
-   *   return res.json(); // { "maya@example.com": { name, avatarUrl, href } }
-   * }}
-   */
-  loadAuthors?: ArtifactsLoader<
-    Record<string, ArtifactsAuthor | undefined>,
-    ArtifactsAuthorsArgs
-  >;
-  /**
-   * Renders a text file: the Code view of every file. The default is plain
-   * text with line numbers. Plug in Kumo's `CodeHighlighted` or any
-   * highlighter here.
-   */
-  renderCode?: (input: ArtifactsRenderCodeInput) => ReactNode;
-  /**
-   * Previews by file type, merged over the built-ins by id (see
-   * `ARTIFACTS_DEFAULT_PREVIEWS`: Markdown, SVG, images, CSV/TSV, JSON, PDF,
-   * audio, video, and HTML when turned on). A file one matches opens on its
-   * Preview, with a Preview / Code switch when it has text; READMEs use them
-   * too. Set only what you change.
-   *
-   * @example
-   * previews={{ csv: (input) => <MyTable {...input} /> }} // replace one; the rest stay
-   * previews={{ svg: false }}                              // turn one off
-   * previews={{ html: true }}                              // turn on an opt-in one
-   * previews={{ json: { maxBytes: 5_000_000 } }}           // change one setting
-   * previews={{ mermaid: { match: { extensions: ["mmd"] }, render: (input) => <Mermaid {...input} /> } }}
-   */
-  previews?: ArtifactsPreviews;
-  /**
-   * Start from the built-in previews. Default `true`; `false` leaves only
-   * what `previews` adds or sets to `true`.
-   */
-  defaultPreviews?: boolean;
-  /** Classes for the root element, or a function of its state. */
-  className?: PartClassName<ArtifactsRootState>;
-  /** Replaces the root element. */
-  render?: PartRender<ArtifactsRootState>;
-  /** Your own layout of parts. Leave it out for the whole browser. */
-  children?: ReactNode;
-}
-
-export interface ArtifactsRootState {
-  /** What is on screen: the list, the create form, or a repository. */
-  view: "list" | "create" | "repo";
-  tab: ArtifactsResolvedLocation["tab"] | undefined;
-}
-
-// =============================================================================
-// Part conventions (Base UI style: className as a function, render prop)
-// =============================================================================
-
-/** Classes for a part, or a function of its state. */
-export type PartClassName<State> =
-  | string
-  | ((state: State) => string | undefined);
-
-/**
- * Replaces a part's element. An element gets the part's props merged in;
- * a function gets the props and the part's state and returns the element.
- */
-export type PartRender<State> =
-  | ReactElement<Record<string, unknown>>
-  | ((props: Record<string, unknown>, state: State) => ReactElement);
-
-/** The props every part takes. */
-export interface PartProps<State> {
-  className?: PartClassName<State>;
-  render?: PartRender<State>;
-}
-
-/** Renders a part's element with its state classes and `render` override. */
-export function renderPart<State>(
-  Tag: ElementType,
-  {
-    render,
-    className,
-    baseClassName,
-    state,
-    props,
-  }: PartProps<State> & {
-    baseClassName?: string;
-    state: State;
-    props: Record<string, unknown>;
-  },
-): ReactElement {
-  const merged: Record<string, unknown> = {
-    ...props,
-    className: cn(
-      baseClassName,
-      props.className as string | undefined,
-      typeof className === "function" ? className(state) : className,
-    ),
-  };
-  if (typeof render === "function") return render(merged, state);
-  if (isValidElement(render)) {
-    const own = render.props;
-    const combined: Record<string, unknown> = { ...merged, ...own };
-    // Chain event handlers, as Base UI does: the element's own runs first,
-    // then the block's unless the element called `preventDefault`.
-    for (const name of Object.keys(own)) {
-      const mine = own[name];
-      const block = merged[name];
-      if (
-        /^on[A-Z]/.test(name) &&
-        typeof mine === "function" &&
-        typeof block === "function"
-      ) {
-        combined[name] = (event: { defaultPrevented?: boolean }) => {
-          mine(event);
-          if (!event?.defaultPrevented) block(event);
-        };
-      }
-    }
-    combined.className = cn(
-      merged.className as string,
-      own.className as string | undefined,
-    );
-    return cloneElement(render, combined);
-  }
-  return <Tag {...merged} />;
-}
-
-/** `data-status` for a part that shows one resource. */
-export type ArtifactsStatus = "loading" | "error" | "empty" | "ready";
-
-export function statusOf<T>(
-  resource: ArtifactsResource<T> | undefined,
-  isEmpty: (data: T) => boolean = () => false,
-): ArtifactsStatus {
-  if (resource?.data !== undefined)
-    return isEmpty(resource.data) ? "empty" : "ready";
-  if (resource?.error) return "error";
-  return "loading";
-}
-
-// =============================================================================
-// Context
-// =============================================================================
-
-export interface ArtifactsContextValue {
-  /** Everything passed to the root, with each data prop as a resource for the current place. */
-  props: ArtifactsResolvedProps;
-  /** The copy, defaults merged with the root's `labels`. */
-  labels: ArtifactsLabels;
-  /** The current place with its defaults filled in, or `null` for the list. */
-  location: ArtifactsResolvedLocation | null;
-  /**
-   * Goes somewhere else. Calls `onLocationChange`, then updates an
-   * uncontrolled block. Focus moves to the new view unless `focus` is false
-   * (tabs and the ref picker keep it).
-   */
-  navigate: (
-    next: ArtifactsLocation | null,
-    options?: { replace?: boolean; focus?: boolean },
-  ) => void;
-  /** The href for a place, when the root has `getHref`. */
-  hrefFor: (next: ArtifactsLocation | null) => string | undefined;
-  /** @internal Fills in the active namespace on relative locations when several namespaces are configured. */
-  withNamespace: (next: ArtifactsLocation | null) => ArtifactsLocation | null;
-  /** The root's namespaces: none, one, or several (then rows show theirs). */
-  namespaces: readonly string[];
-  /**
-   * The open repository's namespace. On the list, `null` with several
-   * namespaces; with one, always that one.
-   */
-  namespace: string | null;
-  /** The open repository, for actions: `{ namespace, repo }`. */
-  target: ArtifactsRepoTarget | null;
-  /** Whether the create form is showing (`location` is `{ view: "create" }`). */
-  creating: boolean;
-  /** Opens the create form, or goes back to the list. */
-  setCreating: (creating: boolean) => void;
-  finderOpen: boolean;
-  /** Closing also clears `finderQuery`. */
-  setFinderOpen: (open: boolean) => void;
-  /** What is typed in the path bar's search field; the Finder lists its matches. */
-  finderQuery: string;
-  setFinderQuery: (query: string) => void;
-  /** Reloads every resource on screen, keeping it shown meanwhile. */
-  refresh: () => void;
-  /**
-   * Asks for a data prop beyond what the place's own view loads (a
-   * repository list in a sidebar next to a repository), and whatever it
-   * requires (`readme` asks for `tree`). Parts call it for what they read;
-   * call it in an effect from your own parts. Returns the cleanup.
-   */
-  need: (name: ArtifactsDataName) => () => void;
-  /** @internal Set by `navigate`; the next view to show takes focus. */
-  arrival: { current: boolean };
-  /** @internal Files opened in this repository, newest first, for Find a file and the phone file sheet. */
-  recentFiles: string[];
-  /** @internal `loadAuthors` answers for this root. Read them with `useAuthor`. */
-  authors: ArtifactsAuthorStore;
-  /** @internal The open repository's default branch, README and emptiness, derived once from the data. */
-  repoState: ArtifactsRepoState;
-}
-
+type ArtifactsContextValue = ReturnType<typeof useArtifactsState>;
 const ArtifactsContext = createContext<ArtifactsContextValue | null>(null);
 
 /**
@@ -716,41 +44,15 @@ export function useArtifacts(): ArtifactsContextValue {
   return context;
 }
 
-/** The copy of the nearest root, or the defaults outside one. */
-export function useLabels(): ArtifactsLabels {
-  return useContext(ArtifactsContext)?.labels ?? ARTIFACTS_DEFAULT_LABELS;
-}
-
-/** A value that is controlled when `value` is not `undefined`. */
-function useControllable<T>(
-  value: T | undefined,
-  defaultValue: T,
-): [T, (next: T) => void] {
-  const [own, setOwn] = useState(defaultValue);
-  const controlled = value !== undefined;
-  return [controlled ? value : own, controlled ? () => {} : setOwn];
-}
-
-export function ArtifactsProvider({
-  props,
-  children,
-}: {
-  props: ArtifactsProps;
-  children: ReactNode;
-}) {
-  const { onLocationChange, getHref, onFinderOpenChange, refreshInterval } =
-    props;
-  const [current, setCurrent] = useControllable(
-    props.location,
-    props.defaultLocation ?? null,
-  );
-  const [finderOpen, setOwnFinder] = useControllable(
-    props.finderOpen,
-    props.defaultFinderOpen ?? false,
-  );
-  const [needs, setNeeds] = useState<
-    Partial<Record<ArtifactsDataName, number>>
-  >({});
+function useArtifactsState(props: ArtifactsProps) {
+  const { onLocationChange, getHref, refreshInterval } = props;
+  const [ownLocation, setCurrent] = useState(props.defaultLocation ?? null);
+  const controlled = props.location !== undefined;
+  const current = controlled ? props.location : ownLocation;
+  const [finderOpen, setOwnFinder] = useState(false);
+  const [indexUsers, setIndexUsers] = useState(0);
+  const [generation, setGeneration] = useState(0);
+  const refresh = useCallback(() => setGeneration((n) => n + 1), []);
   const arrival = useRef(false);
   const [recent, setRecent] = useState({
     seen: "",
@@ -769,10 +71,15 @@ export function ArtifactsProvider({
     [namespaceKey],
   );
   const several = namespaces.length > 1;
+  const unavailable =
+    props.namespace !== undefined &&
+    (namespaces.length === 0 ||
+      (current?.namespace !== undefined &&
+        !namespaces.includes(current.namespace)));
   // With several, the place says which; a repo link without one is the first's.
   const active: string | null = several
     ? (current?.namespace ??
-      (current && !isCreateLocation(current) ? namespaces[0] : null))
+      (current && !isCreateLocation(current) ? (namespaces[0] ?? null) : null))
     : (namespaces[0] ?? null);
   /** A link inside the current namespace keeps it, with several. */
   const withNamespace = useCallback(
@@ -782,36 +89,25 @@ export function ArtifactsProvider({
         : next,
     [several, active],
   );
-  const loadAuthors = useRef(props.loadAuthors);
-  loadAuthors.current = props.loadAuthors;
-  const [authors] = useState(() =>
-    createAuthorStore(() => loadAuthors.current),
-  );
-  useEffect(() => () => authors.abort(), [authors]);
-
   const [finderQuery, setFinderQuery] = useState("");
-  const setFinderOpen = useCallback(
-    (open: boolean) => {
-      if (!open) setFinderQuery("");
-      onFinderOpenChange?.(open);
-      setOwnFinder(open);
-    },
-    [onFinderOpenChange, setOwnFinder],
-  );
+  const setFinderOpen = useCallback((open: boolean) => {
+    if (!open) setFinderQuery("");
+    setOwnFinder(open);
+  }, []);
 
   const navigate = useCallback(
     (
       next: ArtifactsLocation | null,
-      options?: { replace?: boolean; focus?: boolean },
+      options?: { replace?: boolean | undefined; focus?: boolean | undefined },
     ) => {
       arrival.current = options?.focus ?? true;
       // Going anywhere closes the finder, as in the reference.
       if (finderOpen) setFinderOpen(false);
       const to = withNamespace(next);
       onLocationChange?.(to, { replace: options?.replace ?? false });
-      setCurrent(to);
+      if (!controlled) setCurrent(to);
     },
-    [onLocationChange, setCurrent, finderOpen, setFinderOpen, withNamespace],
+    [onLocationChange, controlled, finderOpen, setFinderOpen, withNamespace],
   );
 
   const hrefFor = useCallback(
@@ -819,19 +115,15 @@ export function ArtifactsProvider({
     [getHref, withNamespace],
   );
 
-  const need = useCallback((name: ArtifactsDataName) => {
-    setNeeds((was) => ({ ...was, [name]: (was[name] ?? 0) + 1 }));
-    return () => setNeeds((was) => ({ ...was, [name]: (was[name] ?? 1) - 1 }));
-  }, []);
-
   const creating = isCreateLocation(current);
   const location =
     current && !isCreateLocation(current)
       ? resolveLocation(withNamespace(current) as ArtifactsRepoLocation)
       : null;
+  const repoNamespace = location?.namespace ?? active ?? "";
   // Each file opened goes to the front of the repository's recent files.
   const recentRepo = location
-    ? `${location.namespace ?? ""}/${location.repo}`
+    ? JSON.stringify([repoNamespace, location.repo])
     : "";
   const seen = `${recentRepo}\n${location?.file ?? ""}`;
   if (seen !== recent.seen) {
@@ -845,23 +137,17 @@ export function ArtifactsProvider({
         : kept,
     });
   }
-  const repoNamespace = location?.namespace ?? active ?? "";
   const repoArgs = location
     ? { namespace: repoNamespace, repo: location.repo }
     : null;
-  // Each loader runs when its place shows it, or a mounted part asks with
-  // `need`; `ARTIFACTS_DATA` says which, and what each one requires.
-  const {
-    resources: data,
-    has,
-    refresh,
-  } = useArtifactsData(
-    props,
-    { location, creating, finderOpen, namespaces, repo: repoArgs },
-    needs,
-  );
-  const repoState = deriveRepoState(location, data);
 
+  const { repoState, ...queries } = useArtifactsData(
+    unavailable ? {} : props,
+    repoArgs,
+    location,
+    finderOpen || indexUsers > 0,
+    generation,
+  );
   useEffect(() => {
     if (!refreshInterval) return undefined;
     const timer = setInterval(() => {
@@ -870,22 +156,15 @@ export function ArtifactsProvider({
     return () => clearInterval(timer);
   }, [refreshInterval, refresh]);
 
-  const labels = useMemo(
-    () =>
-      props.labels
-        ? { ...ARTIFACTS_DEFAULT_LABELS, ...props.labels }
-        : ARTIFACTS_DEFAULT_LABELS,
-    [props.labels],
-  );
-
-  const value: ArtifactsContextValue = {
-    props: {
-      ...props,
-      ...data,
-      hasTokens: has.tokens,
-      has,
-    },
-    labels,
+  return {
+    props,
+    queries,
+    generation,
+    setIndexUsers,
+    unavailable,
+    current,
+    scopeKey: creating ? "create:" + namespaceKey : recentRepo,
+    labels: useLabels(),
     location,
     navigate,
     hrefFor,
@@ -894,30 +173,70 @@ export function ArtifactsProvider({
     namespace: location ? repoNamespace || null : active,
     target: repoArgs,
     creating,
-    setCreating: (open) => navigate(open ? { view: "create" } : null),
-    finderOpen: finderOpen && has.paths && location !== null,
+    createLocation: creating ? current : null,
+    setCreating: (open: boolean) => navigate(open ? { view: "create" } : null),
+    finderOpen: finderOpen && Boolean(props.paths) && location !== null,
     setFinderOpen,
     finderQuery,
     setFinderQuery,
     refresh,
-    need,
     arrival,
     recentFiles: recent.files,
-    authors,
     repoState,
   };
+}
 
+export function ArtifactsProvider({
+  props,
+  children,
+}: {
+  props: ArtifactsProps;
+  children: ReactNode;
+}) {
+  const value = useArtifactsState(props);
+  const { unavailable, current, labels, scopeKey } = value;
   return (
-    <ArtifactsContext.Provider value={value}>
-      {children}
-    </ArtifactsContext.Provider>
+    <Authors>
+      <ArtifactsContext.Provider key={scopeKey} value={value}>
+        {unavailable ? (
+          <ArtifactsEmpty
+            title={labels.namespaceUnavailable}
+            contents={
+              current && (
+                <ArtifactsLink to={null}>
+                  {labels.backToRepositories}
+                </ArtifactsLink>
+              )
+            }
+          />
+        ) : (
+          children
+        )}
+      </ArtifactsContext.Provider>
+    </Authors>
   );
 }
 
-/** Loads `name` while the calling part is mounted, wherever it sits. */
-export function useNeed(name: ArtifactsDataName) {
-  const { need } = useArtifacts();
-  useEffect(() => need(name), [need, name]);
+/** A completed mutation may only update the part that started it. */
+export function useActionLifetime() {
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  return active;
+}
+
+/** The sidebar and phone sheet share an index and only request it while visible. */
+export function useFileIndex() {
+  const { setIndexUsers, queries } = useArtifacts();
+  useEffect(() => {
+    setIndexUsers((n) => n + 1);
+    return () => setIndexUsers((n) => n - 1);
+  }, [setIndexUsers]);
+  return queries.paths;
 }
 
 /**
@@ -950,22 +269,14 @@ export function useArrivalFocus(ready: boolean) {
 // Link
 // =============================================================================
 
-export interface ArtifactsLinkState {
-  /** The link points at the place on screen. */
-  current: boolean;
-}
-
-export interface ArtifactsLinkProps
-  extends
-    Omit<
-      AnchorHTMLAttributes<HTMLAnchorElement>,
-      "href" | "className" | "children"
-    >,
-    PartProps<ArtifactsLinkState> {
+export interface ArtifactsLinkProps extends Omit<
+  AnchorHTMLAttributes<HTMLAnchorElement>,
+  "href"
+> {
   /** Where the link goes: a location, or `null` for the repository list. */
   to: ArtifactsLocation | null;
   /** Replace the history entry instead of adding one. */
-  replace?: boolean;
+  replace?: boolean | undefined;
   /** Move focus into the view it opens. Default `true`; a file tree keeps focus with `false`. */
   focus?: boolean;
   children?: ReactNode;
@@ -993,7 +304,6 @@ export function ArtifactsLink({
   focus,
   onClick,
   className,
-  render,
   children,
   ...rest
 }: ArtifactsLinkProps) {
@@ -1007,7 +317,6 @@ export function ArtifactsLink({
   const LinkComponent = useLinkComponent();
   const href = hrefFor(to);
   const current = sameLocation(location, withNamespace(to));
-  const state = { current };
   // A controlled root with no `onLocationChange` leaves links to the router.
   const routerOwnsClicks =
     href !== undefined &&
@@ -1022,573 +331,23 @@ export function ArtifactsLink({
     navigate(to, { replace, focus });
   };
 
-  const props: Record<string, unknown> = {
-    ...rest,
+  const common = {
     onClick: handleClick,
     "data-current": current ? "" : undefined,
-    "aria-current": current ? "page" : undefined,
+    "aria-current": current ? ("page" as const) : undefined,
     children,
   };
-
   if (href === undefined) {
-    return renderPart("button", {
-      render,
-      className,
-      baseClassName: "cursor-pointer text-left",
-      state,
-      props: { type: "button", ...props },
-    });
-  }
-  return renderPart(LinkComponent, {
-    render,
-    className,
-    state,
-    props: { ...props, href },
-  });
-}
-ArtifactsLink.displayName = "Artifacts.Link";
-
-// =============================================================================
-// Shared states: loading, error, empty
-// =============================================================================
-
-export function ArtifactsLoading({
-  label,
-  className,
-}: {
-  /** Read by screen readers and shown under the spinner. */
-  label?: string;
-  className?: string;
-}) {
-  const labels = useLabels();
-  return (
-    <output
-      className={cn(
-        "flex flex-col items-center gap-2 px-5 py-9 text-sm text-kumo-subtle",
-        className,
-      )}
-    >
-      <Loader />
-      <span>{label ?? labels.loading}</span>
-    </output>
-  );
-}
-ArtifactsLoading.displayName = "Artifacts.Loading";
-
-// =============================================================================
-// Skeletons: each view's loading look, sized like its real rows
-// =============================================================================
-
-const TEXT_SIZE = { xs: "text-xs", sm: "text-sm", base: "text-base" } as const;
-
-/** Widths (percent) that repeat down a skeleton list, so rows don't all match. */
-export const SKELETON_WIDTHS = [62, 45, 74, 52, 68, 38, 57, 70] as const;
-
-/**
- * Kumo's `SkeletonLine` with a fixed width and shimmer timing: its random
- * defaults would differ between the server and the browser.
- */
-export function ArtifactsSkeletonShape({
-  className,
-  width = 100,
-  delay = 0,
-}: {
-  /** Size and shape, such as `size-4 rounded-full`. */
-  className?: string;
-  /** Percent of its box. */
-  width?: number;
-  /** Seconds before the shimmer starts. */
-  delay?: number;
-}) {
-  // Whole numbers only: SkeletonLine floors `random + width`, so 24.8 lands
-  // on 24 or 25.
-  const percent = Math.round(width);
-  return (
-    <SkeletonLine
-      className={cn("shrink-0", className)}
-      minWidth={percent}
-      maxWidth={percent}
-      minDuration={1.5}
-      maxDuration={1.5}
-      minDelay={delay}
-      maxDelay={delay}
-    />
-  );
-}
-
-/**
- * A bar exactly one line of `size` text tall (`1lh`), so a skeleton row is
- * as tall as the row it stands in for.
- */
-export function ArtifactsSkeletonText({
-  size = "sm",
-  width,
-  delay,
-  className,
-}: {
-  size?: keyof typeof TEXT_SIZE;
-  /** Percent of the box; size the box with `className`. */
-  width: number;
-  delay?: number;
-  className?: string;
-}) {
-  return (
-    <div
-      className={cn(
-        "flex h-[1lh] min-w-0 items-center",
-        TEXT_SIZE[size],
-        className,
-      )}
-    >
-      <ArtifactsSkeletonShape width={width} delay={delay} />
-    </div>
-  );
-}
-
-/**
- * Wraps a view's skeleton: hidden from screen readers, which hear the
- * loading label instead.
- */
-export function ArtifactsSkeleton({
-  label,
-  className,
-  children,
-}: {
-  label?: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  const labels = useLabels();
-  return (
-    <div className={className} aria-busy="true" data-artifacts-skeleton="">
-      <output className="sr-only">{label ?? labels.loading}</output>
-      <div aria-hidden>{children}</div>
-    </div>
-  );
-}
-
-/** `count` skeleton rows from `row(index)`, in the same list the real rows use. */
-export function ArtifactsSkeletonRows({
-  count,
-  row,
-}: {
-  count: number;
-  row: (index: number) => ReactNode;
-}) {
-  return (
-    <ul className={LIST_CLASSES}>
-      {Array.from({ length: count }, (_, index) => (
-        <li key={index}>{row(index)}</li>
-      ))}
-    </ul>
-  );
-}
-
-export interface ArtifactsErrorProps {
-  /** What failed, as the user would say it. */
-  title?: string;
-  error?: ArtifactsError | null;
-  /** Shows "Try again". */
-  onRetry?: () => void;
-  /** Extra actions next to "Try again". */
-  actions?: ReactNode;
-  className?: string;
-}
-
-/** A failed load, as a Kumo error `Banner` with Try again. */
-export function ArtifactsErrorBanner({
-  title,
-  error,
-  onRetry,
-  actions,
-  className,
-}: ArtifactsErrorProps) {
-  const labels = useLabels();
-  return (
-    <div className={cn("p-4", className)}>
-      <Banner
-        variant="error"
-        icon={<WarningCircleIcon weight="fill" />}
-        title={title ?? labels.somethingWentWrong}
-        description={error?.message || labels.somethingWentWrong}
-        action={
-          onRetry || actions ? (
-            <>
-              {actions}
-              {onRetry && (
-                <Banner.Action variant="secondary" onClick={onRetry}>
-                  {labels.tryAgain}
-                </Banner.Action>
-              )}
-            </>
-          ) : undefined
-        }
-      />
-    </div>
-  );
-}
-ArtifactsErrorBanner.displayName = "Artifacts.Error";
-
-export interface ArtifactsEmptyProps {
-  icon?: ReactNode;
-  title: string;
-  description?: string;
-  /** Buttons or a command under the description. */
-  contents?: ReactNode;
-  className?: string;
-}
-
-/** An empty state, as a Kumo `Empty`. */
-export function ArtifactsEmpty({ className, ...props }: ArtifactsEmptyProps) {
-  return (
-    <div className={cn("px-5 py-9", className)}>
-      <Empty size="sm" {...props} />
-    </div>
-  );
-}
-ArtifactsEmpty.displayName = "Artifacts.Empty";
-
-/**
- * Shows a resource's loading or error state, or nothing once it has data.
- * Returns `null` when the caller should render the data; then call
- * `staleError` for a failed reload of data still shown.
- */
-export function resourceState<T>(
-  resource: ArtifactsResource<T> | undefined,
-  {
-    title,
-    loadingLabel,
-    skeleton,
-    configured = true,
-  }: {
-    title: string;
-    loadingLabel?: string;
-    /** The view's skeleton, shown while loading instead of a spinner. */
-    skeleton?: ReactNode;
-    /** False when the root was not given this data: say so instead of spinning. */
-    configured?: boolean;
-  },
-): ReactNode {
-  if (!configured) return <NotAvailable />;
-  if (resource?.data !== undefined) return null;
-  if (resource?.error) {
     return (
-      <ArtifactsErrorBanner
-        title={title}
-        error={resource.error}
-        onRetry={resource.refetch}
+      <button
+        {...(rest as ButtonHTMLAttributes<HTMLButtonElement>)}
+        {...common}
+        type="button"
+        className={cn("cursor-pointer text-left", className)}
       />
     );
   }
-  if (skeleton) {
-    return (
-      <ArtifactsSkeleton label={loadingLabel}>{skeleton}</ArtifactsSkeleton>
-    );
-  }
-  return <ArtifactsLoading label={loadingLabel} />;
-}
-
-/** For a view whose data prop the root was not given. */
-function NotAvailable() {
-  const labels = useLabels();
   return (
-    <ArtifactsEmpty
-      title={labels.notAvailable}
-      description={labels.notAvailableHint}
-    />
+    <LinkComponent {...rest} {...common} className={className} href={href} />
   );
 }
-
-/**
- * A failed reload while the old data stays on screen: a compact error with
- * Try again above the data, so the user knows it may be out of date.
- */
-export function staleError<T>(
-  resource: ArtifactsResource<T> | undefined,
-  title: string,
-): ReactNode {
-  if (resource?.data === undefined || !resource.error) return null;
-  return (
-    <ArtifactsErrorBanner
-      title={title}
-      error={resource.error}
-      onRetry={resource.refetch}
-      className="pb-0"
-    />
-  );
-}
-
-/**
- * `staleError` for a paged list with rows on screen: a failed Load more or
- * reload, above the rows, whose Try again repeats the request that failed.
- */
-export function staleListError<T>(
-  list: ArtifactsLoadedList<T> | undefined,
-  titles: { initial: string; more: string },
-): ReactNode {
-  const failure = pagedListFailure(list);
-  if (!failure || !list?.data?.items.length) return null;
-  return (
-    <ArtifactsErrorBanner
-      title={titles[failure.page]}
-      error={list.error}
-      onRetry={failure.retry}
-    />
-  );
-}
-
-// =============================================================================
-// Keyboard: arrow keys move between the rows of a list
-// =============================================================================
-
-const ROW = "[data-artifacts-row]";
-
-/**
- * Arrow Up and Down, Home and End move focus between the focusable rows
- * (`data-artifacts-row`) of a list (`data-artifacts-rows`), so a long list
- * does not take one Tab per row. Put it on each row.
- */
-export function onRowKeyDown(event: KeyboardEvent<HTMLElement>) {
-  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-  const list = event.currentTarget.closest("[data-artifacts-rows]");
-  const rows = list ? [...list.querySelectorAll<HTMLElement>(ROW)] : [];
-  const index = rows.indexOf(event.currentTarget);
-  if (index < 0) return;
-  const next =
-    event.key === "Home"
-      ? 0
-      : event.key === "End"
-        ? rows.length - 1
-        : event.key === "ArrowDown"
-          ? Math.min(rows.length - 1, index + 1)
-          : Math.max(0, index - 1);
-  event.preventDefault();
-  rows[next]?.focus();
-}
-
-/** A `<ul>` of rows; the last row drops its divider. */
-export const LIST_CLASSES = "m-0 list-none p-0 [&>li:last-child>*]:border-b-0";
-
-/** Row classes shared by every list, after the reference's `.cfa-row`. */
-export const ROW_CLASSES =
-  "flex w-full min-w-0 items-center gap-2.5 border-b border-kumo-hairline px-4 py-2.5 text-left text-sm text-kumo-default no-underline";
-
-/** Hover and focus for rows that are links or buttons. */
-export const INTERACTIVE_ROW_CLASSES =
-  "cursor-pointer hover:bg-kumo-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-brand";
-
-/**
- * A row in a phone sheet: 48px at least, so a thumb hits it. Put it on
- * full-width links and buttons inside `LayerDialog.Body` (`-mx-4` undoes its
- * padding).
- */
-export const SHEET_ROW_CLASSES =
-  "-mx-4 flex min-h-12 w-[calc(100%+2rem)] min-w-0 cursor-pointer items-center gap-3 px-4 py-1.5 text-left text-base text-kumo-default no-underline hover:bg-kumo-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-brand data-current:bg-kumo-tint data-current:font-medium data-shown:bg-kumo-tint data-shown:font-medium";
-
-/**
- * Around a phone sheet's search and list: the sheet opens at its full
- * height, so it doesn't jump as results change or a folder opens.
- * LayerDialog caps a sheet at 85dvh; 8.5rem is its handle, title and
- * description.
- */
-export const SHEET_BODY_CLASSES =
-  "min-h-[calc(85dvh-8.5rem-env(safe-area-inset-bottom,0px))]";
-
-/** A titled group of rows in a phone sheet; renders nothing when empty. */
-export function ArtifactsSheetGroup({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode[];
-}) {
-  if (children.length === 0) return null;
-  return (
-    <>
-      <p className="m-0 pt-3 pb-1 text-xs font-medium text-kumo-subtle">
-        {title}
-      </p>
-      <ul className="m-0 list-none p-0">{children}</ul>
-    </>
-  );
-}
-
-/** The search field on top of a phone sheet: it stays put as the list scrolls under it. */
-export function ArtifactsSheetSearch({
-  value,
-  onValueChange,
-  label,
-  placeholder,
-  onKeyDown,
-}: {
-  value: string;
-  onValueChange: (value: string) => void;
-  label: string;
-  placeholder: string;
-  onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
-}) {
-  return (
-    <div className="sticky top-0 z-10 -mx-4 bg-kumo-base px-4 pb-2">
-      <InputGroup size="lg">
-        <InputGroup.Addon>
-          <MagnifyingGlassIcon />
-        </InputGroup.Addon>
-        <InputGroup.Input
-          type="search"
-          aria-label={label}
-          placeholder={placeholder}
-          spellCheck={false}
-          autoCapitalize="none"
-          autoCorrect="off"
-          enterKeyHint="go"
-          value={value}
-          onChange={(event) => onValueChange(event.target.value)}
-          onKeyDown={onKeyDown}
-        />
-      </InputGroup>
-    </div>
-  );
-}
-
-/** The explorer's morph: 200 ms on its emphasized curve, none with reduced motion. */
-export const ARTIFACTS_MORPH_CLASSES =
-  "transition-[width,background-color,box-shadow] duration-200 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none";
-
-/**
- * A search that starts as a ghost icon button and grows into a field, after
- * the Artifacts explorer's file search. Escape or the X closes it and clears
- * the text, putting focus back on the button.
- */
-export function ArtifactsSearchMorph({
-  open,
-  onOpenChange,
-  value,
-  onValueChange,
-  label,
-  placeholder,
-  cancelLabel,
-  openClassName,
-  className,
-  disabled,
-  onKeyDown,
-  triggerProps,
-  inputProps,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  value: string;
-  onValueChange: (value: string) => void;
-  /** Names the button and the field. */
-  label: string;
-  placeholder?: string;
-  cancelLabel: string;
-  /** Its width when open; it is a square when closed. */
-  openClassName: string;
-  className?: string;
-  disabled?: boolean;
-  /** Keys in the field other than Escape. */
-  onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
-  triggerProps?: Record<`data-${string}`, string>;
-  inputProps?: Record<`data-${string}`, string>;
-}) {
-  const input = useRef<HTMLInputElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const wasOpen = useRef(open);
-  useEffect(() => {
-    if (open && !wasOpen.current) input.current?.focus();
-    wasOpen.current = open;
-  }, [open]);
-  const close = () => {
-    onValueChange("");
-    onOpenChange(false);
-    trigger.current?.focus();
-  };
-
-  return (
-    <div
-      data-artifacts-search=""
-      data-open={open ? "" : undefined}
-      className={cn(
-        "flex h-6.5 shrink-0 items-center overflow-hidden rounded-md ring",
-        ARTIFACTS_MORPH_CLASSES,
-        open
-          ? cn(
-              "bg-kumo-base pr-0.5 pl-2 ring-kumo-line focus-within:ring-kumo-brand",
-              openClassName,
-            )
-          : "w-6.5 justify-center ring-transparent hover:bg-kumo-tint has-[:focus-visible]:ring-kumo-brand",
-        disabled && "pointer-events-none opacity-50",
-        className,
-      )}
-    >
-      <button
-        {...triggerProps}
-        ref={trigger}
-        type="button"
-        disabled={disabled}
-        aria-label={label}
-        title={label}
-        aria-expanded={open}
-        // Open, it is the field's icon; the field takes the focus.
-        tabIndex={open ? -1 : undefined}
-        onClick={() => (open ? input.current?.focus() : onOpenChange(true))}
-        className={cn(
-          "flex shrink-0 items-center justify-center text-kumo-default outline-none",
-          open
-            ? "size-4 cursor-default text-kumo-subtle"
-            : "size-6.5 cursor-pointer",
-        )}
-      >
-        <MagnifyingGlassIcon className="size-3.5" />
-      </button>
-      <input
-        {...inputProps}
-        ref={input}
-        type="search"
-        spellCheck={false}
-        value={value}
-        tabIndex={open ? undefined : -1}
-        aria-hidden={open ? undefined : true}
-        aria-label={label}
-        placeholder={placeholder}
-        onChange={(event) => onValueChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault();
-            close();
-          } else {
-            onKeyDown?.(event);
-          }
-        }}
-        className={cn(
-          "min-w-0 bg-transparent text-xs text-kumo-default transition-opacity duration-150 outline-none placeholder:text-kumo-subtle motion-reduce:transition-none [&::-webkit-search-cancel-button]:appearance-none",
-          open
-            ? "ml-1.5 flex-1 opacity-100"
-            : "pointer-events-none w-0 flex-none opacity-0",
-        )}
-      />
-      <button
-        type="button"
-        tabIndex={open ? undefined : -1}
-        aria-hidden={open ? undefined : true}
-        aria-label={cancelLabel}
-        title={cancelLabel}
-        onClick={close}
-        className={cn(
-          "flex shrink-0 items-center justify-center rounded text-kumo-subtle transition-[opacity,transform,width] duration-150 ease-out hover:bg-kumo-tint hover:text-kumo-default focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none motion-reduce:transition-none",
-          open
-            ? "ml-0.5 size-5 scale-100 opacity-100"
-            : "pointer-events-none w-0 scale-75 opacity-0",
-        )}
-      >
-        <XIcon className="size-3" />
-      </button>
-    </div>
-  );
-}
-
-/**
- * Kumo's Badge rings itself when a link around it is hovered. Rows here are
- * links, and their badges are labels, not controls: they stay still.
- */
-export const STATIC_BADGE_CLASSES = "[a:hover_&]:ring-0";

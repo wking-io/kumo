@@ -1,35 +1,25 @@
 ---
 layout: ~/layouts/MdxDocLayout.astro
 title: "Artifacts"
-description: "A repository browser for Cloudflare Artifacts: list repositories, create one, browse files, read commits and clone. Data comes in as props; works with any router."
+description: "A repository browser for Cloudflare Artifacts: list repositories, create one, browse files, read commits and clone. Use async loaders and your choice of router."
 sourceFile: "blocks/artifacts"
 ---
 
 import ComponentSection from "~/components/docs/ComponentSection.astro";
+import ComponentPreview from "~/components/docs/ComponentPreview.astro";
 import ComponentExample from "~/components/docs/ComponentExample.astro";
 import PropsTable from "~/components/docs/PropsTable.astro";
 import {
+  ArtifactsStarterDemo,
+  ArtifactsRepositoryDemo,
   ArtifactsHeroDemo,
   ArtifactsStateDemo,
   ArtifactsHashDemo,
   ArtifactsRouterLinkDemo,
-  ArtifactsResourceDemo,
+  ArtifactsLoadStatesDemo,
   ArtifactsRenderersDemo,
   ArtifactsComposedDemo,
 } from "~/components/demos/ArtifactsDemo";
-
-{/* Hero Demo */}
-
-<ComponentSection>
-  <p>
-    Made-up data, all in your browser. Switch the demo API to <em>Slow</em> or
-    <em> API is down</em> to see the loading and error states, or open
-    <code>locked-repo</code> and <code>empty-repo</code>. Two repositories show the extremes: one with the longest name and description the API takes (256 and 1,024 characters), and <code>x</code> with the shortest name and none.
-  </p>
-  <ComponentExample demo="ArtifactsHeroDemo">
-    <ArtifactsHeroDemo client:visible />
-  </ComponentExample>
-</ComponentSection>
 
 {/* Installation */}
 
@@ -38,28 +28,26 @@ import {
 ## Installation
 
   <p>
-    Artifacts is a <strong>block</strong>: the CLI copies its source into your
-    project, so you own it and can change anything. It needs only
-    <code>@cloudflare/kumo</code> and <code>@phosphor-icons/react</code>. It does
-    not depend on the Artifacts SDK or on a router.
+    In a React app with <a href="/installation">Kumo, Phosphor icons and Tailwind v4</a>
+    set up, run this command from your project root.
   </p>
 
 ```bash
-npx @cloudflare/kumo init        # first time only
 npx @cloudflare/kumo add Artifacts
 ```
 
   <p>
-    That writes ten files to <code>src/components/kumo/artifacts/</code> (or your
-    <code>blocksDir</code>). Import from <code>artifacts.tsx</code>, relative to
-    your file or through your path alias.
+    The CLI copies the block into <code>src/components/kumo/artifacts/</code>.
+    If your <code>kumo.json</code> sets <code>blocksDir</code>, look for
+    <code> artifacts/</code> there. You can edit those files.
+    The examples assume <code>src/App.tsx</code> and the default directory.
+    Make sure Tailwind scans the copied files and add <code>{'className="isolate"'}</code>
+    to your app wrapper so popups stack above its content.
   </p>
   <p>
-    The block's classes are Tailwind utilities in your own source, so Tailwind
-    v4 has to scan the folder you installed it in (it does by default for
-    <code>src/</code>). Kumo's standalone CSS covers Kumo's components only,
-    not blocks. See <a href="/installation">Installation</a> for the
-    <code>@source</code> line Kumo itself needs.
+    The quick start runs with local data. To connect your backend, see
+    {" "}<a href="#connecting-a-paginated-endpoint">the fetch example</a> or
+    {" "}<a href="#recipe-the-artifacts-sdk">the planned SDK integration</a>.
   </p>
 </ComponentSection>
 
@@ -70,119 +58,133 @@ npx @cloudflare/kumo add Artifacts
 ## Quick start
 
   <p>
-    Give it a loader for each kind of data. The block calls a loader only for
-    what is on screen, passes what it needs (repo, ref, path), and aborts it
-    when the user moves on.
+    Paste this entire example into <code>src/App.tsx</code>. Open <strong>docs</strong>,
+    follow the README link to <strong>config.json</strong>, then try Code or Commits.
+    The five loaders return local data. Replace them with functions that call your API.
   </p>
 
-```tsx
-import { Artifacts } from "./components/kumo/artifacts/artifacts";
+  <ComponentExample demo="ArtifactsStarterDemo">
+    <ArtifactsStarterDemo client:visible />
+  </ComponentExample>
 
-<Artifacts
-  repos={() => api.listRepos()}
-  repo={({ repo }) => api.getRepo(repo)}
-  tree={({ repo, ref, path }) => api.listFolder(repo, ref, path)}
-  file={({ repo, ref, path }) => api.getFile(repo, ref, path)}
-  commits={({ repo, ref, offset }) => api.listCommits(repo, ref, offset)}
-/>
-```
+### What each prop enables
 
-  <p>
-    That gives the repository list, folders with their README (read through
-    <code> file</code>), the file view, and the history with each commit's
-    message and author. Each extra adds one thing:
-  </p>
+Each loader is optional. A folder’s README uses the same `file` loader as every other file.
 
-| Add | For |
+| Pass | To enable |
 | --- | --- |
-| `refs` | The branch and tag picker lists them (you can always type a ref or hash) |
-| `paths` | Find a file and the file tree. Without it, neither is shown |
-| `commit` | A commit's touched files. Without it, a commit shows its message, author and parent |
-| `tokens` | The Tokens tab. Without it, there is no tab |
-| `onCreateRepo`, `onForkRepo`, `onDeleteRepo` | New repository, Fork, Delete |
-| `onCreateToken` | The Clone button and popover (hidden without it); mints read-write with `allowWriteTokens` or read-only without |
+| `repos` | Repository list, Back and repository switcher |
+| `repo` | Repository description, default branch and clone URL |
+| `tree`, `file` | Folder listings, file contents and README previews |
+| `paths` | File tree, file sheet and Find a file |
+| `refs` | Branch and tag selection |
+| `commits`, `commit` | Recent commits, history and changed files |
+| `tokens`, `onRevokeToken` | Token list and revocation |
+| `onCreateRepo`, `onImportRepo` | Create an empty repository or import an HTTPS remote |
+| `onForkRepo`, `onDeleteRepo` | Fork or delete the selected repository |
+| `onCreateToken` | Clone with a short-lived token |
 
   <p>
-    A control shows only when the block has what it needs. A deep link to a
-    view with no data source says so, rather than loading forever.
+    Provide only the callbacks the viewer can use. The server must authorize
+    every request. Clone requests a read-only token by default. Set
+    <code> allowWriteTokens</code> to request write access. The block reuses
+    an unexpired token only for the same repository, namespace, remote and scope.
   </p>
+</ComponentSection>
+
+{/* Hero Demo */}
+
+<ComponentSection>
+
+## Try the full browser
+
+  <p>
+    This larger demo uses the docs site’s mock API. For a standalone app, copy the quick start above. Switch the demo API to <em>Slow</em> or
+    <em> API is down</em> to see the loading and error states, or open
+    <code>locked-repo</code> and <code>empty-repo</code>. Two repositories show the extremes: one with the longest name and description the API takes (256 and 1,024 characters), and <code>x</code> with the shortest name and none.
+  </p>
+  <ComponentPreview class="not-prose overflow-hidden rounded-lg" data-vr-demo="" data-vr-section="artifacts-hero">
+  <ArtifactsHeroDemo client:visible />
+</ComponentPreview>
 </ComponentSection>
 
 {/* Data */}
 
 <ComponentSection>
 
-## Data
+## Loaders
 
   <p>
-    Every data prop takes either a <strong>loader</strong> or a
-    <strong> resource</strong>.
+    Each loader receives the arguments for the current view and an
+    <code> AbortSignal</code> in its second argument. Return a promise and
+    throw an error to show a retry button. The block cancels obsolete requests
+    when you navigate. It loads the full path index only when someone uses
+    the sidebar, file sheet or finder.
+  </p>
+  <p>
+    Repository requests include <code>namespace</code> and <code>repo</code>.
+    The empty namespace uses your server’s default. An empty <code>ref</code>
+    means the default branch. Paths start at the repository root without a
+    leading slash. The root folder has an empty path.
   </p>
 
-  <ul>
-    <li>
-      <strong>Loader</strong>: <code>(args, {"{ signal }"}) =&gt; Promise</code>. The
-      block owns loading, errors, retry and "Load more". Loaders are keyed by
-      their arguments, so an inline arrow function does not reload; a new
-      repo, ref or path does.
-    </li>
-    <li>
-      <strong>Resource</strong>: <code>{"{ data, error, isLoading, isFetching, refetch }"}</code>,
-      the shape SDK hooks and TanStack Query return. You fetch for the
-      <code> location</code> you get in <code>onLocationChange</code>; the block
-      shows what you pass. Lists add <code>loadMore</code>.
-    </li>
-  </ul>
-
-| Prop | Loader gets | Returns |
-| --- | --- | --- |
-| `repos` | `offset`, `cursor` | `{ items, hasMore?, totalCount?, cursor? }` |
-| `repo`, `refs` | `repo` | the repo, `{ defaultBranch, branches, tags }` |
-| `tokens` | `repo` | tokens, as an array or a page `{ items }` |
-| `tree`, `readme`, `file` | `repo`, `ref`, `path` | folder entries, or a file `{ path, file: { contents }, url? }` |
-| `paths` | `repo`, `ref` | every file path, for "Find a file" |
-| `commits` | `repo`, `ref`, `offset`, `cursor` | `{ items, hasMore? }`, newest first |
-| `commit` | `repo`, `hash` | `{ commit, parent?, files?, truncated?, omittedFiles?, parentMissing? }` |
-
-  <ul>
-    <li>
-      <code>ref</code> is <code>""</code> for the default branch. After the
-      first page of commits, later pages ask for the first page's head hash
-      as <code>ref</code>, so a push in between doesn't repeat rows.
-    </li>
-    <li>
-      Every part shows loading, empty and error states, with Try again
-      calling the loader (or your <code>refetch</code>) again. When a reload
-      fails, the old data stays on screen with the error above it.
-    </li>
-    <li>
-      <code>file.url</code>, a raw URL, is what Download and image previews
-      use. Without it, text files download as their text, and binary files
-      say they can't be shown or downloaded here.
-    </li>
-    <li>
-      The default viewer shows the first 5,000 lines, then "Show all";
-      files over 1 MB ask first. Folders show 1,000 entries, then "Show all".
-    </li>
-    <li>
-      Every repository loader gets <code>namespace</code> in its arguments,
-      and <code>repos</code> gets <code>namespaces</code>, so a new namespace
-      loads afresh.
-    </li>
-  </ul>
-
-### Refreshing
+### One repository
 
   <p>
-    Pass <code>refreshInterval</code> (milliseconds) to reload what is on
-    screen while the page is visible, as the reference's <code>live</code>
-    mode did. Call <code>useArtifacts().refresh()</code> from your own part
-    after a change you made (a push, say). Loaders run again; resources get
-    their <code>refetch</code> called.
+    Set <code>defaultLocation</code> to open a repository on first render.
+    Omit <code>repos</code> to hide the list navigation. This example needs
+    just two loaders.
   </p>
 
-  <ComponentExample demo="ArtifactsResourceDemo">
-    <ArtifactsResourceDemo client:visible />
+  <ComponentExample demo="ArtifactsRepositoryDemo">
+    <ArtifactsRepositoryDemo client:visible />
+  </ComponentExample>
+
+### Connecting a paginated endpoint
+
+  <p>
+    Replace the starter’s <code>repos</code> loader with this adapter if your
+    endpoint returns <code>repositories</code> and an optional <code>next</code>
+    cursor. Forward the signal to cancel work on navigation. Check permissions
+    for the requested namespaces on your server.
+  </p>
+
+```tsx
+import type { ArtifactsProps, ArtifactsRepo } from "./components/kumo/artifacts/artifacts";
+
+const repos: ArtifactsProps["repos"] = async ({ namespaces, cursor }, { signal }) => {
+  const query = new URLSearchParams();
+  for (const ns of namespaces) query.append("namespace", ns);
+  if (cursor) query.set("cursor", cursor);
+  const response = await fetch(`/api/repos?${query}`, { signal });
+  if (!response.ok) throw new Error(`Could not load repositories (${response.status})`);
+  const page: { repositories: ArtifactsRepo[]; next?: string } = await response.json();
+  return {
+    items: page.repositories,
+    hasMore: Boolean(page.next),
+    ...(page.next && { cursor: page.next }),
+  };
+};
+```
+
+  <p>
+    Both <code>repos</code> and <code>commits</code> return a page with
+    <code> items</code>. Set <code>hasMore</code> to show Load more. The
+    next request includes the number of loaded items as <code>offset</code>
+    and the previous page’s optional <code>cursor</code>. Additional history
+    pages use the first commit’s hash as their ref.
+  </p>
+
+### Refreshing and retrying
+
+  <p>
+    Set <code>refreshInterval</code> in milliseconds to refresh visible
+    data while the page is active. A refresh skips requests already in flight
+    and keeps loaded pages visible. Choose Failed below and try again.
+  </p>
+
+  <ComponentExample demo="ArtifactsLoadStatesDemo">
+    <ArtifactsLoadStatesDemo client:visible />
   </ComponentExample>
 </ComponentSection>
 
@@ -193,9 +195,10 @@ import { Artifacts } from "./components/kumo/artifacts/artifacts";
 ## Routing and state
 
   <p>
-    Where the block is lives in one value, <code>location</code>:
-    <code> null</code> for the list, <code>{"{ view: \"create\", mode? }"}</code> for the
-    create form, or <code> {"{ repo, tab?, ref?, path?, file?, commit? }"}</code>. Leave it out
+    The <code>location</code> value selects the current view. Use
+    <code> null</code> for the list, <code>{'{ view: "create" }'}</code> for
+    creation or <code>{'{ repo, tab?, ref?, path?, file?, commit? }'}</code>
+    for a repository. Leave it out
     and the block keeps it. Pass <code>location</code> and
     <code> onLocationChange</code> to keep it in <code>useState</code>, a store,
     or the URL. <code>formatLocation</code> and <code>parseLocation</code> turn
@@ -209,19 +212,26 @@ import { Artifacts } from "./components/kumo/artifacts/artifacts";
     the server.
   </p>
 
-### (a) useState
+### React state
 
 <ComponentExample demo="ArtifactsStateDemo">
   <ArtifactsStateDemo client:visible />
 </ComponentExample>
 
-### (b) URL fragment, no router
+### URL fragment and namespace-aware fork
+
+  <p>
+    Both namespaces have a <code>docs</code> repository. Open the one in
+    <code> beta</code> and select Fork. The example prints the source and
+    destination and adds the fork to the local list. Back and Forward restore
+    the location, including the create form’s mode and namespace when enabled.
+  </p>
 
 <ComponentExample demo="ArtifactsHashDemo">
   <ArtifactsHashDemo client:visible />
 </ComponentExample>
 
-### (c) Your router's Link
+### Your router’s Link
 
 <ComponentExample demo="ArtifactsRouterLinkDemo">
   <ArtifactsRouterLinkDemo client:visible />
@@ -317,7 +327,7 @@ export function RepoBrowser(data: Partial<ArtifactsProps>) {
 ### Vite SPA, no router
 
   <p>
-    Keep it in <code>useState</code> (a), or in the fragment (b). With a store
+    Keep the location in React state or the URL fragment. With a store
     such as Zustand or Redux, pass the store's value as <code>location</code>
     and its setter as <code>onLocationChange</code>.
   </p>
@@ -330,87 +340,51 @@ export function RepoBrowser(data: Partial<ArtifactsProps>) {
 ## Recipe: the Artifacts SDK
 
   <p>
-    The block does not import <code>@cloudflare/artifacts-sdk</code>, but its
-    types match the SDK's results. This hook turns the SDK client into
-    loaders. It compiles against the SDK's types and runs on its mock
-    transport.
+    <strong>Preview.</strong> This example targets the unreleased React adapter.
+    The block works today with your own loaders. Once the SDK ships, run
+    <code> pnpm add @cloudflare/artifacts-sdk</code> and mount the
+    SDK’s Worker handler on an authenticated <code>/api/artifacts</code> route.
   </p>
 
 ```tsx
-import { useMemo } from "react";
-import { useArtifactsClient } from "@cloudflare/artifacts-sdk/react";
-import type { ArtifactsProps } from "./components/kumo/artifacts/artifacts";
+import { useArtifactsLoaders } from "@cloudflare/artifacts-sdk/react";
+import { Artifacts } from "./components/kumo/artifacts/artifacts";
 
-export function useArtifactsBlockProps(namespace: string | string[]): Partial<ArtifactsProps> {
-  const client = useArtifactsClient();
-  const key = JSON.stringify(namespace);
-  return useMemo(() => {
-    const repo = (ns: string, name: string) => client.repo(ns, name);
-    return {
-      namespace,
-      repos: ({ namespaces, cursor }, { signal }) =>
-        namespaces.length === 1
-          ? client.listRepos(namespaces[0], { cursor, limit: 50 }, { signal })
-          : client.listReposAcross(namespaces, { cursor, limit: 50 }, { signal }),
-      repo: ({ namespace: ns, repo: name }, { signal }) => repo(ns, name).get({ signal }),
-      refs: ({ namespace: ns, repo: name }, { signal }) => repo(ns, name).refs({ signal }),
-      tree: ({ namespace: ns, repo: name, ref, path }, { signal }) => repo(ns, name).tree({ ref, path }, { signal }),
-      file: async ({ namespace: ns, repo: name, ref, path }, { signal }) => {
-        const result = await repo(ns, name).file({ ref, path }, { signal });
-        return { ...result, url: repo(ns, name).rawUrl({ ref, path }) ?? undefined };
-      },
-      paths: ({ namespace: ns, repo: name, ref }, { signal }) => repo(ns, name).filePaths({ ref }, { signal }),
-      commits: ({ namespace: ns, repo: name, ref, offset }, { signal }) =>
-        repo(ns, name).commits({ ref, offset, limit: 30 }, { signal }),
-      commit: async ({ namespace: ns, repo: name, hash }, { signal }) => {
-        const diff = await repo(ns, name).commitDiff(hash, { maxFiles: 300, maxBlobBytes: 0, signal });
-        return { ...diff, files: diff.files.map(({ path, oldPath, status }) => ({ path, oldPath, status })) };
-      },
-      onCreateRepo: (input) =>
-        input.mode === "import"
-          ? repo(input.namespace, input.name).import({ url: input.url ?? "", branch: input.branch })
-          : client.createRepo(input.namespace, { name: input.name, description: input.description }),
-      allowImport: true,
-      onForkRepo: (name, source) => repo(source.namespace, source.repo).fork({ name }),
-      onDeleteRepo: async (name, { namespace: ns }) => void (await repo(ns, name).delete()),
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` stands for `namespace`.
-  }, [client, key]);
+export default function Repositories() {
+  const loaders = useArtifactsLoaders();
+  return <Artifacts {...loaders} />;
 }
 ```
 
+  <p>
+    The hook supplies read-only loaders for repositories, refs, folders, files,
+    file search and history. The Worker supplies the default namespace. The
+    block manages navigation, requests each view as needed and uses
+    <code> file</code> for READMEs. Repository actions, Clone and token
+    management require separate callbacks and server permissions.
+  </p>
+  <p>
+    To override the endpoint or namespace, save the first example as
+    <code> src/Repositories.tsx</code>. Wrap it in the SDK’s optional provider
+    in <code>src/App.tsx</code>.
+  </p>
+
 ```tsx
-import { useState } from "react";
 import { ArtifactsProvider } from "@cloudflare/artifacts-sdk/react";
-import { Artifacts, type ArtifactsLocation } from "./components/kumo/artifacts/artifacts";
+import Repositories from "./Repositories";
 
-function Browser({ namespaces }: { namespaces: string[] }) {
-  const [location, setLocation] = useState<ArtifactsLocation | null>(null);
-  const data = useArtifactsBlockProps(namespaces);
-  return <Artifacts {...data} location={location} onLocationChange={setLocation} />;
+export default function App() {
+  return (
+    <ArtifactsProvider baseUrl="/api/custom" namespace="acme">
+      <Repositories />
+    </ArtifactsProvider>
+  );
 }
-
-// One namespace: plain rows. Several: one list, each row badged with its namespace.
-<ArtifactsProvider config={{ baseUrl: "/api/artifacts" }}>
-  <Browser namespaces={["acme-agents", "acme-sites"]} />
-</ArtifactsProvider>
 ```
 
   <p>
-    The recipe leaves tokens out on purpose. <code>tokens</code>,
-    <code> onCreateToken</code> and <code>onRevokeToken</code> let anyone who
-    can see the block mint and revoke real Git credentials, so wire them only
-    when that is what you mean to offer. The demo on this page uses made-up
-    tokens.
-  </p>
-  <p>
-    <strong>Hooks instead?</strong> SDK hooks pass in as resources too:
-    <code> repos={"{useRepos(ns)}"}</code>, <code>repo</code>,
-    <code> refs</code>, <code>tree</code> (<code>useTree</code> reads by
-    <code> {"{ ref, path }"}</code> as well as by tree hash), and
-    <code>{"{ ...useCommits(ns, repo), loadMore: commits.loadOlder }"}</code>
-    for commits. Loaders still keep <code>file</code> (with <code>rawUrl</code>)
-    and <code>paths</code> lazy; a root can mix resources and loaders.
+    For a custom UI, the same React adapter will expose individual hooks such
+    as <code>useRepos()</code> and <code>{'useCommits("my-project")'}</code>.
   </p>
 </ComponentSection>
 
@@ -418,87 +392,69 @@ function Browser({ namespaces }: { namespaces: string[] }) {
 
 <ComponentSection>
 
-## Customising
+## Editing the installed block
+
+  <p>
+    Your app owns the files copied by the CLI. Start in
+    <code> artifacts.tsx</code> for the three routes. To change the repository
+    view, edit the JSX in <code>artifacts-repo-browser.tsx</code>. The
+    repository list and create form keep their own routes, so Back still works.
+  </p>
+
+| To change | Edit |
+| --- | --- |
+| Header, tabs and path bar | `artifacts-repo-browser.tsx` |
+| Creation, import and the repository list | `artifacts-repo-list.tsx` |
+| Clone, fork and delete controls | `artifacts-actions.tsx` |
+| Clone command formatting | `defaultCloneCommands` in `artifacts-utils.ts` |
+| Copy and translations | `artifacts-labels.tsx` |
+| Author names, avatars and agent badges | `artifacts-authors.tsx` |
+| File previews and syntax highlighting | `artifacts-previews.tsx` and `artifacts-code.tsx` |
 
 ### Your own layout
 
   <p>
-    Every part reads the nearest <code>Artifacts.Root</code>, so you can put
-    parts anywhere inside it, in any layout. Pass Kumo Button props to the action parts
-    (<code>{"<Artifacts.CloneButton variant=\"primary\" />"}</code>) and your own
-    buttons to <code>RepoHeader</code>'s <code>actions</code>. Labels below are
-    in French through <code>labels</code>.
+    This example adds a sidebar to the repository view and changes the copy
+    to French. Use the back arrow or the list link to see the default list.
+    To change one button, edit its Kumo props where the header renders it.
   </p>
 
-<ComponentExample demo="ArtifactsComposedDemo">
+<ComponentPreview class="not-prose overflow-hidden rounded-lg" data-vr-demo="" data-vr-section="artifacts-composed">
   <ArtifactsComposedDemo client:visible />
-</ComponentExample>
-
-  <p>
-    <code>Artifacts.RepoContent</code> is the view switch the default layout
-    uses (files, a file, Find a file, history, a commit, tokens), so your
-    layout doesn't have to copy it. A part that loads its own data asks the
-    root for it when it mounts, so a sidebar <code>RepoList</code> next to an
-    open repository still loads. A part of your own can do the same with
-    <code> useNeed("repos")</code>.
-  </p>
+</ComponentPreview>
 
 ### Several namespaces
 
   <p>
-    Pass <code>namespace</code> a list to show several in one list. One name
-    shows that namespace's repositories as they are. With several, each row
-    shows the namespace as a grey badge (a repository page leaves it out), the filter
-    matches namespaces as well as names, and the repository switcher lists
-    every namespace's repositories. The crumbs stay{" "}
-    <code>Repositories / repo</code>: there is no page per namespace.
+    Pass an array to <code>namespace</code> and return the namespace on each
+    list item. Actions receive the selected repository’s namespace. If the
+    active namespace becomes unavailable, the block stops loading that view.
+    Change the React <code>key</code> when switching accounts or backends to
+    reset local state. Recreating an inline loader alone does not trigger a request.
   </p>
-  <ul>
-    <li>
-      <code>repos</code> gets <code>{"{ namespaces }"}</code>: all of
-      them. Rows should carry <code>namespace</code>
-      (SDK <code>listReposAcross</code> rows do), so they open in the right
-      one.
-    </li>
-    <li>
-      Every repository loader and action gets the namespace:
-      <code> {"{ namespace, repo }"}</code> in loader arguments,
-      <code> input.namespace</code> in <code>onCreateRepo</code> (the form
-      asks), and a <code>{"{ namespace, repo }"}</code> target as the last
-      argument of <code>onForkRepo</code>, <code>onDeleteRepo</code>,
-      <code> onCreateToken</code> and <code>onRevokeToken</code>.
-    </li>
-    <li>
-      Repository locations carry <code>namespace</code>. In a URL it is{" "}
-      <code>ns=</code>: <code>ns=acme-sites&amp;repo=blog</code>.
-    </li>
-  </ul>
-
-### One repository
-
-  <p>
-    To show one repository with no list, keep <code>location</code> on it
-    and hide the back arrow:
-  </p>
-
-```tsx
-const [location, setLocation] = useState<ArtifactsLocation | null>({ repo: "docs" });
-
-<Artifacts {...data} location={location} onLocationChange={(next) => next && setLocation(next)}>
-  <Artifacts.RepoBrowser back={false} />
-</Artifacts>
-```
 
 ### Previews and code
 
   <p>
-    Every text file has a <strong>Code</strong> view, drawn by
-    <code> renderCode</code> (default: plain text with line numbers). A file
-    that one of the <code>previews</code> matches opens on its
-    <strong> Preview</strong> instead, with a Preview / Code switch.
-    <code> plain=1</code> in the location (<code>plain: true</code>) opens the
-    code, as on GitHub. READMEs use the same previews.
+    Edit the <code>previews</code> array in <code>artifacts-previews.tsx</code>.
+    Remove an entry to disable it, or add a renderer. A filename match wins
+    over an extension. Longer extensions win, and a later entry wins a tie.
+    Every text file can open as code with <code>plain: true</code> in its location.
   </p>
+
+```tsx
+// Add this entry to the previews array in artifacts-previews.tsx.
+{
+  id: "todo",
+  match: { extensions: ["todo"] },
+  label: "Checklist",
+  render: ({ text }) => (
+    <ul>
+      {text.split("\n").map((line, index) => <li key={index}>{line}</li>)}
+    </ul>
+  ),
+}
+```
 
 | Built-in (`id`) | Files | Needs | Shows |
 | --- | --- | --- | --- |
@@ -510,7 +466,7 @@ const [location, setLocation] = useState<ArtifactsLocation | null>({ repo: "docs
 | `pdf` | `.pdf` | `url` | The browser's PDF viewer, from bytes fetched and re-typed as PDF (up to 50 MB) |
 | `audio` | `.mp3`, `.wav`, `.ogg`, `.oga`, `.m4a`, `.flac`, `.aac`, `.opus` | `url` | The browser's audio player |
 | `video` | `.mp4`, `.webm`, `.mov`, `.m4v`, `.ogv` | `url` | The browser's video player |
-| `html` | `.html`, `.htm` | text | **Off until `html: true`.** The page in a `sandbox=""` iframe: no scripts, forms or requests to other hosts |
+| `html` | `.html`, `.htm` | text | **Opt in by adding `builtins.html`.** The page in a `sandbox=""` iframe: no scripts, forms or requests to other hosts |
 
   <p>
     Text previews skip binary files and ask before rendering more than
@@ -520,134 +476,20 @@ const [location, setLocation] = useState<ArtifactsLocation | null>({ repo: "docs
   </p>
 
   <p>
-    <strong>Change only what you need.</strong> <code>previews</code> is
-    merged over the built-ins by id, as <code>labels</code> is over
-    <code> ARTIFACTS_DEFAULT_LABELS</code>. A render function keeps the
-    built-in's file types:
+    The demo uses Shiki for code, React Markdown for Markdown and a custom
+    checklist for <code>.todo</code> files. These dependencies live in the demo.
   </p>
 
-```tsx
-<Artifacts {...data} previews={{ csv: (input) => <MyTable {...input} /> }} />  // replace one
-<Artifacts {...data} previews={{ svg: false, html: true }} />                  // turn one off, one on
-<Artifacts {...data} previews={{ json: { maxBytes: 5_000_000 } }} />           // tune one
-<Artifacts {...data} defaultPreviews={false} previews={{ markdown: true }} />  // start from nothing
-```
-
-  <p>
-    <strong>Add one.</strong> A new key with <code>match</code> and
-    <code> render</code>. A heavy library loads only when such a file opens:
-    the block shows a loading state meanwhile, and "can't be previewed" with
-    Show code if it throws.
-  </p>
-
-```tsx
-import { lazy } from "react";
-
-// mermaid-preview.tsx: render({ text }) with the mermaid package, into an <svg>.
-const Mermaid = lazy(() => import("./mermaid-preview"));
-
-<Artifacts
-  {...data}
-  previews={{
-    mermaid: {
-      match: { extensions: ["mmd", "mermaid"] },
-      label: "Diagram", // the switch reads "Diagram / Code"
-      render: (input) => <Mermaid {...input} />,
-    },
-  }}
-/>
-```
-
-  <p>
-    <strong>Which preview wins.</strong> A whole-name match
-    (<code>names: ["Dockerfile"]</code>) beats an extension, a longer
-    extension (<code>geo.json</code>) beats a shorter one, and
-    <code> test</code> alone comes last. On a tie, one you add wins over a
-    built-in. <code>render</code> gets <code>text</code>, <code>url</code>,
-    <code> size</code>, <code>path</code>, the whole <code>file</code>, and
-    <code> linkTo(href)</code>, which turns a relative link into a location
-    for <code>Artifacts.Link</code>. To wrap a built-in, call it:
-    <code> {"csv: (input) => <Frame>{ARTIFACTS_DEFAULT_PREVIEWS.csv.render(input)}</Frame>"}</code>.
-  </p>
-
-  <p>
-    Here <code>renderCode</code> is Kumo's <code>CodeHighlighted</code>
-    (Shiki), Markdown is overridden with <code>react-markdown</code>, HTML
-    is turned on, and <code>.todo</code> files, which the block doesn't
-    know, get a small checklist renderer (<code>docs/launch.todo</code>).
-    Every other file type uses the built-ins: open <code>data/</code>,
-    <code> docs/runbook.pdf</code>, <code>assets/</code> or
-    <code> public/receipt.html</code>.
-  </p>
-
-```tsx
-<Artifacts
-  {...data}
-  renderCode={(input) => <HighlightedCode {...input} />}
-  previews={{
-    markdown: (input) => <GfmMarkdown {...input} />,
-    html: true,
-    todo: {
-      match: { extensions: ["todo"] },
-      label: "Checklist",
-      render: (input) => <TodoPreview {...input} />,
-    },
-  }}
-/>
-```
-
-<ComponentExample demo="ArtifactsRenderersDemo">
+<ComponentPreview class="not-prose overflow-hidden rounded-lg" data-vr-demo="" data-vr-section="artifacts-renderers">
   <ArtifactsRenderersDemo client:visible />
-</ComponentExample>
+</ComponentPreview>
 
-### Previews we don't ship (recipes)
-
-  <p>
-    These file types have no built-in preview. Most need a library the block
-    won't carry (size, licence), a server, or output that has to be cleaned
-    before it is shown. Any of them can be added with a new key in
-    <code> previews</code>; the library is then your app's dependency, not
-    the block's. Sizes are rough (minified and gzipped, from bundlephobia);
-    check before you ship. <strong>Reads</strong> says whether the preview
-    works from the file's text or needs <code>file.url</code> for its bytes.
-  </p>
-
-| Type | Files | Reads | A preview would show | Library (licence, size, where it runs) | Why it isn't built in |
-| --- | --- | --- | --- | --- | --- |
-| Mermaid | `.mmd`, `.mermaid`, and `mermaid` code blocks in Markdown | text | The diagram | `mermaid` (MIT, ~160 KB plus a chunk per diagram type, browser) | Size. It turns text into SVG, so it needs its strict mode. **Recipe below** |
-| Jupyter | `.ipynb` | text | Markdown cells, code, text and image outputs | None for the basics | Outputs can hold HTML and JavaScript; showing those safely takes a sandboxed iframe. **Recipe below** |
-| Maps | `.geojson`, `.topojson` | text | Shapes on a map | `maplibre-gl` (BSD-3-Clause, ~300 KB, browser, WebGL) and `topojson-client` (ISC, ~2 KB) | Size, and map tiles come from a tile server. `.geojson` already gets the JSON tree |
-| Graphviz | `.dot`, `.gv` | text | The graph | `@viz-js/viz` (MIT, ~480 KB with its WASM, browser or worker) | Size |
-| PlantUML | `.puml`, `.plantuml` | text | The diagram | No browser renderer: a PlantUML server (Java) plus `plantuml-encoder` (MIT, ~14 KB) | The file is sent to a server |
-| reStructuredText | `.rst` | text | The formatted document | No maintained JavaScript renderer; render it on your server with docutils | Nothing to build on |
-| AsciiDoc | `.adoc`, `.asciidoc` | text | The formatted document | `@asciidoctor/core` (MIT, ~100 KB) plus `dompurify` (MPL-2.0 or Apache-2.0) | Size, and its HTML must be sanitised |
-| Org | `.org` | text | The formatted document | `orga` (MIT, ~9 KB); `uniorg` is GPL-3.0 | Rare outside Emacs |
-| LaTeX | `.tex` | text | Formulas, or the typeset page | `katex` (MIT, ~75 KB plus fonts) for maths; `latex.js` (MIT, ~160 KB) covers part of LaTeX | A full page needs a TeX engine |
-| YAML, TOML | `.yaml`, `.yml`, `.toml` | text | A tree that folds | `yaml` (ISC, ~31 KB), `smol-toml` (BSD-3-Clause, ~5 KB) | Parsers are dependencies, and the code reads well already. **Recipe below** |
-| XML | `.xml`, `.plist` | text | A tree that folds | The browser's `DOMParser`, or `fast-xml-parser` (MIT, ~24 KB) | The code reads well already |
-| Diff, patch | `.diff`, `.patch` | text | Added and removed lines in colour | None; `@pierre/diffs` (Apache-2.0, ~170 KB) for side-by-side views | The block leaves diffs out by design. **Recipe below** |
-| Fonts | `.woff2`, `.woff`, `.ttf`, `.otf` | url | Sample text in the font | None: the browser's `FontFace`; `opentype.js` (MIT, ~66 KB) to list glyphs | Rare in repositories. **Recipe below** |
-| 3D models | `.stl`, `.glb`, `.gltf`, `.obj` | url | A model you can turn | `@google/model-viewer` (Apache-2.0, glTF only) or `three` (MIT, ~180 KB plus loaders); browser, WebGL | Size, WebGL |
-| Office | `.docx`, `.xlsx`, `.pptx` | url | The document or sheet | `mammoth` (BSD-2-Clause, ~90 KB, .docx to HTML), `xlsx` / SheetJS (Apache-2.0, ~140 KB); nothing good for .pptx | Size, and HTML output must be sanitised |
-| Whiteboards | `.excalidraw`, `.tldr`, `.drawio` | text | The drawing | `@excalidraw/excalidraw` (MIT, ~340 KB plus fonts), `tldraw` (its own licence: watermark or paid key, ~560 KB), the draw.io viewer (Apache-2.0, loads its script from diagrams.net) | Size, licences, scripts from other hosts |
-| Archives | `.zip`, `.tar`, `.gz`, `.tgz` | url | The files inside | `fflate` (MIT, ~12 KB) for zip and gzip; tar needs only a short parser | Sizes must be capped against zip bombs |
-| SQLite | `.db`, `.sqlite`, `.sqlite3` | url | Tables and rows | `sql.js` (MIT, ~20 KB plus a ~650 KB WASM file, browser) | WASM size; the whole file is read into memory |
-| Parquet, Arrow | `.parquet`, `.arrow`, `.feather` | url | A table | `hyparquet` (MIT, ~20 KB), `apache-arrow` (Apache-2.0, ~52 KB) | Dependencies, and compression codecs add more |
-| TIFF, HEIC | `.tif`, `.tiff`, `.heic`, `.heif` | url | The image | `utif` (MIT, ~27 KB) for TIFF; `heic2any` (MIT, ~330 KB) or `libheif-js` (LGPL-3.0) for HEIC | Only Safari shows them natively, and the decoders are big. BMP is built in (`image`) |
-| Calendar, contacts | `.ics`, `.vcf` | text | Events, or a contact card | `ical.js` (MPL-2.0); a vCard needs only a short parser | Rare in repositories |
-| HAR | `.har` | text | Requests in a table | None: it is JSON. The recipe below gives it the JSON tree | HAR files often hold cookies and tokens; a table puts them up front |
-| Lottie | `.lottie`, animation `.json` | url (`.lottie`), text (`.json`) | The animation, playing | `@lottiefiles/dotlottie-web` (MIT, WASM); `lottie-web` (MIT) | `lottie-web` can run expressions (JavaScript) from the file, and a `.json` animation looks like any JSON |
-| Logs with colours | `.log` | text | ANSI colours and bold | None; `ansi_up` (MIT, a few KB) | Plain text works; colours are a nicety. **Recipe below** |
+### More preview recipes
 
   <p>
-    <strong>Recipes.</strong> Six of the most useful, each type-checked
-    against the block's types and tried on a real file. All of them follow
-    the same rules as the built-ins: nothing runs a file's scripts, text
-    reaches the page through React (which escapes it) or an
-    <code> &lt;img&gt;</code>, and anything that produces HTML would need
-    sanitising or a <code>sandbox=""</code> iframe. A recipe that throws
-    (a parse error, a failed load) gets the block's "can't be previewed"
-    with Show code. Put them all in one object:
+    Add any of these entries to your local list. Install the parser or renderer
+    only for the formats you use. The preview boundary handles failed imports
+    and parse errors, and offers a way back to code.
   </p>
 
 ```tsx
@@ -655,12 +497,12 @@ import { lazy } from "react";
 import { parse as parseYaml } from "yaml";
 import { parse as parseToml } from "smol-toml";
 import {
-  ARTIFACTS_DEFAULT_PREVIEWS,
   Artifacts,
   type ArtifactsPreviewInput,
-  type ArtifactsPreviews,
+  type ArtifactsPreview,
   type ArtifactsProps,
 } from "./components/kumo/artifacts/artifacts";
+import { builtins, FilePreviews, previews } from "./components/kumo/artifacts/artifacts-previews";
 import { NotebookPreview } from "./notebook-preview";
 import { FontPreview } from "./font-preview";
 import { DiffPreview } from "./diff-preview";
@@ -670,45 +512,50 @@ const MermaidPreview = lazy(() => import("./mermaid-preview"));
 
 // YAML and TOML: parse, then draw with the built-in JSON tree.
 const asTree = (parse: (text: string) => unknown) => (input: ArtifactsPreviewInput) =>
-  ARTIFACTS_DEFAULT_PREVIEWS.json.render({
+  builtins.json.render({
     ...input,
     text: JSON.stringify(parse(input.text)),
   });
 
-export const RECIPES: ArtifactsPreviews = {
-  mermaid: {
+const recipes: readonly ArtifactsPreview[] = [
+  ...previews,
+  { id: "mermaid",
     match: { extensions: ["mmd", "mermaid"] },
     label: "Diagram",
     render: (input) => <MermaidPreview {...input} />,
   },
-  yaml: { match: { extensions: ["yaml", "yml"] }, render: asTree(parseYaml) },
-  toml: { match: { extensions: ["toml"] }, render: asTree(parseToml) },
-  notebook: {
+  { id: "yaml", match: { extensions: ["yaml", "yml"] }, render: asTree(parseYaml) },
+  { id: "toml", match: { extensions: ["toml"] }, render: asTree(parseToml) },
+  { id: "notebook",
     match: { extensions: ["ipynb"] },
     label: "Notebook",
     maxBytes: 5_000_000,
     render: (input) => <NotebookPreview {...input} />,
   },
-  font: {
+  { id: "font",
     match: { extensions: ["woff2", "woff", "ttf", "otf"] },
     needs: "url",
     render: (input) => <FontPreview {...input} />,
   },
-  diff: {
+  { id: "diff",
     match: { extensions: ["diff", "patch"] },
     label: "Diff",
     render: (input) => <DiffPreview {...input} />,
   },
-  log: {
+  { id: "log",
     match: { extensions: ["log"] },
     label: "Colours",
     render: (input) => <AnsiLogPreview {...input} />,
   },
-  har: { ...ARTIFACTS_DEFAULT_PREVIEWS.json, match: { extensions: ["har"] } },
-};
+  { ...builtins.json, id: "har", match: { extensions: ["har"] } },
+];
 
-export function Demo(data: Partial<ArtifactsProps>) {
-  return <Artifacts {...data} previews={RECIPES} />;
+export function Demo(props: ArtifactsProps) {
+  return (
+    <FilePreviews.Provider value={recipes}>
+      <Artifacts {...props} />
+    </FilePreviews.Provider>
+  );
 }
 ```
 
@@ -764,7 +611,7 @@ export default function MermaidPreview({ text }: ArtifactsPreviewInput) {
 
   <p>
     <strong>Jupyter notebooks.</strong> Markdown cells use
-    <code> Artifacts.Markdown</code>, so links and safety match READMEs. Code
+    <code> ArtifactsMarkdown</code>, so links and safety match READMEs. Code
     cells show their source and their text and PNG outputs. HTML and
     JavaScript outputs are skipped; to show them, put them in an iframe with
     <code> sandbox=""</code>.
@@ -772,10 +619,8 @@ export default function MermaidPreview({ text }: ArtifactsPreviewInput) {
 
 ```tsx
 // notebook-preview.tsx
-import {
-  Artifacts,
-  type ArtifactsPreviewInput,
-} from "./components/kumo/artifacts/artifacts";
+import type { ArtifactsPreviewInput } from "./components/kumo/artifacts/artifacts";
+import { ArtifactsMarkdown } from "./components/kumo/artifacts/artifacts-previews";
 
 type Source = string | string[];
 interface Cell {
@@ -791,7 +636,7 @@ export function NotebookPreview({ text, path }: ArtifactsPreviewInput) {
     <div className="flex flex-col gap-3 p-4">
       {cells.map((cell, i) =>
         cell.cell_type === "markdown" ? (
-          <Artifacts.Markdown key={i} source={join(cell.source)} path={path} />
+          <ArtifactsMarkdown key={i} source={join(cell.source)} path={path} />
         ) : (
           <div key={i} className="overflow-hidden rounded-md ring ring-kumo-hairline">
             <pre className="overflow-x-auto bg-kumo-tint p-3 font-mono text-xs">
@@ -970,236 +815,28 @@ export function AnsiLogPreview({ text }: ArtifactsPreviewInput) {
 ### Authors and avatars
 
   <p>
-    Git commits only carry a name and an email. With no props, each author
-    gets initials in a colour picked from their email, and names with
-    <code> [bot]</code> get a robot and a small <strong>agent</strong> label. The
-    block never requests an image on its own: no Gravatar, no third-party
-    hosts. Give it more in two layers; fields the first leaves out come from
-    the second, then the defaults.
-  </p>
-
-| Prop | When | Notes |
-| --- | --- | --- |
-| `getAuthor(person)` | You already have the data (a user list, a map of your agents) | Synchronous, runs on the server too. Return `{ name, avatarUrl, href, agent }`, any of them |
-| `loadAuthors({ people }, { signal })` | You look people up over the network | Called once per batch for the authors `getAuthor` gave no photo and no agent flag. Answers are kept while the root is mounted. Return a record keyed by email |
-
-  <p>
-    Initials show first and the photo replaces them once it has loaded, in
-    the same space, so nothing moves and a broken URL keeps the initials.
-    <code> href</code> turns the name into a link through
-    <code> LinkProvider</code>. The avatar is hidden from screen readers when
-    the name is next to it; <code>Artifacts.Avatar</code> on its own is named.
-    Try the <strong>Avatars</strong> switch in the demo at the top.
+    Without a directory, author rows show initials and recognize names ending
+    in <code>[bot]</code>. In <code>artifacts-authors.tsx</code>, supply
+    <code> getAuthor</code> for local matches or <code>loadAuthors</code> for
+    a batched lookup. The results stay with that browser until it unmounts.
+    For example, set the default directory to a lookup from your app.
   </p>
 
 ```tsx
-// From your user database: one lookup, no extra requests.
-<Artifacts
-  getAuthor={(person) => {
-    const user = usersByEmail.get(person.email.toLowerCase());
-    return user && { name: user.name, avatarUrl: user.photoUrl, href: `/users/${user.id}` };
-  }}
-/>
-
-// Or ask your API in the background, in batches.
-<Artifacts
-  loadAuthors={async ({ people }, { signal }) => {
-    const res = await fetch("/api/users/by-email", {
-      method: "POST",
-      body: JSON.stringify(people.map((person) => person.email)),
-      signal,
-    });
-    return res.json(); // { "maya@example.com": { name, avatarUrl, href } }
-  }}
-/>
+const people = new Map([["sam@example.com", { name: "Sam", href: "/team/sam" }]]);
+export const AuthorDirectory = createContext<Directory>({
+  getAuthor: ({ email }) => people.get(email.toLowerCase()),
+});
 ```
-
-  <p>
-    Two opt-in recipes send each viewer's browser to another company, which
-    then sees who looks at which authors. Allow the host in your CSP's
-    <code> img-src</code>, and use them only where that is acceptable.
-  </p>
-
-```tsx
-// GitHub: commits from github.com use ID+login@users.noreply.github.com.
-const NOREPLY = /^(?:(\d+)\+)?([^@]+)@users\.noreply\.github\.com$/i;
-
-function githubAuthor(person: ArtifactsPerson): ArtifactsAuthor | undefined {
-  const match = NOREPLY.exec(person.email);
-  if (!match) return undefined;
-  const [, id, login = ""] = match;
-  const bot = login.endsWith("[bot]");
-  return {
-    avatarUrl: id
-      ? `https://avatars.githubusercontent.com/u/${id}?s=40`
-      : `https://github.com/${login}.png?size=40`,
-    href: bot
-      ? `https://github.com/apps/${login.slice(0, -5)}`
-      : `https://github.com/${login}`,
-  };
-}
-
-// Gravatar: a SHA-256 of the email; d=404 keeps the initials when there is no photo.
-async function gravatar(email: string) {
-  const bytes = new TextEncoder().encode(email.trim().toLowerCase());
-  const hash = await crypto.subtle.digest("SHA-256", bytes);
-  const hex = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
-  return `https://gravatar.com/avatar/${hex}?s=40&d=404`;
-}
-
-<Artifacts
-  getAuthor={githubAuthor}
-  loadAuthors={async ({ people }) =>
-    Object.fromEntries(
-      await Promise.all(
-        people.map(async (person) => [person.email, { avatarUrl: await gravatar(person.email) }]),
-      ),
-    )
-  }
-/>
-```
-
-### Copy
-
-  <p>
-    <code>labels</code> replaces any of the block's text. Strings stay strings;
-    text with values in it is a function, such as
-    <code> pushed: (ago) =&gt; `pushed ${"{ago}"}`</code> and
-    <code> timeAgo: (ms) =&gt; …</code>. Defaults are in
-    <code> ARTIFACTS_DEFAULT_LABELS</code>.
-  </p>
 
 ### Styling
 
   <p>
-    The parts that own a region (the list in the Parts table with state)
-    take Base UI-style <code>className</code> (a string, or a function of the
-    part's state) and <code>render</code> (an element or a function) to swap
-    the element. As in Base UI, a <code>render</code> element's own handlers
-    run first, and calling <code>event.preventDefault()</code> skips the
-    block's; its <code>ref</code> is kept. Small parts (buttons, the ref
-    picker, breadcrumbs, avatars) take <code>className</code>. They set <code>data-*</code> attributes to style
-    against: the root has <code>data-view</code> (list, create, repo) and
-    <code> data-tab</code>; parts that load have
-    <code> data-status</code> (loading, error, empty, ready); file rows have
-    <code> data-type</code>; links have <code>data-current</code>. Colours and
-    type come from Kumo tokens, so light and dark mode follow your theme.
-  </p>
-
-```tsx
-<Artifacts.Commits
-  className={(state) => (state.status === "loading" ? "opacity-60" : "")}
-/>
-```
-
-### Two roots, changing props
-
-  <ul>
-    <li>
-      Each part reads the <strong>nearest</strong> root above it. Two roots
-      on a page are two independent browsers. A part outside any root throws
-      "Artifacts parts must be rendered inside &lt;Artifacts&gt;".
-    </li>
-    <li>
-      Props are read on every render; nothing is captured on first mount.
-      A new resource object shows at once. A loader runs again when its
-      arguments change, and the latest function is always the one called, so
-      inline functions are fine. To force a reload with the same arguments
-      (a new API client, say), change the root's <code>key</code>.
-    </li>
-    <li>
-      Opening another repository remounts the repository browser, and the
-      clone and fork popovers reset per repository wherever they are, so
-      nothing from one repo shows in the next.
-    </li>
-  </ul>
-</ComponentSection>
-
-{/* Parts */}
-
-<ComponentSection>
-
-## Parts
-
-| Part | What it shows | State (`className` fn, `data-*`) |
-| --- | --- | --- |
-| `Artifacts` / `Artifacts.Root` | Context, and the default layout when it has no children | `view`, `tab` |
-| `RepoList` | Repositories, filter, New repository, Load more. With several namespaces each row shows its namespace, and the filter matches it | `status`, `filtered` |
-| `CreateRepo` | Empty or import form; with several namespaces, a Namespace field | `mode`, `pending` |
-| `RepoBrowser` | Header (`back={false}` hides the crumbs), tabs, path bar, then `RepoContent` | `repo`, `tab` |
-| `RepoContent` | The current view: files, a file, Find a file, history, a commit, tokens. With `paths`, a folder opens beside the tree: its README as the open file under the latest commit, or its entries when it has none | |
-| `RepoHeader` | `Repositories / repo` crumbs with the ⋮ menu and Clone at the right of their row, then the full-width name and clamped description. Below `sm`: a back arrow, the name, and ⋮ on one row (Clone lives inside the ⋮ sheet), and the description on one line on folders. `actions` replaces the menu and Clone | `repo` |
-| `RepoMenu` | ⋮ menu with Fork (with `onForkRepo`) and Delete (with `onDeleteRepo`), each opening a dialog. Below `sm` it opens a `"Repository actions"` bottom sheet: Clone (with `onCreateToken`), Fork, Tokens, then Copy path and Download for the open file, then Delete | |
-| `ForkButton`, `DeleteButton` | Fork and Delete as buttons that open the same dialogs; take `variant`, `size`, `className`, `label` | |
-| `CloneButton` | Hidden when `onCreateToken` is omitted. Clone popover without an arrow (a `LayerDialog` bottom sheet below `sm`): primary "Copy clone command" CTA (mints lazily with `allowWriteTokens ? "write" : "read"`, flips in-place to `"Copied · works until <time>"` via `<output>`) and Kumo's `ClipboardText` for the Git URL; takes `variant`, `size`, `className`, `label`, `compactOnPhone` | |
-| `RepoTabs` | Files, Commits (with `commits`), Tokens (with `tokens`) | `tab` |
-| `PathBar` | `RefPicker`, `Breadcrumbs` below the root, and Find a file (with `paths`): a ghost button that grows into the search field. Below `sm`: `BranchSheet` and `FileSheet` | `tab` |
-| `RefPicker` | Search branches and tags (each with its short hash, the default marked), or type any ref or hash | |
-| `BranchSheet` | Below `sm`, in place of `RefPicker`: a button naming the branch that opens a bottom sheet of branches and tags with their short hashes. The keyboard stays down until you tap the field | |
-| `FileSheet` | Below `sm`, in place of the breadcrumbs, `FileTree` and Find a file: a button naming the open file that opens a bottom sheet with Find a file, recent files and the open folder. Needs `paths` | |
-| `Files` | Last commit, folder entries, README: a folder without `paths`, or one with no README | `status`, `path` |
-| `FileView` | One file: its Preview (from `previews`) and Code, Copy path, Download | `status`, `kind`, `preview`, `view` |
-| `Finder` | The matches for what is typed in the path bar's search; before anything is typed, the files opened lately | `status`, `query` |
-| `FileTree` | Every file at the ref as a tree, beside the folder or file from `lg` (from `sm` to `lg`, a Files button in the file bar opens it; phones use `FileSheet`); `current` marks the file showing. Needs `paths` | `file` |
-| `Commits` | History with avatars, Load more | `status` |
-| `CommitView` | Message, author, parent, touched files with `commit` (no diff) | `status`, `hasFiles` |
-| `Tokens` | Tokens with scope and state, Revoke | `status`, `showInactive` |
-| `Link` | A link to a `location`; your router's Link with `getHref` | `current` |
-| `Markdown`, `PlainCode` | The built-in Markdown preview and the default code view, to reuse in yours | |
-| `Avatar`, `AuthorLabel` | A person or agent, from `getAuthor` and `loadAuthors` | |
-| `Loading`, `Error`, `Empty` | The shared states, for your own parts | |
-
-  <p>
-    <code>useArtifacts()</code> gives your own parts the same context:
-    <code> location</code>, <code>navigate</code>, <code>hrefFor</code>,
-    <code> refresh</code>, the loaded data, <code>props.has</code> (which data
-    the root was given) and <code>labels</code>.
+    Use <code>className</code> on the browser for sizing. Edit the Kumo
+    classes in each file for local styling. Compact controls respond to the
+    width of the block, including in a narrow panel on a wide screen.
   </p>
 </ComponentSection>
-
-{/* Design notes */}
-
-<ComponentSection>
-
-## Design notes
-
-  <ol>
-    <li>
-      <strong>Base UI and Kumo, no SDK.</strong> A root with parts that read
-      context, <code>render</code> and <code>className</code> functions,
-      <code> data-*</code> state, and controlled or uncontrolled
-      <code> location</code> and <code>finderOpen</code>. Everything inside is
-      a Kumo component on Kumo tokens. Types are written in the block and
-      match the SDK's shapes.
-    </li>
-    <li>
-      <strong>Async data.</strong> Each data prop takes a loader (the block
-      fetches what the screen needs, with abort and retry) or a resource in
-      the SDK and TanStack Query shape (you fetch). Loading, empty and error
-      states are built in, and a failed "Load more" keeps the page.
-    </li>
-    <li>
-      <strong>Any router.</strong> One <code>location</code> value with
-      <code> getHref</code> for real links and Kumo's
-      <code> LinkProvider</code> for your router's Link. No router
-      dependency, nothing touches <code>window</code> on import.
-    </li>
-    <li>
-      <strong>Easy for people and agents.</strong> A five-loader quick start,
-      JSDoc on every prop, exported types, the SDK recipe above, and an entry
-      in Kumo's component registry (<code>kumo blocks</code>,
-      <code> kumo doc Artifacts</code>).
-    </li>
-    <li>
-      <strong>Heavy dependencies.</strong> None. There are no diffs,
-      <code> renderCode</code> takes any highlighter, and
-      <code> previews</code> take any renderer per file type, loaded lazily
-      if you like, with light defaults.
-    </li>
-  </ol>
-</ComponentSection>
-
-{/* API Reference */}
 
 <ComponentSection>
 

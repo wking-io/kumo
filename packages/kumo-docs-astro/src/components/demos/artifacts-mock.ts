@@ -313,8 +313,9 @@ function chimeWav(): { url: string; size: number } {
   const samples = rate * 0.6;
   const bytes = new Uint8Array(44 + samples);
   const view = new DataView(bytes.buffer);
-  const text = (at: number, value: string) =>
-    [...value].forEach((char, i) => view.setUint8(at + i, char.charCodeAt(0)));
+  const text = (at: number, value: string) => {
+    bytes.set(new TextEncoder().encode(value), at);
+  };
   text(0, "RIFF");
   view.setUint32(4, 36 + samples, true);
   text(8, "WAVEfmt ");

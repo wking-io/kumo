@@ -1,44 +1,35 @@
+import { FileIcon } from "@phosphor-icons/react";
 import {
   Component,
+  createContext,
   Suspense,
+  useContext,
   useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from "react";
-import { FileIcon } from "@phosphor-icons/react";
 import { Button } from "../../components/button";
 import { Link } from "../../components/link";
 import { Table } from "../../components/table";
 import { cn } from "../../utils/cn";
+import { ArtifactsLink, useArtifacts } from "./artifacts-context";
+import { useLabels } from "./artifacts-labels";
 import {
   ArtifactsEmpty,
-  ArtifactsLink,
   ArtifactsLoading,
-  useArtifacts,
-  useLabels,
-} from "./artifacts-context";
-import { FOOTER_CLASSES } from "./artifacts-repo-list";
+  FOOTER_CLASSES,
+} from "./artifacts-shared";
 import type {
   ArtifactsFile,
   ArtifactsLocation,
   ArtifactsPreview,
-  ArtifactsPreviewId,
   ArtifactsPreviewInput,
   ArtifactsPreviewMatch,
-  ArtifactsPreviews,
-  ArtifactsPreviewSetting,
 } from "./artifacts-types";
 import { baseName, formatBytes, parentPath } from "./artifacts-utils";
 
-export type {
-  ArtifactsPreview,
-  ArtifactsPreviewId,
-  ArtifactsPreviewInput,
-  ArtifactsPreviewMatch,
-  ArtifactsPreviews,
-  ArtifactsPreviewSetting,
-};
+export type { ArtifactsPreview, ArtifactsPreviewInput, ArtifactsPreviewMatch };
 
 // =============================================================================
 // Size limits and matching
@@ -156,7 +147,7 @@ function resolveRelative(from: string, href: string): string | null {
 
 /** `linkTo` for a file at `path`: where its relative links point inside the repository. */
 function useLinkTo(path: string) {
-  const { location, props } = useArtifacts();
+  const { queries, location } = useArtifacts();
   const at = (
     target: string,
     options?: { folder?: boolean },
@@ -167,23 +158,25 @@ function useLinkTo(path: string) {
     // file view turns it into the folder if the load says so.
     const known =
       parentPath(target) === location.path
-        ? props.tree?.data?.find((entry) => entry.name === baseName(target))
+        ? queries.tree?.data?.find((entry) => entry.name === baseName(target))
         : undefined;
     const folder =
       options?.folder ??
       (known
         ? known.type === "tree"
-        : Boolean(props.paths?.data?.some((p) => p.startsWith(`${target}/`))));
+        : Boolean(
+            queries.paths?.data?.some((p) => p.startsWith(`${target}/`)),
+          ));
     return folder
       ? { repo: location.repo, ref: location.ref, path: target }
       : { repo: location.repo, ref: location.ref, file: target };
   };
   const linkTo = (href: string) => {
     if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("#")) return null;
-    const clean = href.split(/[?#]/, 1)[0];
+    const clean = href.split(/[?#]/, 1)[0] ?? "";
     const target = resolveRelative(path, clean);
     if (target === null) return null;
-    return at(target, { folder: clean.endsWith("/") || undefined });
+    return at(target, clean.endsWith("/") ? { folder: true } : undefined);
   };
   return linkTo;
 }
@@ -247,7 +240,6 @@ export function ArtifactsMarkdown({
     </article>
   );
 }
-ArtifactsMarkdown.displayName = "Artifacts.Markdown";
 
 type LinkRenderer = (
   href: string,
@@ -336,7 +328,7 @@ function renderBlocks(
   const inline = (text: string) => renderInline(text, link, key(), imageLabel);
 
   while (i < lines.length) {
-    const line = lines[i];
+    const line = lines[i]!;
     if (line.trim() === "") {
       i++;
       continue;
@@ -345,8 +337,8 @@ function renderBlocks(
     if (fence) {
       const code: string[] = [];
       i++;
-      while (i < lines.length && !lines[i].trim().startsWith(fence[1])) {
-        code.push(lines[i]);
+      while (i < lines.length && !lines[i]!.trim().startsWith(fence[1]!)) {
+        code.push(lines[i]!);
         i++;
       }
       i++;
@@ -364,11 +356,11 @@ function renderBlocks(
     }
     const heading = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
     if (heading) {
-      const level = heading[1].length;
+      const level = heading[1]!.length;
       const Tag = `h${level}` as "h1";
       blocks.push(
         <Tag key={key()} className={HEADING_CLASSES[level]}>
-          {inline(heading[2])}
+          {inline(heading[2]!)}
         </Tag>,
       );
       i++;
@@ -386,8 +378,8 @@ function renderBlocks(
     }
     if (/^\s*>/.test(line)) {
       const quote: string[] = [];
-      while (i < lines.length && /^\s*>/.test(lines[i])) {
-        quote.push(lines[i].replace(/^\s*>\s?/, ""));
+      while (i < lines.length && /^\s*>/.test(lines[i]!)) {
+        quote.push(lines[i]!.replace(/^\s*>\s?/, ""));
         i++;
       }
       blocks.push(
@@ -404,9 +396,10 @@ function renderBlocks(
     if (listItem.test(line)) {
       const ordered = /^\s*\d/.test(line);
       const items: string[] = [];
-      while (i < lines.length && lines[i].trim() !== "") {
-        if (listItem.test(lines[i])) items.push(lines[i].replace(listItem, ""));
-        else items[items.length - 1] += ` ${lines[i].trim()}`;
+      while (i < lines.length && lines[i]!.trim() !== "") {
+        if (listItem.test(lines[i]!))
+          items.push(lines[i]!.replace(listItem, ""));
+        else items[items.length - 1] += ` ${lines[i]!.trim()}`;
         i++;
       }
       const List = ordered ? "ol" : "ul";
@@ -438,8 +431,8 @@ function renderBlocks(
       const head = splitRow(line);
       const rows: string[][] = [];
       i += 2;
-      while (i < lines.length && lines[i].trim().startsWith("|")) {
-        rows.push(splitRow(lines[i]));
+      while (i < lines.length && lines[i]!.trim().startsWith("|")) {
+        rows.push(splitRow(lines[i]!));
         i++;
       }
       blocks.push(
@@ -472,10 +465,10 @@ function renderBlocks(
     const paragraph: string[] = [];
     while (
       i < lines.length &&
-      lines[i].trim() !== "" &&
-      !/^(\s*(#{1,6}\s|```|~~~|>|[-*+]\s|\d+[.)]\s))/.test(lines[i])
+      lines[i]!.trim() !== "" &&
+      !/^(\s*(#{1,6}\s|```|~~~|>|[-*+]\s|\d+[.)]\s))/.test(lines[i]!)
     ) {
-      paragraph.push(lines[i].trim());
+      paragraph.push(lines[i]!.trim());
       i++;
     }
     if (paragraph.length === 0) {
@@ -720,7 +713,7 @@ function JsonNode({
   value,
   depth,
 }: {
-  name?: string;
+  name?: string | undefined;
   value: Json;
   depth: number;
 }) {
@@ -799,19 +792,8 @@ function JsonTree({ text, path }: ArtifactsPreviewInput) {
 // The built-ins, and merging `previews` over them
 // =============================================================================
 
-/**
- * The built-in previews, by id. Every one is on unless `previews` turns it
- * off, except `html`, which is off until `previews={{ html: true }}`. Reuse
- * one in your own: `ARTIFACTS_DEFAULT_PREVIEWS.csv.render(input)`.
- *
- * Nothing here runs a file's scripts: SVG draws in an `<img>`, HTML in a
- * sandboxed iframe that blocks requests, and PDF in the browser's viewer
- * from bytes re-typed as PDF. Text previews ask before rendering more than
- * `maxBytes`; URL previews show only when the loader gives `file.url`.
- */
-export const ARTIFACTS_DEFAULT_PREVIEWS: Readonly<
-  Record<ArtifactsPreviewId, ArtifactsPreview>
-> = {
+/** The local preview implementations. URL previews require a raw file URL. */
+export const builtins = {
   markdown: {
     id: "markdown",
     match: { extensions: ["md", "markdown", "mdx"] },
@@ -885,56 +867,22 @@ export const ARTIFACTS_DEFAULT_PREVIEWS: Readonly<
     match: { extensions: ["html", "htm"] },
     render: (input) => <HtmlPreview {...input} />,
   },
-};
+} satisfies Record<string, ArtifactsPreview>;
 
-/** Built-ins that stay off until `previews` sets them to `true`. */
-const OPT_IN = new Set<string>(["html"]);
-
-/**
- * The previews in effect: the built-ins (unless `defaultPreviews` is
- * false), with `previews` merged over them by id, then the new ones. A new
- * one needs `match` and `render`; one without is skipped.
- */
-export function resolvePreviews(
-  previews: ArtifactsPreviews | undefined,
-  defaultPreviews = true,
-): ArtifactsPreview[] {
-  const resolved: ArtifactsPreview[] = [];
-  for (const builtIn of Object.values(ARTIFACTS_DEFAULT_PREVIEWS)) {
-    const setting = previews?.[builtIn.id];
-    if (setting === false) continue;
-    if (setting === undefined || setting === true) {
-      if (setting || (defaultPreviews && !OPT_IN.has(builtIn.id)))
-        resolved.push(builtIn);
-    } else if (typeof setting === "function") {
-      resolved.push({ ...builtIn, render: setting });
-    } else {
-      resolved.push({ ...builtIn, ...setting, id: builtIn.id });
-    }
-  }
-  for (const [id, setting] of Object.entries(previews ?? {})) {
-    if (id in ARTIFACTS_DEFAULT_PREVIEWS || typeof setting !== "object")
-      continue;
-    if (setting.match && setting.render) {
-      resolved.push({
-        ...setting,
-        id,
-        match: setting.match,
-        render: setting.render,
-      });
-    }
-  }
-  return resolved;
-}
-
-/** The root's previews in effect, for the parts that show a file. */
-export function usePreviews(): ArtifactsPreview[] {
-  const { props } = useArtifacts();
-  // An inline `previews` object is a new one each render; merging is cheap.
-  return useMemo(
-    () => resolvePreviews(props.previews, props.defaultPreviews),
-    [props.previews, props.defaultPreviews],
-  );
+// Add, remove or reorder renderers here. HTML stays opt-in.
+export const previews: readonly ArtifactsPreview[] = [
+  builtins.markdown,
+  builtins.svg,
+  builtins.image,
+  builtins.csv,
+  builtins.json,
+  builtins.pdf,
+  builtins.audio,
+  builtins.video,
+];
+export const FilePreviews = createContext(previews);
+export function usePreviews() {
+  return useContext(FilePreviews);
 }
 
 // =============================================================================
@@ -994,10 +942,10 @@ export function PreviewSlot({
   onShowCode,
   fallback,
 }: {
-  preview?: ArtifactsPreview;
+  preview?: ArtifactsPreview | undefined;
   file: ArtifactsFile;
   size?: number;
-  onShowCode?: () => void;
+  onShowCode?: (() => void) | undefined;
   fallback?: ReactNode;
 }) {
   const { location } = useArtifacts();
