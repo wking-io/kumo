@@ -47,6 +47,329 @@ test("the desktop file sidebar gives its width to the open file and restores exp
   expect(file).toHaveBeenCalledTimes(1);
 });
 
+test("the file view switches between tabs and one inverse menu action at 768px", async () => {
+  await page.viewport(1152, 820);
+  const file = vi.fn(async () => ({
+    path: "/README.md",
+    file: { contents: "# Notes" },
+  }));
+  const screen = await render(
+    <div style={{ width: 768 }}>
+      <Artifacts
+        defaultLocation={{ repo: "site" }}
+        paths={async () => ["README.md"]}
+        tree={async () => [{ name: "README.md", type: "blob" }]}
+        file={file}
+      />
+    </div>,
+  );
+  const heading = screen.getByRole("heading", { name: "Notes" });
+  await expect.element(heading).toBeVisible();
+  const panel = heading
+    .element()
+    .closest("[data-artifacts-root]")!.parentElement!;
+  const tabs = screen.getByRole("tablist", { name: "View" });
+  const preview = screen.getByRole("tab", { name: "Preview" });
+  const code = screen.getByRole("tab", { name: "Code" });
+  const search = screen.getByRole("button", { name: "Find a file by name" });
+  const trigger = screen.getByRole("button", { name: "File actions" });
+  const menu = page.getByRole("menu");
+  const action = (name: string) => menu.getByRole("menuitem", { name });
+  await expect.element(preview).toHaveAttribute("aria-selected", "true");
+  const searchBox = search.element().getBoundingClientRect();
+  const dots = trigger.element().getBoundingClientRect();
+  expect(tabs.element().getBoundingClientRect().right).toBeLessThan(
+    searchBox.left,
+  );
+  expect(dots.left).toBeGreaterThan(searchBox.right);
+  expect([dots.width, dots.height, dots.top]).toEqual([
+    searchBox.width,
+    searchBox.height,
+    searchBox.top,
+  ]);
+  expect(
+    trigger.element().querySelector("svg")!.getBoundingClientRect().width,
+  ).toBe(search.element().querySelector("svg")!.getBoundingClientRect().width);
+  await trigger.click();
+  await expect.element(menu.getByText("README.md")).toBeVisible();
+  await expect.element(menu.getByText("1 line · 7 B")).toBeVisible();
+  await expect.element(action("Copy path")).toBeVisible();
+  await expect.element(action("Download")).toBeVisible();
+  await expect.element(action("Show code")).not.toBeInTheDocument();
+  await expect.element(action("Show preview")).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await code.click();
+  await expect.element(code).toHaveAttribute("aria-selected", "true");
+
+  panel.style.width = "767.75px";
+  await expect.element(tabs).not.toBeInTheDocument();
+  await trigger.click();
+  await expect.element(action("Show preview")).toBeVisible();
+  await expect.element(action("Show code")).not.toBeInTheDocument();
+  await action("Show preview").click();
+  await expect.element(menu).not.toBeInTheDocument();
+  await expect.element(heading).toBeVisible();
+  await expect.element(trigger).toHaveFocus();
+
+  panel.style.width = "640px";
+  await trigger.click();
+  await expect.element(action("Show preview")).not.toBeInTheDocument();
+  await action("Show code").click();
+  await expect.element(menu).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("region", { name: "Contents of README.md" }))
+    .toBeVisible();
+  panel.style.width = "768px";
+  await expect.element(code).toHaveAttribute("aria-selected", "true");
+  await preview.click();
+  await expect.element(heading).toBeVisible();
+  expect(file).toHaveBeenCalledOnce();
+});
+
+test("resizing closes portaled file actions when the trigger changes", async () => {
+  await page.viewport(1080, 780);
+  const screen = await render(
+    <div style={{ width: 768 }}>
+      <Artifacts
+        defaultLocation={{ repo: "site", file: "guide.md" }}
+        file={async () => ({ path: "guide.md", file: { contents: "# Guide" } })}
+      />
+    </div>,
+  );
+  const file = screen.getByRole("button", { name: "File actions" });
+  const repo = screen.getByRole("button", { name: "Repository actions" });
+  const menu = page.getByRole("menu");
+  const sheet = page.getByRole("dialog", { name: "Repository actions" });
+  await file.click();
+  const panel = file.element().closest("[data-artifacts-root]")!.parentElement!;
+  await expect.element(menu.getByText("Copy path")).toBeVisible();
+  panel.style.width = "767px";
+  await expect.element(menu.getByText("Show code")).toBeVisible();
+  panel.style.width = "639px";
+  await expect.element(menu).not.toBeInTheDocument();
+  await repo.click();
+  await expect.element(sheet.getByText("Show code")).toBeVisible();
+  panel.style.width = "640px";
+  await expect.element(sheet).not.toBeInTheDocument();
+  await expect.element(file).toBeVisible();
+}, 10000);
+
+test("a phone can switch a folder README in both directions with only the repository sheet", async () => {
+  await page.viewport(390, 800);
+  const screen = await render(
+    <Artifacts
+      defaultLocation={{ repo: "site" }}
+      paths={async () => ["README.md"]}
+      tree={async () => [{ name: "README.md", type: "blob" }]}
+      file={async () => ({
+        path: "README.md",
+        file: { contents: "# Milestones" },
+      })}
+    />,
+  );
+  const trigger = screen.getByRole("button", { name: "Repository actions" });
+  const sheet = page.getByRole("dialog", { name: "Repository actions" });
+  const heading = screen.getByRole("heading", { name: "Milestones" });
+  await expect.element(heading).toBeVisible();
+  await expect
+    .element(screen.getByRole("tab", { name: "Code" }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "File actions" }))
+    .not.toBeInTheDocument();
+  for (const [target, current] of [
+    ["Show code", "Show preview"],
+    ["Show preview", "Show code"],
+  ] as const) {
+    await trigger.click();
+    await expect.element(sheet).toBeVisible();
+    await expect.element(sheet.getByText(current)).not.toBeInTheDocument();
+    await sheet.getByRole("button", { name: target }).click({ timeout: 2000 });
+    await expect.element(sheet).not.toBeInTheDocument();
+    await expect.element(trigger).toHaveFocus();
+  }
+  await expect.element(heading).toBeVisible();
+}, 10000);
+
+test("plain source keeps file actions available and omits the latest commit", async () => {
+  await page.viewport(1080, 780);
+  const path = "a/b/c/d/e/src/index.ts";
+  const screen = await render(
+    <div style={{ width: 640 }}>
+      <Artifacts
+        defaultLocation={{ repo: "site", file: path }}
+        file={async () => ({ path, file: { contents: "export {};" } })}
+        commits={async () => ({
+          items: [
+            {
+              hash: "a".repeat(40),
+              message:
+                "A very long commit subject that cannot push the actions off the screen",
+              author: { name: "Maya Chen", email: "maya@example.com" },
+              committedAt: "2026-01-01T00:00:00Z",
+            },
+          ],
+        })}
+      />
+    </div>,
+  );
+  const latest = screen.getByRole("button", { name: /Latest on main/ });
+  await expect.element(latest).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("tab", { name: "Commits" }))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "File actions" }).click();
+  await expect
+    .element(page.getByRole("menuitem", { name: "Copy path" }))
+    .toBeVisible();
+  expect(page.getByRole("menuitem").elements()).toHaveLength(2);
+});
+
+test("the mobile repository description stays in place from Files through commit detail", async () => {
+  await page.viewport(390, 800);
+  const description = "Checkout flow for the storefront, built by an agent";
+  const screen = await render(
+    <Artifacts
+      defaultLocation={{ repo: "shop" }}
+      repo={async () => ({ name: "shop", description })}
+      tree={async () => [{ name: "src", type: "tree" }]}
+      commits={async () => ({
+        items: [
+          {
+            hash: "b".repeat(40),
+            message: "Update checkout",
+            author: { name: "Maya Chen", email: "maya@example.com" },
+            committedAt: "2026-01-01T00:00:00Z",
+          },
+        ],
+      })}
+    />,
+  );
+  const summary = screen.getByText(description);
+  const commits = screen.getByRole("tab", { name: "Commits" });
+  const branch = screen.getByRole("button", { name: "Branch or tag: main" });
+  await expect.element(summary).toBeVisible();
+  const top = commits.element().getBoundingClientRect().top;
+  await commits.click();
+  const entry = screen.getByRole("button", { name: "Update checkout" });
+  await expect.element(entry).toBeVisible();
+  await expect
+    .poll(() => branch.element().getBoundingClientRect().width)
+    .toBe(358);
+  await expect.element(summary).toBeVisible();
+  expect(commits.element().getBoundingClientRect().top).toBe(top);
+  await entry.click();
+  await expect
+    .element(screen.getByRole("heading", { name: "Update checkout" }))
+    .toBeVisible();
+  expect(branch.element().getBoundingClientRect().width).toBe(358);
+  await expect.element(summary).toBeVisible();
+  expect(commits.element().getBoundingClientRect().top).toBe(top);
+});
+
+for (const width of [639, 640]) {
+  test(
+    "the branch picker expands on Commits and contracts on Files at " +
+      width +
+      "px",
+    async () => {
+      await page.viewport(920, 780);
+      const mobile = width < 640;
+      const ref = "feature/" + "nested-".repeat(20) + "STAGING";
+      const screen = await render(
+        <div style={{ width }}>
+          <Artifacts
+            defaultLocation={{ repo: "shop", ref }}
+            tree={async () => [{ name: "src", type: "tree" }]}
+            refs={async () => ({
+              defaultBranch: "main",
+              branches: [ref, "main"].map((name) => ({
+                name,
+                hash: "a".repeat(40),
+              })),
+              tags: [],
+            })}
+            commits={async () => ({ items: [] })}
+          />
+        </div>,
+      );
+      const picker = screen.getByRole(mobile ? "button" : "combobox", {
+        name: /Branch or tag:/,
+      });
+      const fileControl = screen.getByRole("button", {
+        name: mobile ? "Files: shop" : "Expand file sidebar",
+      });
+      await expect.element(fileControl).toBeVisible();
+      await expect.element(picker).toBeVisible();
+      const button = picker.element() as HTMLElement;
+      const bounds = () => button.getBoundingClientRect();
+      const before = bounds();
+      const control = fileControl.element().getBoundingClientRect();
+      expect(before.width).toBe(before.height);
+      expect(button.innerText).toBe("");
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        expect(getComputedStyle(button).transitionProperty).toContain("width");
+      }
+      await screen.getByRole("tab", { name: "Commits" }).click();
+      await expect.element(fileControl).not.toBeInTheDocument();
+      await expect
+        .poll(() => bounds().width)
+        .toBe(mobile ? control.right - before.left : 176);
+      expect(picker.element()).toBe(button);
+      expect(bounds().left).toBe(mobile ? before.left : control.left);
+      await expect.poll(() => filenameFits(button, "STAGING")).toBe(true);
+      await picker.click();
+      await page
+        .getByRole(mobile ? "button" : "option", { name: /^main/ })
+        .click();
+      await expect.element(picker).toHaveAccessibleName("Branch or tag: main");
+      await expect
+        .element(screen.getByRole("tab", { name: "Commits" }))
+        .toHaveAttribute("aria-selected", "true");
+      await screen.getByRole("tab", { name: "Files" }).click();
+      await expect.element(fileControl).toBeVisible();
+      await expect.poll(() => bounds().width).toBe(before.width);
+      expect(bounds().left).toBe(before.left);
+      expect(button.innerText).toBe("");
+      expect(picker.element()).toBe(button);
+      expect(fileControl.element().getBoundingClientRect().width).toBe(
+        control.width,
+      );
+    },
+  );
+}
+
+test("history rows show dates from 640px and keep them in the compact commit detail", async () => {
+  await page.viewport(900, 720);
+  const screen = await render(
+    <div style={{ width: 640 }}>
+      <Artifacts
+        defaultLocation={{ repo: "site", tab: "commits" }}
+        commits={async () => ({
+          items: [
+            {
+              hash: "a".repeat(40),
+              message: "Fix navigation",
+              author: { name: "Maya Chen", email: "maya@example.com" },
+              committedAt: "2026-01-01T00:00:00Z",
+            },
+          ],
+        })}
+      />
+    </div>,
+  );
+  const date = screen.getByText(/^committed /);
+  await expect.element(date).toBeVisible();
+  const panel = date.element().closest("[data-artifacts-root]")!.parentElement!;
+  panel.style.width = "639px";
+  await expect.element(date).not.toBeVisible();
+  await screen.getByRole("button", { name: "Fix navigation" }).click();
+  await expect
+    .element(screen.getByRole("heading", { name: "Fix navigation" }))
+    .toBeVisible();
+  await expect.element(date).toBeVisible();
+});
+
 test("an index error stacks retry above the folder links and leaves the README in place", async () => {
   await page.viewport(1100, 780);
   const paths = vi
@@ -227,14 +550,17 @@ test("the narrow desktop at 640px starts closed and keeps a separate sidebar cho
   const trail = screen.getByRole("navigation", { name: "Path" });
   await expect.element(expand).toHaveAttribute("aria-expanded", "false");
   await expect.element(sidebar).not.toBeInTheDocument();
-  await expect.element(trail).not.toBeInTheDocument();
+  await expect.element(trail).toBeVisible();
+  await expect
+    .element(trail.getByRole("button", { name: "Parent folders" }))
+    .toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Clone" }))
     .toBeVisible();
   expect(element).not.toBeVisible();
   const branch = screen.getByRole("combobox", { name: "Branch or tag: main" });
   await expect.element(branch).toBeVisible();
-  expect(branch.element().textContent).toBe("");
+  expect(branch.element().getBoundingClientRect().width).toBe(26);
   // Both secondary buttons have the same outline, drawn by Kumo's ring.
   expect(getComputedStyle(expand.element()).boxShadow).toBe(
     getComputedStyle(branch.element()).boxShadow,
@@ -254,7 +580,7 @@ test("the narrow desktop at 640px starts closed and keeps a separate sidebar cho
   container.style.width = "767.75px";
   await expect.element(expand).toBeVisible();
   await expect.element(branch).toBeVisible();
-  expect(branch.element().textContent).toBe("");
+  expect(branch.element().getBoundingClientRect().width).toBe(26);
   await expand.click();
   await expect.element(sidebar).toBeVisible();
   await expect.poll(() => paths.mock.calls.length).toBe(1);
@@ -310,7 +636,7 @@ test("the desktop branch name stays visible beside the sidebar toggle and file s
     />,
   );
   const picker = screen.getByRole("combobox", { name: "Branch or tag" });
-  await expect.element(picker).toHaveTextContent(ref);
+  await expect.poll(() => filenameFits(picker.element(), "ation")).toBe(true);
   await expect
     .element(picker)
     .toHaveAttribute("title", "Branch or tag: " + ref);
@@ -326,7 +652,7 @@ test("the desktop branch name stays visible beside the sidebar toggle and file s
   );
 
   await screen.getByRole("button", { name: "Find a file by name" }).click();
-  await expect.element(picker).toHaveTextContent(ref);
+  await expect.poll(() => filenameFits(picker.element(), "ation")).toBe(true);
   const bar = picker.element().closest('[data-artifacts-part="path-bar"]')!;
   expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth);
   await picker.click();
@@ -460,7 +786,7 @@ test("a long branch and nested folders never take space from the mobile filename
   const branch = screen.getByRole("button", { name: "Branch or tag: " + ref });
   const files = screen.getByRole("button", { name: "Files: " + file });
   await expect.element(branch).toBeVisible();
-  expect(branch.element().textContent).toBe("");
+  expect(branch.element().getBoundingClientRect().width).toBe(40);
   expect(files.element().textContent).toBe("button.tsx");
   expect(files.element().getBoundingClientRect().width).toBeGreaterThan(275);
   await branch.click();
@@ -495,14 +821,170 @@ test("recovery actions fit a compact card even with an unbroken repository name"
   }
 });
 
-test("the compact filter and confirmation controls don't shift the next row", async () => {
+for (const routed of [true, false]) {
+  test(
+    "the primary repository action uses Kumo " +
+      (routed ? "LinkButton" : "Button"),
+    async () => {
+      await page.viewport(390, 800);
+      const change = vi.fn();
+      const screen = await render(
+        <Artifacts
+          repos={async () => ({ items: [] })}
+          {...(routed
+            ? { getHref: () => "/create", onCreateRepo: vi.fn() }
+            : { onImportRepo: vi.fn() })}
+          onLocationChange={change}
+        />,
+      );
+      const action = screen.getByRole(routed ? "link" : "button", {
+        name: routed ? "New repository" : "Import repository",
+      });
+      await expect.element(action).toBeVisible();
+      expect(action.element().getAttribute("data-kumo-component")).toBe(
+        routed ? "LinkButton" : "Button",
+      );
+      const style = getComputedStyle(action.element());
+      expect(
+        style.backgroundColor !== "rgba(0, 0, 0, 0)" ||
+          style.backgroundImage !== "none",
+      ).toBe(true);
+      await action.click();
+      expect(change.mock.calls[0]?.[0]).toEqual(
+        routed ? { view: "create" } : { view: "create", mode: "import" },
+      );
+    },
+  );
+}
+
+test("folder-only loaders keep file navigation available on both sides of 640px", async () => {
+  await page.viewport(960, 760);
+  const tree = vi.fn(async () =>
+    ["pricing.ts", "stripe.ts"].map((name) => ({
+      name,
+      type: "blob" as const,
+    })),
+  );
+  const screen = await render(
+    <div style={{ width: 639 }}>
+      <Artifacts
+        defaultLocation={{ repo: "store", file: "src/lib/pricing.ts" }}
+        tree={tree}
+        file={async ({ path }) => ({ path, file: { contents: path } })}
+      />
+    </div>,
+  );
+  const files = screen.getByRole("button", {
+    name: "Files: src/lib/pricing.ts",
+  });
+  const trail = screen.getByRole("navigation", { name: "Path" });
+  const sidebar = screen.getByRole("button", { name: "Expand file sidebar" });
+  await expect.element(files).toBeVisible();
+  await expect.element(trail).not.toBeInTheDocument();
+  await expect.element(sidebar).not.toBeInTheDocument();
+  const container = files
+    .element()
+    .closest("[data-artifacts-root]")!.parentElement!;
+  expect(tree).not.toHaveBeenCalled();
+  await files.click();
+  const sheet = page.getByRole("dialog", { name: "Files" });
+  await expect
+    .element(sheet.getByRole("button", { name: "src" }))
+    .toBeVisible();
+  await sheet.getByRole("button", { name: "stripe.ts" }).click();
+  expect(tree).toHaveBeenCalledWith(
+    expect.objectContaining({ path: "src/lib" }),
+    expect.anything(),
+  );
+  await expect
+    .element(screen.getByRole("button", { name: "Files: src/lib/stripe.ts" }))
+    .toBeVisible();
+  container.style.width = "640px";
+  await expect.element(trail).toBeVisible();
+  await expect
+    .element(trail.getByRole("button", { name: "lib" }))
+    .toBeVisible();
+  await expect.element(sidebar).toHaveAttribute("aria-expanded", "false");
+  await sidebar.click();
+  const folder = screen.getByRole("navigation", { name: "Files" });
+  await expect
+    .element(folder.getByRole("button", { name: "pricing.ts" }))
+    .toBeVisible();
+  await folder.getByRole("button", { name: "pricing.ts" }).click();
+  await expect
+    .poll(() => (trail.element() as HTMLElement).innerText)
+    .toContain("pricing.ts");
+}, 10000);
+
+test("token rows lead with the ID on phones and keep the desktop layout at 640px", async () => {
+  await page.viewport(900, 760);
+  const id = "tok_3109c55e8f21";
+  const longId = "tok_" + "a".repeat(64);
+  const screen = await render(
+    <div style={{ width: 390 }}>
+      <Artifacts
+        namespace={["acme-agents", "acme-sites"]}
+        defaultLocation={{
+          repo: "shop",
+          namespace: "acme-sites",
+          tab: "tokens",
+        }}
+        onRevokeToken={vi.fn()}
+        tokens={async () =>
+          [id, longId].map((value) => ({
+            id: value,
+            state: "active" as const,
+            scope: "read" as const,
+            created_at: "2026-01-01",
+            expires_at: "2027-01-01",
+          }))
+        }
+      />
+    </div>,
+  );
+  const identity = screen.getByText(id, { exact: true });
+  await expect.element(identity).toBeVisible();
+  const row = identity.element().closest("li")!;
+  const title = screen.getByRole("heading", { name: "shop" });
+  const namespace = screen.getByText("acme-sites", { exact: true });
+  await expect.element(namespace).toBeVisible();
+  expect(
+    namespace.element().getBoundingClientRect().bottom,
+  ).toBeLessThanOrEqual(title.element().getBoundingClientRect().top);
+  expect(row.innerText).toMatch(
+    /^tok_3109c55e8f21\s*Active\s*Read-only · Expires/,
+  );
+  const panel = row.closest("[data-artifacts-root]")!.parentElement!;
+  panel.style.width = "320px";
+  const longRow = screen
+    .getByText(longId, { exact: true })
+    .element()
+    .closest("li")!;
+  expect(longRow.scrollWidth).toBeLessThanOrEqual(longRow.clientWidth);
+  expect(longRow.innerText).toContain(longId);
+  panel.style.width = "640px";
+  await expect.element(namespace).not.toBeVisible();
+  const action = screen.getByRole("button", { name: "Revoke token " + id });
+  await expect.element(action).toBeVisible();
+  expect(row.innerText).toContain("Created");
+  expect(identity.element().getBoundingClientRect().left).toBeGreaterThan(
+    screen.getByText("Active").first().element().getBoundingClientRect().right,
+  );
+});
+
+test("the compact filter and token sheet keep rows stable and confirm the exact token", async () => {
   await page.viewport(320, 700);
+  const revoke = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Try later"))
+    .mockResolvedValueOnce(undefined);
   const screen = await render(
     <div style={{ width: 296 }}>
       <Artifacts
         repos={async () => ({ items: [{ name: "site" }] })}
         onCreateRepo={vi.fn()}
-        onRevokeToken={vi.fn()}
+        onRevokeToken={revoke}
+        namespace="acme"
         tokens={async () =>
           ["first", "second"].map((id) => ({
             id,
@@ -528,17 +1010,48 @@ test("the compact filter and confirmation controls don't shift the next row", as
     .getByRole("dialog")
     .getByRole("button", { name: "Tokens" })
     .click();
-  const revoke = screen.getByRole("button", { name: "Revoke", exact: true });
-  await expect.element(revoke.nth(1)).toBeVisible();
-  const second = revoke.nth(1).element();
-  const before = second.getBoundingClientRect().top;
-  await revoke.first().click();
-  const confirm = screen.getByRole("button", { name: "Revoke token" });
-  const badge = screen.getByText("Active").first();
-  expect(confirm.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
-    badge.element().getBoundingClientRect().bottom,
+  const first = screen.getByRole("button", { name: "Actions for token first" });
+  const second = screen.getByRole("button", {
+    name: "Actions for token second",
+  });
+  await expect.element(second).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /^Revoke/ }))
+    .not.toBeInTheDocument();
+  const before = second.element().getBoundingClientRect().top;
+  const token = first.element().closest("li")!;
+  expect(token.innerText).toContain("first");
+  expect(token.innerText).toContain("Expires");
+  const icons = [...token.querySelectorAll("svg")].filter(
+    (icon) => icon.getClientRects().length,
   );
-  expect(second.getBoundingClientRect().top).toBe(before);
+  expect(icons).toHaveLength(1);
+  expect(icons[0]?.closest("button")).toBe(first.element());
+  await first.click();
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog.getByText("acme/site")).toBeVisible();
+  await dialog.getByRole("button", { name: "Revoke token" }).click();
+  expect(revoke).not.toHaveBeenCalled();
+  await dialog.getByRole("button", { name: "Keep" }).click();
+  await expect.element(first).toHaveFocus();
+  expect(second.element().getBoundingClientRect().top).toBe(before);
+  await second.click();
+  await dialog.getByRole("button", { name: "Revoke token" }).click();
+  const confirm = dialog.getByRole("button", { name: "Revoke token second" });
+  await expect
+    .element(dialog.getByText("second", { exact: true }))
+    .toBeVisible();
+  await confirm.click();
+  await expect.element(dialog.getByText("Try later")).toBeVisible();
+  await confirm.click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(revoke).toHaveBeenCalledTimes(2);
+  expect(revoke).toHaveBeenLastCalledWith("second", {
+    repo: "site",
+    namespace: "acme",
+  });
+  await expect.element(first).toBeVisible();
+  await expect.element(second).not.toBeInTheDocument();
 }, 10000);
 
 for (const action of ["Fork", "Clone", "Delete repository"]) {
@@ -569,7 +1082,7 @@ for (const action of ["Fork", "Clone", "Delete repository"]) {
       await userEvent.keyboard("{Enter}");
       const next = page.getByRole(
         action === "Delete repository" ? "alertdialog" : "dialog",
-        { name: /site/ },
+        { name: action === "Delete repository" ? action : /site/ },
       );
       await expect.element(next).toBeVisible();
       // Focus restoration runs when the outgoing popup finishes its animation.
@@ -587,3 +1100,153 @@ for (const action of ["Fork", "Clone", "Delete repository"]) {
     10000,
   );
 }
+test("long mobile file details and the copy hint stay inside the sheet", async () => {
+  await page.viewport(320, 700);
+  const path =
+    "src/components/checkout/internationalization/preferences/payment-method-reconciliation-implementation-guide.test.md";
+  const screen = await render(
+    <Artifacts
+      defaultLocation={{ repo: "shop", file: path }}
+      paths={async () => [path]}
+      file={async () => ({ path, file: { contents: "# Payment" } })}
+    />,
+  );
+  await expect
+    .element(screen.getByRole("heading", { name: "Payment" }))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Repository actions" }).click();
+  const dialog = page.getByRole("dialog", { name: "Repository actions" });
+  const hint = dialog.getByRole("button", { name: /Copy path/ });
+  await expect.element(hint).toBeVisible();
+  await expect.poll(() => filenameFits(hint.element(), ".test.md")).toBe(true);
+  const section = hint.element().closest("ul")!;
+  await expect
+    .poll(() => filenameFits(section.firstElementChild!, ".test.md"))
+    .toBe(true);
+  expect(hint.element().getBoundingClientRect().right).toBeLessThanOrEqual(320);
+  expect(section.innerText).toContain("1 line");
+});
+
+for (const width of [390, 768]) {
+  test("similar refs show distinct endings at " + width + "px", async () => {
+    await page.viewport(width, 760);
+    const prefix =
+      "feature/checkout-internationalization-and-locale-preferences-";
+    const branches = ["STAGING", "PREVIEW"].map((suffix) => ({
+      name: prefix + suffix,
+      hash: "a".repeat(40),
+    }));
+    const screen = await render(
+      <Artifacts
+        defaultLocation={{ repo: "shop", ref: prefix + "PREVIEW" }}
+        refs={async () => ({ defaultBranch: "main", branches, tags: [] })}
+      />,
+    );
+    const desktop = width >= 640;
+    const picker = screen.getByRole(desktop ? "combobox" : "button", {
+      name: /Branch or tag/,
+    });
+    await picker.click();
+    for (const suffix of ["STAGING", "PREVIEW"]) {
+      const option = page.getByRole(desktop ? "option" : "button", {
+        name: new RegExp(prefix + suffix),
+      });
+      await expect.element(option).toBeVisible();
+      await expect
+        .poll(() => filenameFits(option.element(), suffix))
+        .toBe(true);
+      expect(option.element().scrollWidth).toBeLessThanOrEqual(
+        option.element().clientWidth + 1,
+      );
+    }
+    if (desktop) expect(filenameFits(picker.element(), "PREVIEW")).toBe(true);
+    await userEvent.keyboard("{Escape}");
+  });
+}
+
+test("opening a repository keeps the header in view and wraps README prose without wrapping code blocks", async () => {
+  await page.viewport(390, 740);
+  const text = "0b945ed7f4a16d2c".repeat(7);
+  const contents = [
+    "# " + text,
+    "",
+    text,
+    "",
+    "[" + text + "](https://example.com)",
+    "",
+    "```",
+    text,
+    "```",
+    ...Array(100).fill("\nMore details"),
+  ].join("\n");
+  const screen = await render(
+    <div style={{ paddingTop: 120 }}>
+      <Artifacts
+        repos={async () => ({
+          items: [{ name: "store", last_push_at: "2026-01-01" }],
+        })}
+        tree={async () => [{ name: "README.md", type: "blob" }]}
+        paths={async () => ["README.md"]}
+        file={async () => ({ path: "README.md", file: { contents } })}
+      />
+    </div>,
+  );
+  const row = screen.getByRole("button", { name: /store/ });
+  await expect.element(row).toBeVisible();
+  expect((row.element() as HTMLElement).innerText).not.toContain("Pushed");
+  await row.click();
+  const title = screen.getByRole("heading", { name: "store" });
+  await expect.element(title).toHaveFocus();
+  const article = screen.getByRole("article");
+  await expect.element(article).toBeVisible();
+  expect(title.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    120,
+  );
+  const body = article.element();
+  for (const node of body.querySelectorAll("h1, p"))
+    expect(node.scrollWidth).toBeLessThanOrEqual(node.clientWidth + 1);
+  const code = body.querySelector("pre")!;
+  expect(code.scrollWidth).toBeGreaterThan(code.clientWidth);
+  expect(getComputedStyle(code).overflowX).toBe("auto");
+});
+
+test("a long qualified repository appears once in the delete dialog, with reachable controls", async () => {
+  await page.viewport(320, 650);
+  const name = "r".repeat(256);
+  const screen = await render(
+    <Artifacts
+      defaultLocation={{ repo: name }}
+      namespace="acme"
+      onDeleteRepo={vi.fn()}
+    />,
+  );
+  await screen.getByRole("button", { name: "Repository actions" }).click();
+  const choice = page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Delete repository" });
+  await expect.element(choice).toBeEnabled();
+  choice.element().focus();
+  await userEvent.keyboard("{Enter}");
+  const dialog = page.getByRole("alertdialog", { name: "Delete repository" });
+  const field = dialog.getByRole("textbox", {
+    name: "Type the full name to confirm",
+  });
+  const remove = dialog.getByRole("button", { name: "Delete repository" });
+  await expect.element(field).toBeVisible();
+  expect((dialog.element() as HTMLElement).innerText.split(name)).toHaveLength(
+    2,
+  );
+  expect(remove.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    650,
+  );
+  await page.viewport(320, 340);
+  await field.fill(name);
+  await expect.element(remove).toBeDisabled();
+  await field.fill("acme/" + name);
+  await expect.element(remove).toBeEnabled();
+  remove.element().scrollIntoView({ block: "nearest" });
+  await expect
+    .poll(() => remove.element().getBoundingClientRect().bottom)
+    .toBeLessThanOrEqual(340);
+  await userEvent.keyboard("{Escape}");
+});

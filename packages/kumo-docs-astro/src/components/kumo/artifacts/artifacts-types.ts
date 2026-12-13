@@ -411,8 +411,8 @@ export interface ArtifactsLoaders {
   /** Every file path at `location.ref`. Loaded when the sidebar, file sheet or finder needs it. */
   paths?: ArtifactsLoader<readonly string[], ArtifactsRefArgs>;
   /**
-   * History at `location.ref`, newest first. Shows the Commits tab and the
-   * head commit over the file list. Later pages use the newest commit's hash
+   * History at `location.ref`, newest first. Enables the Commits tab.
+   * Loaded when the user opens history. Later pages use the newest commit's hash
    * as `ref`, so a push while paging does not repeat commits.
    */
   commits?: ArtifactsListLoader<ArtifactsCommit, ArtifactsRefArgs>;

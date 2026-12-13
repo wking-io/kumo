@@ -37,6 +37,7 @@ import {
 import {
   ArtifactsCloneButton,
   ArtifactsForkButton,
+  ArtifactsRepoMenu,
 } from "../kumo/artifacts/artifacts-actions";
 import {
   LabelsContext,
@@ -575,12 +576,21 @@ export function ArtifactsRenderersDemo() {
 
 const FRENCH: Partial<ArtifactsLabels> = {
   files: "Fichiers",
-  deleteInstruction: (button) => <>Saisissez {button} pour confirmer</>,
+  deleteConfirmLabel: "Saisissez le nom complet pour confirmer",
   commits: "Commits",
   tokens: "Jetons",
   clone: "Cloner",
   fork: "Dupliquer",
   findFile: "Trouver un fichier",
+  fileActions: "Actions du fichier",
+  repositoryActions: "Actions du dépôt",
+  view: "Affichage",
+  preview: "Aperçu",
+  showPreview: "Afficher l’aperçu",
+  showCode: "Afficher le code",
+  lines: (count) => `${count} ligne${count > 1 ? "s" : ""}`,
+  copyPath: "Copier le chemin",
+  download: "Télécharger",
   backToRepositories: "Retour aux dépôts",
   loadMore: "Charger plus",
   browseFiles: "Parcourir les fichiers",
@@ -630,7 +640,16 @@ export function ArtifactsComposedDemo() {
             <div className="grid gap-4 md:grid-cols-[1fr_16rem]">
               <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-kumo-hairline bg-kumo-base">
                 <ArtifactsRepoHeader
-                  actions={<ArtifactsCloneButton variant="primary" size="sm" />}
+                  actions={
+                    <>
+                      <ArtifactsRepoMenu className="@min-[640px]/artifacts:hidden" />
+                      <ArtifactsCloneButton
+                        variant="primary"
+                        size="sm"
+                        className="@max-[640px]/artifacts:hidden"
+                      />
+                    </>
+                  }
                 />
                 <ArtifactsRepoTabs />
                 <ArtifactsPathBar />

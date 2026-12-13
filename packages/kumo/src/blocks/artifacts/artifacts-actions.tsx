@@ -30,15 +30,25 @@ import { Loader } from "../../components/loader";
 import { Popover } from "../../components/popover";
 import { cn } from "../../utils/cn";
 import { useActionLifetime, useArtifactsView } from "./artifacts-context";
-import { repoPath } from "./artifacts-data";
-import { canDownload, downloadFile } from "./artifacts-files";
-import { SHEET_ROW_CLASSES, useCopyText } from "./artifacts-shared";
+import {
+  canDownload,
+  downloadFile,
+  FileDetails,
+  useDisplayedFilePath,
+  useFileView,
+} from "./artifacts-files";
+import {
+  ArtifactsFileLabel,
+  SHEET_ROW_CLASSES,
+  useCopyText,
+} from "./artifacts-shared";
 import type {
   ArtifactsNewToken,
   ArtifactsRepo,
   ArtifactsTokenScope,
 } from "./artifacts-types";
 import {
+  baseName,
   defaultCloneCommands,
   httpsRemote,
   NAME_MAX_LENGTH,
@@ -138,18 +148,25 @@ type RepoDialog = "actions" | "clone" | "fork" | "delete";
 /**
  * The ⋮ menu: Fork and Delete (with `onForkRepo`, `onDeleteRepo`), each
  * opening a dialog. Below 640px the same button opens an action sheet instead:
- * Clone (with `onCreateToken`), Fork and Tokens, then Copy path and Download
- * for the open file, then Delete.
+ * Clone (with `onCreateToken`), Fork and Tokens, then the open file’s
+ * alternate view, Copy path and Download, then Delete.
  */
 export function ArtifactsRepoMenu({ className }: { className?: string }) {
-  const { location, props, labels, repoState } = useArtifactsView();
+  const { location, props, labels, queries, toolbarMode } = useArtifactsView();
+  const path = useDisplayedFilePath();
   const [menuOpen, setMenuOpen] = useState(false);
   const [dialog, setDialog] = useState<RepoDialog | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const mobile = toolbarMode === "mobile";
+  // Portaled actions can outlive a hidden trigger when a panel is resized.
+  useEffect(() => {
+    if (mobile) setMenuOpen(false);
+    else setDialog((current) => (current === "actions" ? null : current));
+  }, [mobile]);
   if (!location) return null;
   const hasClone = Boolean(props.onCreateToken);
   const hasDesktopActions = Boolean(props.onForkRepo || props.onDeleteRepo);
-  const hasOpenFile = repoState.openFile !== undefined;
+  const hasOpenFile = Boolean(path && queries.file?.data);
   const hasPhoneActions =
     hasDesktopActions || hasClone || Boolean(props.tokens) || hasOpenFile;
   if (!hasPhoneActions) return null;
@@ -246,7 +263,7 @@ export function ArtifactsRepoMenu({ className }: { className?: string }) {
 }
 
 /** One row of the phone action sheet. */
-function SheetAction({
+export function SheetAction({
   icon: Icon,
   label,
   hint,
@@ -283,7 +300,10 @@ function SheetAction({
         <span className="grid min-w-0 flex-1">
           <span className="truncate">{label}</span>
           {hint && (
-            <span className="truncate text-sm text-kumo-subtle">{hint}</span>
+            <ArtifactsFileLabel
+              name={hint}
+              className="text-sm text-kumo-subtle"
+            />
           )}
         </span>
       </button>
@@ -297,12 +317,10 @@ function RepoActionRows({
 }: {
   choose: (next: RepoDialog | null) => void;
 }) {
-  const { queries, location, props, labels, navigate, repoState } =
-    useArtifactsView();
-  const file = repoState.openFile;
-  const { copy, copied, fallback } = useCopyText(
-    file ? repoPath(file.path) : "",
-  );
+  const { queries, location, props, labels, navigate } = useArtifactsView();
+  const path = useDisplayedFilePath();
+  const { data: file, alternate } = useFileView(path);
+  const { copy, copied, fallback } = useCopyText(path ?? "");
   if (!location) return null;
   const groups: ReactNode[] = [];
   const canClone = Boolean(props.onCreateToken);
@@ -342,11 +360,33 @@ function RepoActionRows({
   }
   if (file) {
     groups.push(
-      <ul key="file" className="m-0 list-none p-0">
+      <ul
+        key="file"
+        className="m-0 min-w-0 list-none p-0 [contain:inline-size]"
+      >
+        <li className="grid min-w-0 gap-0.5 py-1 text-xs text-kumo-subtle">
+          <ArtifactsFileLabel
+            name={baseName(file.path)}
+            className="font-medium"
+          />
+          <span>
+            <FileDetails file={file} />
+          </span>
+        </li>
+        {alternate && (
+          <SheetAction
+            icon={alternate.icon}
+            label={alternate.label}
+            onClick={() => {
+              choose(null);
+              alternate.onClick();
+            }}
+          />
+        )}
         <SheetAction
           icon={copied ? CheckIcon : CopyIcon}
           label={copied ? labels.copied : labels.copyPath}
-          hint={repoPath(file.path)}
+          hint={file.path}
           onClick={copy}
         />
         {canDownload(file) && (
@@ -384,9 +424,13 @@ function RepoActionRows({
   );
 }
 
+function cloneScope(allowWriteTokens?: boolean): ArtifactsTokenScope {
+  return allowWriteTokens ? "write" : "read";
+}
+
 /** Clone in a LayerDialog: a bottom sheet on phones. */
 function CloneSheet({ open, onOpenChange, finalFocus }: ActionDialogProps) {
-  const { location, labels } = useArtifactsView();
+  const { location, labels, props } = useArtifactsView();
   return (
     <LayerDialog open={open} onOpenChange={onOpenChange}>
       <LayerDialog.Content finalFocus={finalFocus}>
@@ -394,7 +438,7 @@ function CloneSheet({ open, onOpenChange, finalFocus }: ActionDialogProps) {
           {labels.cloneTitle(location?.repo ?? "")}
         </LayerDialog.Title>
         <LayerDialog.Description>
-          {labels.cloneDescription}
+          {labels.cloneDescription(cloneScope(props.allowWriteTokens))}
         </LayerDialog.Description>
         <LayerDialog.Body>
           <div className="grid gap-3.5">{open && <CloneBody size="lg" />}</div>
@@ -514,8 +558,9 @@ function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const name = location?.repo ?? "";
-  const { copy, copied, resetCopy, fallback } = useCopyText(name);
-  const isConfirmed = confirmationInput === name && name.length > 0;
+  const identity = target?.namespace ? target.namespace + "/" + name : name;
+  const { copy, copied, resetCopy, fallback } = useCopyText(identity);
+  const isConfirmed = confirmationInput === identity && name.length > 0;
 
   const reset = () => {
     setConfirmationInput("");
@@ -552,11 +597,9 @@ function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
       }}
     >
       <Dialog className="p-0" finalFocus={finalFocus}>
-        <div className="flex items-center justify-between gap-2 border-b border-kumo-line px-6 py-4">
+        <div className="flex items-center justify-between gap-2 border-b border-kumo-line px-4 py-3 sm:px-6 sm:py-4">
           <Dialog.Title className="m-0 min-w-0 truncate text-lg font-semibold text-kumo-default">
-            {labels.deleteTitle(
-              target?.namespace ? `${target.namespace}/${name}` : name,
-            )}
+            {labels.deleteRepository}
           </Dialog.Title>
           <Dialog.Close
             render={({
@@ -581,7 +624,7 @@ function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
 
         {fallback}
         <form onSubmit={remove}>
-          <div className="flex flex-col gap-4 p-6">
+          <div className="flex flex-col gap-3 p-4 sm:gap-4 sm:p-6">
             <div className="flex flex-col gap-2">
               {error && (
                 <Banner
@@ -597,35 +640,29 @@ function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
             </div>
 
             <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-1.5 text-base">
-                <span className="min-w-0 break-words">
-                  {labels.deleteInstruction(
-                    <button
-                      type="button"
-                      className="group inline max-w-full rounded-md bg-kumo-tint px-2 py-1 font-mono text-sm font-semibold break-all hover:cursor-pointer hover:bg-kumo-fill"
-                      onClick={copy}
-                      aria-label={labels.copyToClipboard(name)}
-                    >
-                      {name}
-                      {copied ? (
-                        <CheckIcon
-                          size={12}
-                          weight="bold"
-                          className="ml-1.5 inline"
-                        />
-                      ) : (
-                        <CopyIcon
-                          size={12}
-                          weight="bold"
-                          className="ml-1.5 inline text-kumo-subtle group-hover:text-kumo-default"
-                        />
-                      )}
-                    </button>,
-                  )}
-                </span>
-              </div>
+              <button
+                type="button"
+                className="flex w-full cursor-pointer items-start gap-2 rounded-md bg-kumo-tint p-2 text-left font-mono text-sm hover:bg-kumo-fill"
+                onClick={copy}
+                aria-label={labels.copyToClipboard(identity)}
+              >
+                <span className="min-w-0 flex-1 break-all">{identity}</span>
+                {copied ? (
+                  <CheckIcon
+                    size={16}
+                    weight="bold"
+                    className="mt-0.5 shrink-0"
+                  />
+                ) : (
+                  <CopyIcon
+                    size={16}
+                    weight="bold"
+                    className="mt-0.5 shrink-0 text-kumo-subtle group-hover:text-kumo-default"
+                  />
+                )}
+              </button>
               <Input
-                placeholder={name}
+                label={labels.deleteConfirmLabel}
                 value={confirmationInput}
                 onChange={(event) => setConfirmationInput(event.target.value)}
                 disabled={pending}
@@ -633,13 +670,12 @@ function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
                 autoCorrect="off"
                 autoCapitalize="off"
                 spellCheck={false}
-                aria-label={labels.deleteConfirmLabel(name)}
                 className="w-full"
               />
             </div>
           </div>
 
-          <div className="flex justify-end gap-3 border-t border-kumo-line px-6 py-4">
+          <div className="flex flex-wrap justify-end gap-2 border-t border-kumo-line px-4 py-3 sm:px-6 sm:py-4">
             <Dialog.Close
               render={(closeProps) => (
                 <Button
@@ -702,7 +738,7 @@ function ClonePanel({
     );
   }
 
-  const activeScope: ArtifactsTokenScope = allowWriteTokens ? "write" : "read";
+  const activeScope = cloneScope(allowWriteTokens);
 
   const copyWithToken = async () => {
     if (minting || !onCreateToken || !target) return;
@@ -929,7 +965,7 @@ export function ArtifactsCloneButton({
                   {labels.cloneTitle(location.repo)}
                 </Popover.Title>
                 <Popover.Description className="m-0 text-xs leading-4 text-kumo-subtle">
-                  {labels.cloneDescription}
+                  {labels.cloneDescription(cloneScope(props.allowWriteTokens))}
                 </Popover.Description>
               </div>
               {popover && <CloneBody />}

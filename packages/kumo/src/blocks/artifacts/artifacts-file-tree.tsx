@@ -132,7 +132,7 @@ function FileListError({
   );
 }
 
-/** A failed full index need not prevent navigation within the current folder. */
+/** The current folder remains browsable with a missing or failed index. */
 function FolderLinks({ onPick }: { onPick?: () => void }) {
   const { queries, location, props, labels, repoState } = useArtifactsView();
   if (!location || !props.tree) return null;
@@ -141,7 +141,7 @@ function FolderLinks({ onPick }: { onPick?: () => void }) {
   if (!tree?.data) {
     if (!tree?.error) return <ArtifactsLoading />;
     // On a folder the main view already shows its load error.
-    return location.file ? (
+    return location.file || onPick ? (
       <FileListError
         title={path ? labels.openFolderFailed(path) : labels.listFilesFailed}
         resource={tree}
@@ -167,7 +167,11 @@ function FolderLinks({ onPick }: { onPick?: () => void }) {
               onClick={onPick}
               onKeyDown={onRowKeyDown}
               data-artifacts-row=""
-              data-shown={target === repoState.readmePath ? "" : undefined}
+              data-shown={
+                target === (location.file ?? repoState.readmePath)
+                  ? ""
+                  : undefined
+              }
               className={cn(
                 onPick ? SHEET_ROW_CLASSES : TREE_ROW_CLASSES,
                 !onPick && "pl-2",
@@ -205,7 +209,7 @@ export interface ArtifactsFileTreeProps {
 /**
  * Every file at the current ref as a tree, for moving between files. The
  * open file's folders start open and it is marked current. Reads `paths`;
- * without it, renders nothing. Up and Down move between rows, Right opens a
+ * without it, lists the current folder using `tree`. Up and Down move between rows, Right opens a
  * folder and Left closes it.
  */
 export function ArtifactsFileTree({
@@ -242,7 +246,7 @@ export function ArtifactsFileTree({
     }
   }, [file, paths]);
 
-  if (!location || !props.paths) return null;
+  if (!location || (!props.paths && !props.tree)) return null;
   const toggle = (path: string, next = !open.has(path)) =>
     setOpen((was) => {
       const set = new Set(was);
@@ -346,7 +350,9 @@ export function ArtifactsFileTree({
       ref={box}
       aria-label={labels.files}
       data-artifacts-part="file-tree"
-      aria-busy={(!paths && !pathIndex?.error) || undefined}
+      aria-busy={
+        Boolean(props.paths && !paths && !pathIndex?.error) || undefined
+      }
       className={cn("overflow-y-auto p-1.5", className)}
     >
       {pathIndex?.error && (
@@ -356,7 +362,7 @@ export function ArtifactsFileTree({
         <ul className="relative m-0 list-none p-0" data-artifacts-rows="">
           {level(tree, "", 0)}
         </ul>
-      ) : pathIndex?.error ? (
+      ) : !props.paths || pathIndex?.error ? (
         <FolderLinks />
       ) : (
         <div aria-hidden className="grid">
@@ -376,7 +382,7 @@ export function ArtifactsFileTree({
  * button showing only the current file or folder name that opens a
  * Kumo `LayerDialog` sheet. The sheet has Find a file on top, the files
  * opened recently, then the open folder's entries; folders drill in, and
- * picking a file closes it. Reads `paths`; without it, renders nothing.
+ * picking a file closes it. Reads `paths`; without it, lists the current folder using `tree`.
  */
 export function ArtifactsFileSheet({ className }: { className?: string }) {
   const { queries, location, props, labels, repoState } = useArtifactsView();
@@ -392,9 +398,10 @@ export function ArtifactsFileSheet({ className }: { className?: string }) {
     setShown(place);
     setOpen(false);
   }
-  if (!location || !props.paths) return null;
+  if (!location || (!props.paths && !props.tree)) return null;
   // A folder shows its README as the open file, so the button names that.
-  const file = location.file ?? repoState.readmePath;
+  const file =
+    location.file ?? (props.paths ? repoState.readmePath : undefined);
   const path = file ?? location.path;
   const name = baseName(path) || location.repo;
   const count = queries.paths?.data?.length;
@@ -444,6 +451,44 @@ export function ArtifactsFileSheet({ className }: { className?: string }) {
   );
 }
 
+function SheetPath({ base, go }: { base: string; go: (path: string) => void }) {
+  const { location, labels } = useArtifactsView();
+  if (!location) return null;
+  const crumbs = base ? base.split("/") : [];
+  return (
+    <nav
+      aria-label={labels.path}
+      className="flex flex-wrap items-center gap-x-1 pt-3 pb-1 text-xs font-medium text-kumo-subtle"
+    >
+      {[location.repo, ...crumbs].map((part, index) => {
+        const target = crumbs.slice(0, index).join("/");
+        const last = index === crumbs.length;
+        return (
+          <span
+            key={target}
+            className="flex min-w-0 items-center gap-x-1 wrap-anywhere"
+          >
+            {index > 0 && <span aria-hidden>/</span>}
+            {last ? (
+              <span aria-current="location" className="text-kumo-default">
+                {part}
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="-my-1.5 cursor-pointer py-1.5 text-kumo-link hover:underline focus-visible:underline focus-visible:outline-none"
+                onClick={() => go(target)}
+              >
+                {part}
+              </button>
+            )}
+          </span>
+        );
+      })}
+    </nav>
+  );
+}
+
 /** Mounted while the sheet is open, so `paths` loads on first open and the sheet starts fresh each time. */
 function FileSheetBody({
   start,
@@ -455,7 +500,7 @@ function FileSheetBody({
   current: string | undefined;
   onPick: () => void;
 }) {
-  const { location, labels, recentFiles } = useArtifactsView();
+  const { location, labels, recentFiles, props, navigate } = useArtifactsView();
   const pathIndex = useFileIndex();
   const paths = pathIndex?.data;
   const known = useMemo(() => new Set(paths), [paths]);
@@ -472,13 +517,22 @@ function FileSheetBody({
   }, [dir]);
   if (!location) return null;
 
-  if (pathIndex?.error && !paths) {
+  if (!props.paths || (pathIndex?.error && !paths)) {
     return (
-      <div className={SHEET_BODY_CLASSES}>
-        <FileListError
-          title={labels.readFileListFailed}
-          resource={pathIndex}
-          showIcon
+      <div className={cn(props.paths && SHEET_BODY_CLASSES)}>
+        {pathIndex?.error && (
+          <FileListError
+            title={labels.readFileListFailed}
+            resource={pathIndex}
+            showIcon
+          />
+        )}
+        <SheetPath
+          base={start}
+          go={(path) => {
+            onPick();
+            navigate({ repo: location.repo, ref: location.ref, path });
+          }}
         />
         <FolderLinks onPick={onPick} />
       </div>
@@ -517,7 +571,6 @@ function FileSheetBody({
     folder = next;
     base = joinPath(base, part);
   }
-  const crumbs = base ? base.split("/") : [];
 
   const fileRow = (path: string, folderPath?: string) => (
     <li key={path}>
@@ -581,36 +634,7 @@ function FileSheetBody({
               <ArtifactsSheetGroup title={labels.recentFiles}>
                 {recent.map((path) => fileRow(path, parentPath(path)))}
               </ArtifactsSheetGroup>
-              <nav
-                aria-label={labels.path}
-                className="flex flex-wrap items-center gap-x-1 pt-3 pb-1 text-xs font-medium text-kumo-subtle"
-              >
-                {[location.repo, ...crumbs].map((part, index) => {
-                  const target = crumbs.slice(0, index).join("/");
-                  const last = index === crumbs.length;
-                  return (
-                    <span key={target} className="flex items-center gap-x-1">
-                      {index > 0 && <span aria-hidden>/</span>}
-                      {last ? (
-                        <span
-                          aria-current="location"
-                          className="text-kumo-default"
-                        >
-                          {part}
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          className="-my-1.5 cursor-pointer py-1.5 text-kumo-link hover:underline focus-visible:underline focus-visible:outline-none"
-                          onClick={() => go(target)}
-                        >
-                          {part}
-                        </button>
-                      )}
-                    </span>
-                  );
-                })}
-              </nav>
+              <SheetPath base={base} go={go} />
               <ul className="m-0 list-none p-0">
                 {folders.map((entry) => (
                   <li key={`d:${entry}`}>

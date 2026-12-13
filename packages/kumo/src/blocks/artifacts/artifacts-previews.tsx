@@ -56,8 +56,12 @@ export function previewByteLimit(
 export function TooLargeToPreview({
   size,
   onShowAnyway,
+  actionLabel,
+  onDownload,
 }: {
   size: number;
+  actionLabel?: string;
+  onDownload?: (() => void) | undefined;
   onShowAnyway: () => void;
 }) {
   const labels = useLabels();
@@ -66,9 +70,16 @@ export function TooLargeToPreview({
       icon={<FileIcon size={32} />}
       title={labels.tooLargeToPreview(formatBytes(size))}
       contents={
-        <Button size="sm" onClick={onShowAnyway}>
-          {labels.showAnyway}
-        </Button>
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button size="sm" onClick={onShowAnyway}>
+            {actionLabel ?? labels.showAnyway}
+          </Button>
+          {onDownload && (
+            <Button size="sm" onClick={onDownload}>
+              {labels.download}
+            </Button>
+          )}
+        </div>
       }
     />
   );
@@ -212,7 +223,7 @@ const MarkdownContent = memo(function MarkdownContent({
   return (
     <article
       className={cn(
-        "px-6 py-5 text-sm leading-relaxed text-kumo-default",
+        "min-w-0 px-6 py-5 text-sm leading-relaxed wrap-anywhere text-kumo-default",
         className,
       )}
     >
@@ -349,7 +360,7 @@ function renderBlocks(
           key={key()}
           // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
           tabIndex={0}
-          className="my-4 overflow-auto rounded-md bg-kumo-recessed p-3 font-mono text-xs leading-5 ring ring-kumo-hairline"
+          className="my-4 overflow-auto rounded-md bg-kumo-recessed p-3 font-mono text-xs leading-5 wrap-normal ring ring-kumo-hairline"
         >
           <code>{code.join("\n")}</code>
         </pre>,
@@ -440,7 +451,7 @@ function renderBlocks(
       blocks.push(
         <div
           key={key()}
-          className="my-4 overflow-x-auto rounded-md ring ring-kumo-hairline"
+          className="my-4 overflow-x-auto rounded-md wrap-normal ring ring-kumo-hairline"
         >
           <Table>
             <Table.Header>

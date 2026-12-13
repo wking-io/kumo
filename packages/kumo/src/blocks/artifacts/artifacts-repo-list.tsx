@@ -7,7 +7,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Badge } from "../../components/badge";
 import { Banner } from "../../components/banner";
-import { Button, buttonVariants } from "../../components/button";
+import { Button } from "../../components/button";
 import { Input } from "../../components/input";
 import { LayerCard } from "../../components/layer-card";
 import { Select } from "../../components/select";
@@ -137,7 +137,12 @@ export function ArtifactsRepoList() {
       data-status={status}
       className="outline-none"
     >
-      <div className={cn(HEADER_CLASSES, "flex-nowrap")}>
+      <div
+        className={cn(
+          HEADER_CLASSES,
+          "flex-nowrap @max-[360px]/artifacts:gap-1.5",
+        )}
+      >
         <h2
           className={cn(
             TITLE_CLASSES,
@@ -180,9 +185,12 @@ export function ArtifactsRepoList() {
                 ? { view: "create", mode: "import" }
                 : { view: "create" }
             }
-            className={buttonVariants({ size: "sm", variant: "primary" })}
+            button={{
+              size: "sm",
+              variant: "primary",
+              icon: <PlusIcon aria-hidden />,
+            }}
           >
-            <PlusIcon aria-hidden />
             {importOnly ? labels.importRepository : labels.newRepository}
           </ArtifactsLink>
         )}
@@ -203,7 +211,7 @@ function RepoRowSkeleton(index: number) {
   const delay = index * 0.08;
   return (
     <div className={ROW_CLASSES}>
-      <span className="mr-4 grid min-w-0 flex-1 gap-0.5 @min-[640px]/artifacts:mr-10">
+      <span className="grid min-w-0 flex-1 gap-0.5 @min-[640px]/artifacts:mr-10">
         <ArtifactsSkeletonText width={width / 2} delay={delay} />
         <ArtifactsSkeletonText size="xs" width={width} delay={delay} />
       </span>
@@ -211,7 +219,7 @@ function RepoRowSkeleton(index: number) {
         size="xs"
         width={100}
         delay={delay}
-        className="w-20 shrink-0"
+        className="w-20 shrink-0 @max-[640px]/artifacts:hidden"
       />
       <ArtifactsSkeletonShape className="size-3.5 rounded-sm" delay={delay} />
     </div>
@@ -265,7 +273,7 @@ function RepoRow({
         )}
       </span>
       <span
-        className="shrink-0 text-xs whitespace-nowrap text-kumo-subtle"
+        className="shrink-0 text-xs whitespace-nowrap text-kumo-subtle @max-[640px]/artifacts:hidden"
         suppressHydrationWarning
       >
         {repo.last_push_at

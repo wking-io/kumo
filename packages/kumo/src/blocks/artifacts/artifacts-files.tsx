@@ -1,5 +1,8 @@
 import {
   CheckIcon,
+  CodeIcon,
+  DotsThreeVerticalIcon,
+  EyeIcon,
   CopyIcon,
   DownloadSimpleIcon,
   FileIcon,
@@ -20,10 +23,10 @@ import {
 } from "react";
 import { Badge } from "../../components/badge";
 import { Button } from "../../components/button";
+import { DropdownMenu } from "../../components/dropdown";
 import { Tabs } from "../../components/tabs";
 import { cn } from "../../utils/cn";
 import { CodeView } from "./artifacts-code";
-import { ArtifactsAuthorLabel, ArtifactsAvatar } from "./artifacts-commits";
 import {
   ArtifactsLink,
   useArrivalFocus,
@@ -40,7 +43,6 @@ import {
   TooLargeToPreview,
   usePreviews,
 } from "./artifacts-previews";
-import { useCurrentRef } from "./artifacts-refs";
 import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
@@ -61,22 +63,14 @@ import {
   statusOf,
   useCopyText,
 } from "./artifacts-shared";
-import type {
-  ArtifactsFile,
-  ArtifactsLocation,
-  ArtifactsTreeEntry,
-} from "./artifacts-types";
+import type { ArtifactsFile, ArtifactsTreeEntry } from "./artifacts-types";
 import {
   baseName,
   findPaths,
   formatBytes,
   joinPath,
   parentPath,
-  refLabel,
-  shortHash,
   splitLines,
-  subject,
-  toMillis,
 } from "./artifacts-utils";
 
 /** Folders show this many entries, then "Show all". */
@@ -84,34 +78,9 @@ const MAX_ENTRIES = 1000;
 /** The default viewer shows this many lines, then "Show all". */
 const MAX_LINES = 5000;
 
-/** A relative time; the server and the browser may disagree by a tick. */
-function TimeAgo({
-  time,
-  compact = false,
-  className,
-}: {
-  time: string | number;
-  compact?: boolean;
-  className?: string;
-}) {
-  const labels = useLabels();
-  const ms = toMillis(time);
-  return (
-    <time
-      dateTime={Number.isNaN(ms) ? undefined : new Date(ms).toISOString()}
-      className={className}
-      suppressHydrationWarning
-    >
-      {compact ? labels.shortTimeAgo(ms) : labels.timeAgo(ms)}
-    </time>
-  );
-}
-
 /** A section heading inside the card, after the reference's `.cfa-section-title`. */
 const SECTION_TITLE_CLASSES =
   "flex min-h-10 items-center gap-2 border-b border-kumo-hairline bg-kumo-elevated px-4 py-1.5 text-xs font-semibold text-kumo-default";
-
-export { TimeAgo as ArtifactsTimeAgo };
 
 // =============================================================================
 // Files: the open folder
@@ -124,8 +93,7 @@ export interface ArtifactsFilesProps {
 }
 
 /**
- * The open folder: its head commit, its entries, then its README. Reads
- * `tree`, `commits` (for the head commit) and `file`.
+ * The entries in the open folder, followed by its README when present.
  */
 export function ArtifactsFiles({
   emptyActions,
@@ -164,14 +132,10 @@ export function ArtifactsFiles({
     body = resourceState(tree, {
       title,
       configured: Boolean(props.tree),
-      skeleton: <FilesSkeleton head={Boolean(props.commits)} />,
+      skeleton: <FilesSkeleton />,
     }) ?? (
       <>
         {staleError(tree, title)}
-        <ArtifactsHeadCommit
-          className="@min-[640px]/artifacts:hidden"
-          avatarOnly
-        />
         {entries.length === 0 ? (
           <ArtifactsEmpty
             icon={<FolderIcon size={32} />}
@@ -282,207 +246,48 @@ function ReadmeSection() {
   );
 }
 
-/**
- * @internal The current ref's latest commit as one row: author, message, hash and
- * time (below 640px: avatar, message and time). The whole row opens the
- * commit. Reads `commits`.
- */
-export function ArtifactsHeadCommit({
-  className,
-  avatarOnly = false,
-}: {
-  className?: string;
-  /** Phones hide the author name; skip rendering the hidden label when mobile-only. */
-  avatarOnly?: boolean;
-} = {}) {
-  const { queries, location, labels } = useArtifactsView();
-  const head = queries.commits?.data?.items[0];
-  if (!location) return null;
-  if (!head)
-    return queries.commits?.isLoading ? (
-      <HeadCommitSkeleton className={className} />
-    ) : null;
+/** The folder's loading rows. */
+function FilesSkeleton() {
   return (
-    // The message link stretches over the row, so the whole row opens
-    // the commit while only the message reacts on hover.
-    <div className={cn(ROW_CLASSES, "relative text-xs", className)}>
-      {/* Phones keep the avatar: the message gets the room. */}
-      {avatarOnly ? (
-        <ArtifactsAvatar person={head.author} size={18} decorative />
-      ) : (
-        <ArtifactsAuthorLabel
-          person={head.author}
-          nameClassName="@max-[640px]/artifacts:hidden"
-        />
+    <ArtifactsSkeletonRows
+      count={6}
+      row={(index) => (
+        <div className={ROW_CLASSES}>
+          <ArtifactsSkeletonShape
+            className="size-4 rounded-sm"
+            delay={index * 0.08}
+          />
+          <ArtifactsSkeletonText
+            width={SKELETON_WIDTHS[index]! / 2.5}
+            delay={index * 0.08}
+            className="flex-1"
+          />
+        </div>
       )}
-      <ArtifactsLink
-        to={{
-          repo: location.repo,
-          ref: location.ref,
-          tab: "commits",
-          commit: head.hash,
-        }}
-        className="min-w-0 flex-1 cursor-pointer truncate text-kumo-subtle after:absolute after:inset-0 hover:text-kumo-default hover:underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-kumo-brand focus-visible:after:ring-inset"
-      >
-        {subject(head.message, labels.noMessage)}
-      </ArtifactsLink>
-      {/* Narrow screens keep the message over the hash. */}
-      {!avatarOnly && (
-        <span className="hidden shrink-0 font-mono text-kumo-subtle @min-[640px]/artifacts:inline">
-          {shortHash(head.hash)}
-        </span>
-      )}
-      <TimeAgo
-        time={head.committedAt}
-        className="shrink-0 whitespace-nowrap text-kumo-subtle"
-      />
-    </div>
-  );
-}
-
-/**
- * @internal The current ref's latest commit on the desktop path bar: an inline
- * line beside the branch picker at the root (`line`), or a compact chip beside
- * search when breadcrumbs take the middle (`chip`). Reads `commits`.
- */
-export function ArtifactsBranchCommit({
-  variant,
-  className,
-}: {
-  variant: "line" | "chip";
-  className?: string;
-}) {
-  const { queries, location, labels } = useArtifactsView();
-  const currentRef = useCurrentRef();
-  const head = queries.commits?.data?.items[0];
-  if (!location || !head) return null;
-
-  const target = {
-    repo: location.repo,
-    ref: location.ref,
-    tab: "commits" as const,
-    commit: head.hash,
-  };
-  const commitSubject = subject(head.message, labels.noMessage);
-
-  if (variant === "chip") {
-    const tooltip = labels.latestCommitOn(refLabel(currentRef), commitSubject);
-    return (
-      <ArtifactsLink
-        to={target}
-        title={tooltip}
-        data-artifacts-branch-commit="chip"
-        className={cn(
-          "inline-flex h-6.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-kumo-hairline bg-kumo-elevated px-2 text-xs text-kumo-default transition-colors hover:bg-kumo-tint focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none",
-          className,
-        )}
-      >
-        <ArtifactsAvatar person={head.author} size={16} decorative />
-        <span className="font-mono">{shortHash(head.hash)}</span>
-        <span aria-hidden className="text-kumo-inactive">
-          ·
-        </span>
-        <TimeAgo
-          time={head.committedAt}
-          compact
-          className="whitespace-nowrap"
-        />
-      </ArtifactsLink>
-    );
-  }
-
-  return (
-    <div
-      data-artifacts-branch-commit="line"
-      className={cn(
-        "@container flex min-w-0 flex-1 items-center gap-2 overflow-hidden pl-1 text-xs",
-        className,
-      )}
-    >
-      <span aria-hidden className="h-4 w-px shrink-0 bg-kumo-hairline" />
-      <div className="relative flex max-w-full min-w-0 items-center gap-2 overflow-hidden pl-1">
-        <ArtifactsAuthorLabel
-          person={head.author}
-          className="max-w-44 min-w-0"
-        />
-        <ArtifactsLink
-          to={target}
-          title={commitSubject}
-          className="min-w-0 cursor-pointer truncate text-kumo-default after:absolute after:inset-0 hover:underline focus-visible:outline-none focus-visible:after:rounded-sm focus-visible:after:ring-2 focus-visible:after:ring-kumo-brand focus-visible:after:ring-inset"
-        >
-          {commitSubject}
-        </ArtifactsLink>
-        <span className="hidden shrink-0 font-mono text-kumo-subtle @[22rem]:inline">
-          {shortHash(head.hash)}
-        </span>
-        <span
-          aria-hidden
-          className="hidden shrink-0 text-kumo-inactive @[22rem]:inline"
-        >
-          ·
-        </span>
-        <TimeAgo
-          time={head.committedAt}
-          className="hidden shrink-0 whitespace-nowrap text-kumo-subtle @[14rem]:inline"
-        />
-      </div>
-    </div>
-  );
-}
-
-function HeadCommitSkeleton({ className }: { className?: string | undefined }) {
-  return (
-    <div aria-hidden className={cn(ROW_CLASSES, "text-xs", className)}>
-      <ArtifactsSkeletonShape className="size-[18px] shrink-0 rounded-full" />
-      <ArtifactsSkeletonText size="xs" width={60} className="flex-1" />
-      <ArtifactsSkeletonText size="xs" width={100} className="w-16 shrink-0" />
-    </div>
-  );
-}
-
-/** The folder's loading look: the head-commit row (with commits), then entries. */
-function FilesSkeleton({ head }: { head: boolean }) {
-  return (
-    <>
-      {head && <HeadCommitSkeleton className="@min-[640px]/artifacts:hidden" />}
-      <ArtifactsSkeletonRows
-        count={6}
-        row={(index) => (
-          <div className={ROW_CLASSES}>
-            <ArtifactsSkeletonShape
-              className="size-4 rounded-sm"
-              delay={index * 0.08}
-            />
-            <ArtifactsSkeletonText
-              width={SKELETON_WIDTHS[index]! / 2.5}
-              delay={index * 0.08}
-              className="flex-1"
-            />
-          </div>
-        )}
-      />
-    </>
+    />
   );
 }
 
 /** The file view's loading look: the size bar with Copy path and Download, then code lines. */
-function FileViewSkeleton({ readme = false }: { readme?: boolean }) {
+function FileViewSkeleton({ toolbar, readme }: ArtifactsFileViewProps) {
   return (
     <>
-      <div
-        className={cn(
-          SECTION_TITLE_CLASSES,
-          readme && "@max-[640px]/artifacts:hidden",
-        )}
-      >
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <ArtifactsSkeletonText size="xs" width={100} className="w-24" />
+      {toolbar && (
+        <div
+          className={cn(
+            SECTION_TITLE_CLASSES,
+            readme && "@max-[640px]/artifacts:hidden",
+          )}
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <ArtifactsSkeletonText size="xs" width={100} className="w-24" />
+          </div>
+          <div className="flex shrink-0 items-center gap-1 @max-[640px]/artifacts:hidden">
+            <ArtifactsSkeletonShape className="size-6.5 rounded-md" />
+            <ArtifactsSkeletonShape className="size-6.5 rounded-md" />
+          </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1 @max-[640px]/artifacts:hidden">
-          <ArtifactsSkeletonShape className="size-6.5 rounded-md" />
-          <ArtifactsSkeletonShape className="size-6.5 rounded-md" />
-        </div>
-      </div>
+      )}
       <div className="grid py-2.5 font-mono text-xs leading-5">
         {Array.from({ length: 12 }, (_, index) => (
           <div key={index} className="flex h-5 items-center gap-4 px-4">
@@ -566,6 +371,8 @@ function EntryRow({
 // =============================================================================
 
 export interface ArtifactsFileViewProps {
+  /** Keep the inline controls in standalone layouts. Set to false when using PathBar. */
+  toolbar?: boolean;
   className?: string;
   /**
    * Show the open folder's README instead of `location.file`, as if it were
@@ -598,6 +405,218 @@ export function downloadFile(data: ArtifactsFile) {
   }
   anchor.click();
   if (!data.url) URL.revokeObjectURL(url);
+}
+
+/** The toolbar and phone sheet only act on a file displayed in the viewer.
+ * A README below a directory listing is a separate, read-only excerpt. */
+export function useDisplayedFilePath() {
+  const { location, props, repoState } = useArtifactsView();
+  if (location?.tab !== "files") return undefined;
+  // Only offer file actions for the requested path, even when a loader
+  // returns another file. openFile also accepts paths with a leading slash.
+  if (location.file) return repoState.openFile ? location.file : undefined;
+  return props.paths ? repoState.readmePath : undefined;
+}
+
+/** Share preview matching and route changes across the viewer, toolbar and phone sheet. */
+export function useFileView(path: string | null | undefined) {
+  const { queries, location, labels, navigate } = useArtifactsView();
+  const loaded = queries.file?.data;
+  const data = useMemo(() => {
+    if (!path || !loaded) return undefined;
+    return path === loaded.path ? loaded : { ...loaded, path };
+  }, [path, loaded]);
+  const previews = usePreviews();
+  const preview = useMemo(
+    () => data && findPreview(previews, data),
+    [previews, data],
+  );
+  const kind = !data ? undefined : data.isBinary ? "binary" : "text";
+  const view =
+    preview && !(kind === "text" && location?.plain)
+      ? "preview"
+      : kind === "text"
+        ? "code"
+        : undefined;
+  const showView = (next: string) => {
+    if (!location || !path) return;
+    navigate(
+      {
+        repo: location.repo,
+        ref: location.ref,
+        file: path,
+        plain: next === "code" || undefined,
+      },
+      { focus: false },
+    );
+  };
+  const alternate =
+    preview && kind === "text"
+      ? view === "preview"
+        ? {
+            icon: CodeIcon,
+            label: labels.showCode,
+            onClick: () => showView("code"),
+          }
+        : {
+            icon: EyeIcon,
+            label: preview.label ?? labels.showPreview,
+            onClick: () => showView("preview"),
+          }
+      : undefined;
+  return { data, kind, preview, view, showView, alternate };
+}
+
+function FileViewTabs({
+  state,
+  className,
+}: {
+  state: ReturnType<typeof useFileView>;
+  className?: string;
+}) {
+  const labels = useLabels();
+  const { preview, alternate, view, showView } = state;
+  if (!alternate || !view) return null;
+  return (
+    <Tabs
+      variant="segmented"
+      size="sm"
+      className={cn("shrink-0", className)}
+      aria-label={labels.view}
+      value={view}
+      onValueChange={showView}
+      tabs={[
+        {
+          value: "preview",
+          label: preview?.label ?? labels.preview,
+          className: "text-kumo-default",
+        },
+        { value: "code", label: labels.code, className: "text-kumo-default" },
+      ]}
+    />
+  );
+}
+
+/** Compute the fallback line count only when the menu or sheet opens. */
+export function FileDetails({ file }: { file: ArtifactsFile }) {
+  const labels = useLabels();
+  const size = useMemo(() => formatBytes(fileByteSize(file)), [file]);
+  const count = useMemo(
+    () =>
+      file.isBinary
+        ? undefined
+        : (file.lineCount ?? splitLines(file.file.contents).length),
+    [file],
+  );
+  return (
+    <>
+      {count !== undefined && `${labels.lines(count)} · `}
+      {size}
+    </>
+  );
+}
+
+function FileActions({
+  file,
+  alternate,
+}: {
+  file: ArtifactsFile;
+  alternate: ReturnType<typeof useFileView>["alternate"];
+}) {
+  const labels = useLabels();
+  const { copy, copied, fallback } = useCopyText(file.path);
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenu.Trigger
+          render={
+            <Button
+              size="sm"
+              shape="square"
+              variant="ghost"
+              className="shrink-0 aria-expanded:bg-kumo-tint"
+              aria-label={labels.fileActions}
+              title={labels.fileActions}
+            >
+              {copied ? (
+                <CheckIcon className="size-3.5" />
+              ) : (
+                <DotsThreeVerticalIcon weight="bold" className="size-3.5" />
+              )}
+            </Button>
+          }
+        />
+        <DropdownMenu.Content align="end" sideOffset={6} className="w-64">
+          <DropdownMenu.Group>
+            <DropdownMenu.Label className="relative flex flex-col gap-1 px-2 py-2">
+              <FileTextIcon className="absolute top-[11px] left-2 size-3.5 text-kumo-subtle" />
+              <span className="text-sm leading-5 font-medium [overflow-wrap:anywhere] whitespace-normal text-kumo-default">
+                {baseName(file.path)}
+              </span>
+              <span className="text-xs font-normal text-kumo-subtle">
+                <FileDetails file={file} />
+              </span>
+            </DropdownMenu.Label>
+            <DropdownMenu.Separator />
+            {alternate && (
+              <DropdownMenu.Item
+                icon={<alternate.icon className="size-3.5" />}
+                onClick={alternate.onClick}
+              >
+                {alternate.label}
+              </DropdownMenu.Item>
+            )}
+            <DropdownMenu.Item
+              icon={<CopyIcon className="size-3.5" />}
+              onClick={copy}
+            >
+              {labels.copyPath}
+            </DropdownMenu.Item>
+            {canDownload(file) && (
+              <DropdownMenu.Item
+                icon={<DownloadSimpleIcon className="size-3.5" />}
+                onClick={() => downloadFile(file)}
+              >
+                {labels.download}
+              </DropdownMenu.Item>
+            )}
+          </DropdownMenu.Group>
+        </DropdownMenu.Content>
+      </DropdownMenu>
+      {fallback}
+    </>
+  );
+}
+
+/** @internal Keep the finder mounted as it expands in place of the file controls. */
+export function ArtifactsFileControls({ children }: { children: ReactNode }) {
+  const { finderOpen, toolbarMode } = useArtifactsView();
+  const path = useDisplayedFilePath();
+  const state = useFileView(path);
+  const file = !finderOpen && state.data;
+  return (
+    <div
+      className={cn(
+        "ml-auto flex min-w-0 items-center gap-1 @max-[640px]/artifacts:hidden",
+        finderOpen && "flex-1",
+      )}
+    >
+      {file && toolbarMode === "wide" && (
+        <FileViewTabs
+          state={state}
+          className="mr-2 @max-[768px]/artifacts:hidden"
+        />
+      )}
+      {children}
+      {file && (
+        <FileActions
+          key={file.path}
+          file={file}
+          alternate={toolbarMode === "narrow" ? state.alternate : undefined}
+        />
+      )}
+    </div>
+  );
 }
 
 function CopyPathButton({
@@ -666,32 +685,23 @@ const FileCode = memo(function FileCode({
 });
 
 function FileViewInner({
+  toolbar = true,
   readme: asReadme = false,
   className,
 }: ArtifactsFileViewProps) {
   const { queries, location, props, labels, navigate, repoState } =
     useArtifactsView();
-  const [showAll, setShowAll] = useState(false);
+  const [allowLargeFile, setAllowLargeFile] = useState(false);
+  const [showAllLines, setShowAllLines] = useState(false);
   const file = asReadme ? repoState.readmePath : location?.file;
   const resource = queries.file;
-  const loaded = resource?.data;
-  const data = useMemo(
-    () =>
-      loaded && file && file !== loaded.path
-        ? { ...loaded, path: file }
-        : loaded,
-    [file, loaded],
-  );
+  const state = useFileView(file);
+  const { data, kind, preview, view, showView } = state;
   const lines = useMemo(
     () => (data && !data.isBinary ? splitLines(data.file.contents) : []),
     [data],
   );
   const size = useMemo(() => (data ? fileByteSize(data) : 0), [data]);
-  const previews = usePreviews();
-  const preview = useMemo(
-    () => (data ? findPreview(previews, data) : undefined),
-    [previews, data],
-  );
   const status = statusOf(resource);
   const configured = Boolean(props.file);
   const focus = useArrivalFocus(status !== "loading" || !configured);
@@ -718,106 +728,68 @@ function FileViewInner({
       queries.tree &&
       !queries.tree.data &&
       !queries.tree.error ? (
-      <FileViewSkeleton readme />
+      <FileViewSkeleton readme toolbar={toolbar} />
     ) : null;
   }
   if (!location) return null;
   const path = file;
   const name = baseName(path);
-  const kind = !data ? undefined : data.isBinary ? "binary" : "text";
-  // A file with a preview opens on it, unless the location asks for the code.
-  const view =
-    preview && !(kind === "text" && location.plain)
-      ? "preview"
-      : kind === "text"
-        ? "code"
-        : undefined;
-  const showView = (next: string) => {
-    const to: ArtifactsLocation = {
-      repo: location.repo,
-      ref: location.ref,
-      file: path,
-      plain: next === "code" || undefined,
-    };
-    // Keep focus on the switch.
-    navigate(to, { focus: false });
-  };
-  const codeTooBig = size > MAX_PREVIEW_BYTES && !showAll;
-  const truncated = lines.length > MAX_LINES && !showAll;
+  const codeTooBig = size > MAX_PREVIEW_BYTES && !allowLargeFile;
+  const truncated = lines.length > MAX_LINES && !showAllLines;
 
   const body =
     resourceState(resource, {
       title: labels.openFileFailed(name),
       configured,
-      skeleton: <FileViewSkeleton readme={asReadme} />,
+      skeleton: <FileViewSkeleton readme={asReadme} toolbar={toolbar} />,
     }) ??
     (data && (
       <>
         {staleError(resource, labels.openFileFailed(name))}
-        <div
-          className={cn(
-            SECTION_TITLE_CLASSES,
-            // On phones the file button names the README, and it shows as Preview only.
-            asReadme && "@max-[640px]/artifacts:hidden",
-          )}
-        >
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            {asReadme && (
-              // Nothing else names it: the path bar shows the folder.
-              <span className="flex min-w-0 items-center gap-1.5">
-                <FileTextIcon className="size-3.5 shrink-0" />
-                <ArtifactsFileLabel name={name} />
+        {toolbar && (
+          <div
+            className={cn(
+              SECTION_TITLE_CLASSES,
+              asReadme && "@max-[640px]/artifacts:hidden",
+            )}
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              {asReadme && (
+                // Nothing else names it: the path bar shows the folder.
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <FileTextIcon className="size-3.5 shrink-0" />
+                  <ArtifactsFileLabel name={name} />
+                </span>
+              )}
+              <span className="min-w-0 truncate font-normal whitespace-nowrap">
+                {kind === "text"
+                  ? `${labels.lines(data.lineCount ?? lines.length)} · `
+                  : ""}
+                {formatBytes(size)}
               </span>
-            )}
-            <span className="min-w-0 truncate font-normal whitespace-nowrap">
-              {kind === "text"
-                ? `${labels.lines(data.lineCount ?? lines.length)} · `
-                : ""}
-              {formatBytes(size)}
-            </span>
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {preview && kind === "text" && view && (
-              <Tabs
-                variant="segmented"
-                size="sm"
-                className="shrink-0"
-                aria-label={labels.view}
-                value={view}
-                onValueChange={showView}
-                tabs={[
-                  {
-                    value: "preview",
-                    label: preview.label ?? labels.preview,
-                    className: "text-kumo-default",
-                  },
-                  {
-                    value: "code",
-                    label: labels.code,
-                    className: "text-kumo-default",
-                  },
-                ]}
-              />
-            )}
-            {/* Phones have them in the header's action sheet. */}
-            <CopyPathButton
-              path={path}
-              className="shrink-0 @max-[640px]/artifacts:hidden"
-            />
-            {canDownload(data) && (
-              <Button
-                size="sm"
-                shape="square"
-                variant="ghost"
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <FileViewTabs state={state} />
+              {/* Phones have them in the header's action sheet. */}
+              <CopyPathButton
+                path={path}
                 className="shrink-0 @max-[640px]/artifacts:hidden"
-                icon={<DownloadSimpleIcon />}
-                aria-label={labels.download}
-                title={labels.download}
-                onClick={() => downloadFile(data)}
               />
-            )}
+              {canDownload(data) && (
+                <Button
+                  size="sm"
+                  shape="square"
+                  variant="ghost"
+                  className="shrink-0 @max-[640px]/artifacts:hidden"
+                  icon={<DownloadSimpleIcon />}
+                  aria-label={labels.download}
+                  title={labels.download}
+                  onClick={() => downloadFile(data)}
+                />
+              )}
+            </div>
           </div>
-        </div>
+        )}
         {view === "preview" && preview ? (
           <PreviewSlot
             preview={preview}
@@ -828,7 +800,13 @@ function FileViewInner({
         ) : view === "code" && codeTooBig ? (
           <TooLargeToPreview
             size={size}
-            onShowAnyway={() => setShowAll(true)}
+            onShowAnyway={() => setAllowLargeFile(true)}
+            onDownload={
+              canDownload(data) ? () => downloadFile(data) : undefined
+            }
+            actionLabel={
+              truncated ? labels.showFirstLines(MAX_LINES) : labels.showAnyway
+            }
           />
         ) : view === undefined ? (
           <ArtifactsEmpty
@@ -842,6 +820,29 @@ function FileViewInner({
           />
         ) : (
           <>
+            {truncated && (
+              <div
+                className={cn(
+                  FOOTER_CLASSES,
+                  "flex-wrap items-center gap-2 text-xs",
+                )}
+              >
+                <span>{labels.showingLines(MAX_LINES, lines.length)}</span>
+                <Button size="sm" onClick={() => setShowAllLines(true)}>
+                  {labels.showAllLines(lines.length)}
+                </Button>
+                {canDownload(data) && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={<DownloadSimpleIcon />}
+                    onClick={() => downloadFile(data)}
+                  >
+                    {labels.download}
+                  </Button>
+                )}
+              </div>
+            )}
             <section
               // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
               tabIndex={0}
@@ -856,14 +857,6 @@ function FileViewInner({
                 truncated={truncated}
               />
             </section>
-            {truncated && (
-              <div className={cn(FOOTER_CLASSES, "items-center gap-3 text-xs")}>
-                <span>{labels.showingLines(MAX_LINES, lines.length)}</span>
-                <Button size="sm" onClick={() => setShowAll(true)}>
-                  {labels.showAll}
-                </Button>
-              </div>
-            )}
           </>
         )}
       </>

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
-  ArtifactsCommit,
   ArtifactsError,
   ArtifactsFile,
   ArtifactsListLoader,
@@ -52,13 +51,13 @@ export function deriveRepoState(
     repo,
     readme,
     file,
-    commits,
+    entries,
   }: {
     refs?: ArtifactsRefs | undefined;
     repo?: ArtifactsRepo | undefined;
     readme?: ArtifactsTreeEntry | undefined;
     file?: ArtifactsFile | undefined;
-    commits?: ArtifactsPage<ArtifactsCommit> | undefined;
+    entries?: readonly ArtifactsTreeEntry[] | undefined;
   },
 ) {
   return {
@@ -68,7 +67,10 @@ export function deriveRepoState(
       location &&
       !location.ref &&
       !location.path &&
-      commits?.items.length === 0,
+      !location.file &&
+      (refs
+        ? refs.defaultBranch === null
+        : entries?.length === 0 && !repo?.default_branch),
     ),
     readme,
     readmePath:
@@ -115,7 +117,7 @@ export function useArtifactsData(
     generation,
     (commit) => commit.hash,
     (head) => ({ ref: head.hash }),
-    location?.tab === "tokens",
+    location?.tab !== "commits",
   );
   const commit = useLoader(
     loaders.commit,
@@ -136,7 +138,9 @@ export function useArtifactsData(
   // A file only needs its siblings when the full index is unavailable.
   const folder = revision && location && { ...revision, path: location.path };
   const needTree =
-    files && (!location.file || Boolean(paths?.error && !paths.data));
+    files &&
+    (!location.file ||
+      (showIndex && (!loaders.paths || Boolean(paths?.error && !paths.data))));
   const tree = useLoader(loaders.tree, folder, generation, {
     paused: !needTree,
   });
@@ -154,7 +158,7 @@ export function useArtifactsData(
     repoState: deriveRepoState(location, {
       repo: repo?.data,
       refs: refs?.data,
-      commits: commits?.data,
+      entries: tree?.data,
       file: file?.data,
       readme,
     }),

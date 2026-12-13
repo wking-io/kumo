@@ -1,6 +1,6 @@
 import { CodeIcon, GitCommitIcon, RobotIcon } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Badge, buttonVariants, Link, cn } from "@cloudflare/kumo";
+import { Badge, Link, buttonVariants, cn } from "@cloudflare/kumo";
 import { useAuthor, type ArtifactsShownAuthor } from "./artifacts-authors";
 import {
   ArtifactsLink,
@@ -209,8 +209,7 @@ export function ArtifactsAuthorLabel({
           href={author.href}
           variant="current"
           title={person.email}
-          // Above the head-commit row's stretched link.
-          className={cn(nameClasses, "relative z-[1]", nameClassName)}
+          className={cn(nameClasses, nameClassName)}
         >
           {author.name}
         </Link>
@@ -361,7 +360,10 @@ function CommitRow({ commit }: { commit: ArtifactsCommit }) {
         </ArtifactsLink>
         <span className="flex min-w-0 items-center gap-1 text-xs text-kumo-subtle">
           <ArtifactsAuthorLabel person={commit.author} size={16} />
-          <span className="shrink-0" suppressHydrationWarning>
+          <span
+            className="shrink-0 @max-[640px]/artifacts:hidden"
+            suppressHydrationWarning
+          >
             {labels.committed(labels.timeAgo(toMillis(commit.committedAt)))}
           </span>
         </span>

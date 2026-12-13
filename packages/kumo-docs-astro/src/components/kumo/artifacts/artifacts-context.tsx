@@ -14,7 +14,13 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
-import { cn, useLinkComponent } from "@cloudflare/kumo";
+import {
+  Button,
+  LinkButton,
+  cn,
+  useLinkComponent,
+  type ButtonProps,
+} from "@cloudflare/kumo";
 import { Authors } from "./artifacts-authors";
 import { useArtifactsData } from "./artifacts-data";
 import { useLabels } from "./artifacts-labels";
@@ -78,16 +84,18 @@ function useArtifactsState(props: ArtifactsProps) {
   const [finderAt, setFinderAt] = useState<string | null>(null);
   const sidebarId = useId();
   // Resizing a panel should not overwrite the user's choice at either width.
-  const [narrowDesktop, setNarrowDesktop] = useState(false);
-  const wideSidebar = useState(true);
+  const [toolbarMode, setToolbarMode] = useState<"wide" | "narrow" | "mobile">(
+    "wide",
+  );
+  // Without an index, folders already list their entries in the main pane.
+  const wideSidebar = useState(Boolean(props.paths));
   const narrowSidebar = useState(false);
-  const [sidebarOpen, setSidebarOpen] = narrowDesktop
-    ? narrowSidebar
-    : wideSidebar;
+  const [sidebarOpen, setSidebarOpen] =
+    toolbarMode === "narrow" ? narrowSidebar : wideSidebar;
   const [indexUsers, setIndexUsers] = useState(0);
   const [generation, setGeneration] = useState(0);
   const refresh = useCallback(() => setGeneration((n) => n + 1), []);
-  const arrival = useRef(false);
+  const arrival = useRef<boolean | "repository">(false);
   const [recent, setRecent] = useState({
     repo: "",
     files: [] as string[],
@@ -141,12 +149,21 @@ function useArtifactsState(props: ArtifactsProps) {
       if (finderOpen) setFinderOpen(false);
       const to = withNamespace(next);
       if (formatLocation(to) === place) return;
-      arrival.current = options?.focus ?? true;
+      const enteringRepo =
+        to &&
+        !isCreateLocation(to) &&
+        (!current ||
+          isCreateLocation(current) ||
+          current.repo !== to.repo ||
+          withNamespace(current)?.namespace !== to.namespace);
+      arrival.current =
+        options?.focus === false ? false : enteringRepo ? "repository" : true;
       onLocationChange?.(to, { replace: options?.replace ?? false });
       if (!controlled) setCurrent(to);
     },
     [
       onLocationChange,
+      current,
       controlled,
       finderOpen,
       setFinderOpen,
@@ -222,12 +239,12 @@ function useArtifactsState(props: ArtifactsProps) {
     finderOpen,
     setFinderOpen,
     sidebarId,
-    narrowDesktop,
-    setNarrowDesktop,
+    toolbarMode,
+    setToolbarMode,
     sidebarOpen,
     setSidebarOpen,
     hasFileSidebar: Boolean(
-      props.paths &&
+      (props.paths || props.tree) &&
       location?.tab === "files" &&
       (location.file || !repoState.isEmptyRepo),
     ),
@@ -334,6 +351,8 @@ export interface ArtifactsLinkProps extends Omit<
   replace?: boolean | undefined;
   /** Move focus into the view it opens. Default `true`; a file tree keeps focus with `false`. */
   focus?: boolean;
+  /** Render a Kumo action while retaining the same routing behavior. */
+  button?: Pick<ButtonProps, "variant" | "size" | "icon">;
   children?: ReactNode;
 }
 
@@ -357,6 +376,7 @@ export function ArtifactsLink({
   to,
   replace,
   focus,
+  button,
   onClick,
   className,
   children,
@@ -399,6 +419,25 @@ export function ArtifactsLink({
     "aria-current": current ? ("page" as const) : undefined,
     children,
   };
+  if (button) {
+    return href === undefined ? (
+      <Button
+        {...(rest as ButtonHTMLAttributes<HTMLButtonElement>)}
+        {...button}
+        {...common}
+        type="button"
+        className={className}
+      />
+    ) : (
+      <LinkButton
+        {...rest}
+        {...button}
+        {...common}
+        className={className}
+        href={href}
+      />
+    );
+  }
   if (href === undefined) {
     return (
       <button

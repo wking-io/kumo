@@ -75,10 +75,10 @@ Each loader is optional. A folder’s README uses the same `file` loader as ever
 | --- | --- |
 | `repos` | Repository list, Back and repository switcher |
 | `repo` | Repository description, default branch and clone URL |
-| `tree`, `file` | Folder listings, file contents and README previews |
-| `paths` | File tree, file sheet and Find a file |
+| `tree`, `file` | Current folder navigation, file contents and README previews |
+| `paths` | Full repository tree, indexed file sheet and Find a file |
 | `refs` | Branch and tag selection |
-| `commits`, `commit` | Recent commits, history and changed files |
+| `commits`, `commit` | History and changed files on the Commits tab |
 | `tokens`, `onRevokeToken` | Token list and revocation |
 | `onCreateRepo`, `onImportRepo` | Create an empty repository or import an HTTPS remote |
 | `onForkRepo`, `onDeleteRepo` | Fork or delete the selected repository |
@@ -119,7 +119,9 @@ Each loader is optional. A folder’s README uses the same `file` loader as ever
     <code> AbortSignal</code> in its second argument. Return a promise and
     throw an error to show a retry button. The block cancels obsolete requests
     when you navigate. It loads the full path index only when someone uses
-    the sidebar, file sheet or finder.
+    the sidebar, file sheet or finder. Without <code>paths</code>, the sidebar
+    and phone dropdown use <code>tree</code> to list the current folder.
+    History loads when the user opens Commits.
   </p>
   <p>
     Repository requests include <code>namespace</code> and <code>repo</code>.
@@ -434,6 +436,22 @@ export default function App() {
   </p>
 
 ### Previews and code
+
+  <p>
+    Below 640 px the filename opens the file sheet. At 640 px and above,
+    the toolbar shows a sidebar button and breadcrumbs for nested paths.
+    The sidebar starts closed below 768 px. At these narrower widths,
+    switching to Commits expands the branch icon to show the selected
+    branch or tag. Below 640 px the picker fills the toolbar.
+  </p>
+
+  <p>
+    For text files with a preview, Preview and Code appear beside search
+    when the browser is at least 768 px wide. In narrower panels, open the
+    three-dot menu and choose Show code or Show preview. Below 640 px,
+    use the repository menu beside the title. Keep <code>ArtifactsRepoMenu</code>
+    in a custom header so phone users can reach these actions.
+  </p>
 
   <p>
     Edit the <code>previews</code> array in <code>artifacts-previews.tsx</code>.

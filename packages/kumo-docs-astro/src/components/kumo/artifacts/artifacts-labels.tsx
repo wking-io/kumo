@@ -1,6 +1,5 @@
-import type { ReactNode } from "react";
 import { createContext, useContext } from "react";
-import { shortTimeAgo, timeAgo } from "./artifacts-utils";
+import { timeAgo } from "./artifacts-utils";
 
 /** Edit the copy here, or provide a translated set around a browser. */
 export const ARTIFACTS_DEFAULT_LABELS = {
@@ -14,7 +13,6 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   loadMore: "Load more",
   /** How long ago a time (Unix milliseconds) was. */
   timeAgo: (ms: number): string => timeAgo(ms / 1000),
-  shortTimeAgo: (ms: number): string => shortTimeAgo(ms / 1000),
 
   // Repository list
   repositories: "Repositories",
@@ -69,13 +67,9 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   close: "Close",
   copyToClipboard: (name: string) => `Copy ${name} to clipboard`,
   deleteLabel: (repo: string) => `Delete ${repo}`,
-  deleteTitle: (repo: string) => `Delete ${repo}`,
   deleteDescription:
-    "This action cannot be undone. This will permanently delete the repository and all of its tokens.",
-  deleteInstruction: (name: ReactNode): ReactNode => (
-    <>Type {name} to confirm</>
-  ),
-  deleteConfirmLabel: (repo: string) => `Type ${repo} to confirm deletion`,
+    "This permanently deletes the repository and all its tokens. You can’t undo this action.",
+  deleteConfirmLabel: "Type the full name to confirm",
   keepRepository: "Keep repository",
   deleteRepository: "Delete repository",
   deleteFailed: "Couldn't delete",
@@ -85,7 +79,10 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   // Clone menu
   clone: "Clone",
   cloneTitle: (repo: string) => `Clone ${repo}`,
-  cloneDescription: "Creates a temporary token when you copy the command.",
+  cloneDescription: (scope: "read" | "write") =>
+    scope === "write"
+      ? "Copying creates a temporary read-write token for this repository."
+      : "Copying creates a temporary read-only token for this repository.",
   copyCloneCommand: "Copy clone command",
   noRemote: "No remote",
   noRemoteDescription:
@@ -122,8 +119,6 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   fileSheetDescription: (ref: string, count: number) =>
     `${ref} · ${count.toLocaleString("en-US")} file${count === 1 ? "" : "s"}`,
   recentFiles: "Recent",
-  latestCommitOn: (ref: string, message: string) =>
-    `Latest on ${ref} · ${message}`,
 
   // Files
   listFilesFailed: "Couldn't list the files",
@@ -157,13 +152,18 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   moreJsonEntries: (count: number) => `${count.toLocaleString("en-US")} more`,
   showingLines: (shown: number, total: number) =>
     `Showing the first ${shown.toLocaleString()} of ${total.toLocaleString()} lines.`,
-  showAll: "Show all",
+  showFirstLines: (count: number) =>
+    "Show first " + count.toLocaleString() + " lines",
+  showAllLines: (count: number) =>
+    "Show all " + count.toLocaleString() + " lines",
   tooLargeToPreview: (size: string) =>
     `This file is too large to preview (${size}).`,
   showAnyway: "Show anyway",
   loadingPreview: "Loading preview…",
   previewFailed: "This file can't be previewed",
   showCode: "Show code",
+  showPreview: "Show preview",
+  fileActions: "File actions",
   readmeFailed: (name: string) => `Couldn't load ${name}`,
   showAllEntries: (count: number) => `Show all ${count.toLocaleString()}`,
   image: "Image",
@@ -229,6 +229,11 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   expires: (date: string) => `Expires ${date}`,
   expired: (ago: string) => `Expired ${ago}`,
   revoke: "Revoke",
+  tokenActions: "Token actions",
+  tokenActionsFor: (id: string) => `Actions for token ${id}`,
+  revokeTokenTitle: "Revoke token?",
+  revokeTokenHint: "Anyone using this token will lose access immediately.",
+  revokeTokenFor: (id: string) => `Revoke token ${id}`,
   revokeToken: "Revoke token",
   keep: "Keep",
   revokeFailed: "Couldn't revoke the token",
