@@ -13,7 +13,6 @@ export const COMPONENTS_WITHOUT_DOCS = new Set([
   "Code", // Deprecated: use CodeHighlighted from @cloudflare/kumo/code
   "CodeBlock", // Deprecated: use CodeHighlighted from @cloudflare/kumo/code
   "DateRangePicker", // Deprecated: use DatePicker with mode="range"
-  "Field",
   "Icon",
   "MenuBar", // Deprecated; use Tabs with variant="segmented" instead
   "Surface", // Deprecated compatibility export; no dedicated docs page
@@ -190,8 +189,11 @@ export const COMPONENT_DESCRIPTIONS: Record<string, string> = {
     "A searchable select component for filtering and selecting from options.",
   "delete-resource":
     "A confirmation dialog for safely deleting resources, requiring users to type the resource name to confirm.",
-  dialog: "A modal window overlaid on the primary window or another dialog.",
+  dialog:
+    "Deprecated: use LayerDialog. A modal window overlaid on the primary window or another dialog.",
   dropdown: "Displays a menu of actions or functions triggered by a button.",
+  field:
+    "Wraps a form control with a label, helper text, and validation message.",
   input:
     "A text input field with built-in label, description, and error support.",
   "input-area":
