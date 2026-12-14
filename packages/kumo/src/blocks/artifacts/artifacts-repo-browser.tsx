@@ -350,7 +350,7 @@ export interface ArtifactsRepoHeaderProps {
   className?: string;
   /**
    * Show the `Repositories / repo` crumbs: the first goes back to the list,
-   * the name switches repository (with `repos`). Below 640px, a back arrow
+   * the name switches repository. Below 640px, a back arrow
    * instead. Default `true`.
    */
   back?: boolean;
@@ -565,8 +565,8 @@ export function ArtifactsRepoHeader({
 // =============================================================================
 
 /**
- * Files, Commits (when the root has `commits`) and Tokens (when it has
- * `tokens`), as Kumo underline tabs. With `getHref` each tab is a link.
+ * Files, Commits and Tokens (when the root has `tokens`), as Kumo
+ * underline tabs. With `getHref` each tab is a link.
  */
 export function ArtifactsRepoTabs({ className }: { className?: string }) {
   const { location, navigate, hrefFor, withNamespace, place, props, labels } =

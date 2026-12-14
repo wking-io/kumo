@@ -903,7 +903,7 @@ export function AnsiLogPreview({ text }: ArtifactsPreviewInput) {
   <p>
     <strong>YAML, TOML and HAR</strong> need no component: YAML and TOML are
     parsed and handed to the built-in JSON tree, and HAR, which is JSON,
-    reuses the built-in under a new key (the key becomes its id). Neither
+    reuses the built-in with its own <code>id</code> and extension. Neither
     parser runs code from the file.
   </p>
 
