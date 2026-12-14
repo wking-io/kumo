@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { cn } from "../../utils/cn";
 import { ArtifactsProvider, useArtifactsView } from "./artifacts-context";
 import { ArtifactsRepoBrowser } from "./artifacts-repo-browser";
-import { ArtifactsCreateRepo, ArtifactsRepoList } from "./artifacts-repo-list";
+import { ArtifactsRepoList } from "./artifacts-repo-list";
 import type { ArtifactsProps } from "./artifacts-types";
 
 /** Browse repositories with a set of async loaders. Supply action callbacks to enable writes. */
@@ -28,9 +28,7 @@ export function ArtifactsLayout({ repository }: { repository?: ReactNode }) {
       )}
     >
       {location ? (
-        (repository ?? <ArtifactsRepoBrowser back={Boolean(props.repos)} />)
-      ) : creating ? (
-        <ArtifactsCreateRepo />
+        (repository ?? <ArtifactsRepoBrowser />)
       ) : (
         <ArtifactsRepoList key={namespace} />
       )}

@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "vitest-browser-react";
-import { Artifacts } from "./artifacts";
+import { Artifacts } from "./tests/fixture";
 import { AuthorDirectory } from "./artifacts-authors";
 
 test("the default code view highlights syntax in both themes without widening the phone", async () => {
@@ -152,11 +152,10 @@ test("an empty repository search has no inner card", async () => {
   await page.viewport(1024, 800);
   const screen = await render(
     <Artifacts
-      repos={async () => ({ items: [{ name: "shop" }] })}
-      searchRepos={async () => ({ items: [] })}
+      repos={async ({ query }) => ({ items: query ? [] : [{ name: "shop" }] })}
     />,
   );
-  await screen.getByRole("button", { name: "Filter repositories" }).click();
+  await screen.getByRole("button", { name: "Search repositories" }).click();
   await screen.getByRole("searchbox").fill("missing");
   const heading = screen.getByRole("heading", {
     name: "No repositories match “missing”",
@@ -177,6 +176,11 @@ for (const [name, place] of [
     const screen = await render(
       <Artifacts
         defaultLocation={{ repo: "shop", ...place }}
+        refs={async () => ({
+          defaultBranch: name === "This repository is empty" ? null : "main",
+          branches: [],
+          tags: [],
+        })}
         tree={async () => []}
         file={async ({ path }) => ({
           path,
@@ -184,7 +188,7 @@ for (const [name, place] of [
           file: { contents: "" },
         })}
         commits={async () => ({ items: [] })}
-        tokens={async () => []}
+        tokens={async () => ({ items: [] })}
       />,
     );
     const heading = screen.getByRole("heading", { name });
@@ -411,6 +415,14 @@ test("the mobile repository description stays in place from Files through commit
       defaultLocation={{ repo: "shop" }}
       repo={async () => ({ name: "shop", description })}
       tree={async () => [{ name: "src", type: "tree" }]}
+      commit={async ({ hash }) => ({
+        commit: {
+          hash,
+          author: { name: "Maya Chen", email: "maya@example.com" },
+          committedAt: "2026-01-01T00:00:00Z",
+          message: "Update checkout",
+        },
+      })}
       commits={async () => ({
         items: [
           {
@@ -541,6 +553,14 @@ test("history rows show dates from 640px and keep them in the compact commit det
     <div style={{ width: 640 }}>
       <Artifacts
         defaultLocation={{ repo: "site", tab: "commits" }}
+        commit={async ({ hash }) => ({
+          commit: {
+            hash,
+            author: { name: "Maya Chen", email: "maya@example.com" },
+            committedAt: "2026-01-01T00:00:00Z",
+            message: "Fix navigation",
+          },
+        })}
         commits={async () => ({
           items: [
             {
@@ -590,6 +610,14 @@ test("author photos and initials use rounded squares and the agent role survives
       >
         <Artifacts
           defaultLocation={{ repo: "site", tab: "commits" }}
+          commit={async ({ hash }) => ({
+            commit: {
+              hash,
+              author: agent,
+              committedAt: "2026-01-01T00:00:00Z",
+              message: "Update checkout",
+            },
+          })}
           commits={async () => ({
             items: [agent, human].map((author, index) => ({
               hash: String(index + 1).repeat(40),
@@ -664,7 +692,7 @@ test("an index error stacks retry above the folder links and leaves the README i
     />,
   );
   const sidebar = screen.getByRole("navigation", { name: "Files" });
-  const message = sidebar.getByText("The file index is offline.");
+  const message = sidebar.getByText("Full file tree unavailable");
   const retry = sidebar.getByRole("button", { name: "Try again" });
   const heading = screen.getByRole("heading", { name: "Build notes" });
   await expect.element(message).toBeVisible();
@@ -682,7 +710,7 @@ test("an index error stacks retry above the folder links and leaves the README i
   expect([after.x, after.y]).toEqual([before.x, before.y]);
 });
 
-test("single repository keeps Clone and the action menu beside its title", async () => {
+test("opening a repository keeps list navigation, Clone and the action menu", async () => {
   await page.viewport(1100, 780);
   const screen = await render(
     <Artifacts
@@ -701,9 +729,7 @@ test("single repository keeps Clone and the action menu beside its title", async
   const clone = screen.getByRole("button", { name: "Clone" });
   await expect.element(clone).toBeEnabled();
   await expect.element(actions).toBeVisible();
-  await expect
-    .element(screen.getByText("Repositories"))
-    .not.toBeInTheDocument();
+  await expect.element(screen.getByText("Repositories")).toBeVisible();
   await clone.click();
   await expect.element(page.getByText("Copy clone command")).toBeVisible();
   expectPrettyWrap(page.getByText(/Copying creates a temporary/).element());
@@ -730,7 +756,10 @@ for (const width of [390, 1280]) {
       <div style={{ width: 390, overflow: "hidden" }}>
         <Artifacts
           defaultLocation={{ repo: "docs", file: "notes.txt" }}
-          repo={async () => ({ name: "docs" })}
+          repo={async () => ({
+            name: "docs",
+            remote: "https://example.com/docs.git",
+          })}
           file={async () => ({
             path: "notes.txt",
             file: { contents: "Test bytes" },
@@ -778,6 +807,10 @@ test("the narrow desktop at 640px starts closed and keeps a separate sidebar cho
     <div style={{ width: 639 }}>
       <Artifacts
         defaultLocation={{ repo: "docs", file }}
+        repo={async () => ({
+          name: "docs",
+          remote: "https://example.com/docs.git",
+        })}
         file={async () => ({ path: file, file: { contents: "Test bytes" } })}
         paths={paths}
         onCreateToken={vi.fn()}
@@ -1158,6 +1191,10 @@ test("filenames keep one middle ellipsis and their full suffix across tree, brea
     <div style={{ width: 768 }}>
       <Artifacts
         defaultLocation={{ repo: "docs", file }}
+        repo={async () => ({
+          name: "docs",
+          remote: "https://example.com/docs.git",
+        })}
         file={async () => ({ path: file, file: { contents: "Example" } })}
         paths={async () => [file, folder + "/cloudflare-daily-backup.tar.gz"]}
       />
@@ -1316,7 +1353,7 @@ for (const routed of [true, false]) {
         />,
       );
       const action = screen.getByRole(routed ? "link" : "button", {
-        name: routed ? "New repository" : "Import repository",
+        name: routed ? "New repository" : "Import existing",
       });
       await expect.element(action).toBeVisible();
       expect(action.element().getAttribute("data-kumo-component")).toBe(
@@ -1329,7 +1366,9 @@ for (const routed of [true, false]) {
       ).toBe(true);
       await action.click();
       expect(change.mock.calls[0]?.[0]).toEqual(
-        routed ? { view: "create" } : { view: "create", mode: "import" },
+        routed
+          ? { view: "create", mode: "empty" }
+          : { view: "create", mode: "import" },
       );
     },
   );
@@ -1350,6 +1389,9 @@ test("on-demand folders keep search and navigation on both sides of 640px", asyn
       <Artifacts
         defaultLocation={{ repo: "store", file: "src/lib/pricing.ts" }}
         tree={tree}
+        paths={async () => {
+          throw Error("Cannot load index");
+        }}
         file={async ({ path }) => ({ path, file: { contents: path } })}
       />
     </div>,
@@ -1426,15 +1468,15 @@ test("token rows lead with the ID on phones and keep the desktop layout at 640px
           tab: "tokens",
         }}
         onRevokeToken={vi.fn()}
-        tokens={async () =>
-          [id, longId].map((value) => ({
+        tokens={async () => ({
+          items: [id, longId].map((value) => ({
             id: value,
             state: "active" as const,
             scope: "read" as const,
             created_at: "2026-01-01",
             expires_at: "2027-01-01",
-          }))
-        }
+          })),
+        })}
       />
     </div>,
   );
@@ -1442,11 +1484,11 @@ test("token rows lead with the ID on phones and keep the desktop layout at 640px
   await expect.element(identity).toBeVisible();
   const row = identity.element().closest("li")!;
   const title = screen.getByRole("heading", { name: "shop" });
-  const namespace = screen.getByText("acme-sites", { exact: true });
-  await expect.element(namespace).toBeVisible();
-  expect(
-    namespace.element().getBoundingClientRect().bottom,
-  ).toBeLessThanOrEqual(title.element().getBoundingClientRect().top);
+  await expect.element(title).toBeVisible();
+  await expect
+    .element(screen.getByText("acme-sites", { exact: true }))
+    .not.toBeInTheDocument();
+
   expect(row.innerText).toMatch(
     /^tok_3109c55e8f21\s*Active\s*Read-only · Expires/,
   );
@@ -1459,7 +1501,9 @@ test("token rows lead with the ID on phones and keep the desktop layout at 640px
   expect(longRow.scrollWidth).toBeLessThanOrEqual(longRow.clientWidth);
   expect(longRow.innerText).toContain(longId);
   panel.style.width = "640px";
-  await expect.element(namespace).not.toBeVisible();
+  await expect
+    .element(screen.getByText("acme-sites", { exact: true }))
+    .not.toBeInTheDocument();
   const action = screen.getByRole("button", { name: "Revoke token " + id });
   await expect.element(action).toBeVisible();
   expect(row.innerText).toContain("Created");
@@ -1481,22 +1525,22 @@ test("the compact filter and token sheet keep rows stable and confirm the exact 
         onCreateRepo={vi.fn()}
         onRevokeToken={revoke}
         namespace="acme"
-        tokens={async () =>
-          ["first", "second"].map((id) => ({
+        tokens={async () => ({
+          items: ["first", "second"].map((id) => ({
             id,
             scope: "write" as const,
             state: "active" as const,
             created_at: "2026-01-01",
             expires_at: "2027-01-01",
-          }))
-        }
+          })),
+        })}
       />
     </div>,
   );
   const row = screen.getByRole("button", { name: /site/ });
   await expect.element(row).toBeVisible();
   const top = row.element().getBoundingClientRect().top;
-  await screen.getByRole("button", { name: "Filter repositories" }).click();
+  await screen.getByRole("button", { name: "Search repositories" }).click();
   await expect.element(screen.getByRole("searchbox")).toHaveFocus();
   expect(row.element().getBoundingClientRect().top).toBe(top);
   await userEvent.keyboard("{Escape}");
@@ -1538,7 +1582,9 @@ test("the compact filter and token sheet keep rows stable and confirm the exact 
     .element(dialog.getByText("second", { exact: true }))
     .toBeVisible();
   await confirm.click();
-  await expect.element(dialog.getByText("Try later")).toBeVisible();
+  await expect
+    .element(dialog.getByText("Couldn’t revoke the token"))
+    .toBeVisible();
   await confirm.click();
   await expect.element(dialog).not.toBeInTheDocument();
   expect(revoke).toHaveBeenCalledTimes(2);
@@ -1750,13 +1796,15 @@ test("the fork dialog submits with Enter, blocks dismissal while pending and res
   await expect.element(submit).toBeDisabled();
   await userEvent.keyboard("{Escape}");
   fail(new Error("Name taken"));
-  await expect.element(dialog.getByText("Name taken")).toBeVisible();
+  await expect.element(dialog.getByText("Something went wrong.")).toBeVisible();
   await expect.element(field).toHaveValue("new-shop");
   await cancel.click();
   await expect.element(trigger).toHaveFocus();
   await open();
   await expect.element(field).toHaveValue("shop-fork");
-  await expect.element(dialog.getByText("Name taken")).not.toBeInTheDocument();
+  await expect
+    .element(dialog.getByText("Something went wrong."))
+    .not.toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
 }, 10000);
 
@@ -1800,4 +1848,48 @@ test("a long qualified repository appears once in the delete dialog, with reacha
     .poll(() => remove.element().getBoundingClientRect().bottom)
     .toBeLessThanOrEqual(340);
   await userEvent.keyboard("{Escape}");
+});
+
+test("tree icons follow Kumo colors and keep the same file names in both modes", async () => {
+  await page.viewport(1080, 780);
+  const files = [
+    "index.ts",
+    "app.test.ts",
+    "package.json",
+    "screen.css",
+    "unknown.xyz",
+  ];
+  const screen = await render(
+    <div data-mode="light">
+      <Artifacts
+        defaultLocation={{ repo: "site" }}
+        paths={async () => files}
+        tree={async () =>
+          files.map((name) => ({ name, type: "blob" as const }))
+        }
+      />
+    </div>,
+  );
+  const tree = screen.getByRole("navigation", { name: "Files" });
+  await expect.element(tree.getByText("index.ts")).toBeVisible();
+  const root = tree.element();
+  const fills = () =>
+    Array.from(
+      root.querySelectorAll("svg path"),
+      (path) => getComputedStyle(path).fill,
+    );
+  const light = fills();
+  expect(new Set(light).size).toBeGreaterThanOrEqual(4);
+  const icons = root.querySelectorAll("[data-artifacts-file-icon]");
+  expect(icons).toHaveLength(4);
+  for (const icon of icons) {
+    expect(icon.getAttribute("aria-hidden")).toBe("true");
+    expect(icon.getBoundingClientRect().width).toBe(16);
+  }
+  root.closest("[data-mode]")!.setAttribute("data-mode", "dark");
+  await expect
+    .poll(() => fills().every((color, i) => color !== light[i]))
+    .toBe(true);
+  for (const name of files)
+    expect(tree.getByText(name).element()).toBeVisible();
 });

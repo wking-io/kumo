@@ -133,11 +133,7 @@ export function baseName(path: string): string {
  * any order and case. Matches in the file name rank above matches only in
  * its folders, and shorter paths above longer ones.
  */
-export function findPaths(
-  paths: readonly string[],
-  query: string,
-  limit = 50,
-): string[] {
+export function findPaths(paths: readonly string[], query: string): string[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
   const matches: { path: string; rank: number }[] = [];
@@ -153,7 +149,7 @@ export function findPaths(
     });
   }
   matches.sort((a, b) => a.rank - b.rank || (a.path < b.path ? -1 : 1));
-  return matches.slice(0, limit).map((match) => match.path);
+  return matches.map((match) => match.path);
 }
 
 export const isReadme = (name: string) =>

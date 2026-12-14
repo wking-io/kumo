@@ -7,8 +7,24 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   loading: "Loading…",
   somethingWentWrong: "Something went wrong.",
   namespaceUnavailable: "Namespace unavailable",
-  notAvailable: "Not available here",
-  notAvailableHint: "This view has no data source in this app.",
+  namespaceHint: "Choose a repository in another namespace.",
+  actionUnavailable: "Action unavailable",
+  permissionDenied: "Permission denied",
+  searchUnavailable: "File search unavailable",
+  accessDenied: "You don’t have permission to view this resource.",
+  temporarilyUnavailable:
+    "The service is temporarily unavailable. Try again in a moment.",
+  missingResource:
+    "We couldn’t find this item. It may have moved or been deleted.",
+  refreshFailed: "Refresh failed",
+  searchFailed: "Couldn’t search repositories",
+  retryPage: "Failed to load. Try again",
+  createFromScratch: "Create from scratch",
+  importFromExisting: "Import from existing",
+  importExisting: "Import existing",
+  searchRepositories: "Search repositories",
+  matchCount: (shown: number, total: number) =>
+    String(shown) + " of " + total + (total === 1 ? " match" : " matches"),
   tryAgain: "Try again",
   loadMore: "Load more",
   /** How long ago a time (Unix milliseconds) was. */
@@ -17,17 +33,13 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   // Repository list
   repositories: "Repositories",
   newRepository: "New repository",
-  filterRepositories: "Filter repositories",
-  filterLoadedRepositories: "Filter loaded repositories",
-  filterByNameOrNamespace: "Filter by name or namespace",
-  loadRepositoriesFailed: "Couldn't load repositories",
-  loadMoreRepositoriesFailed: "Couldn't load more repositories",
+  filterByNameOrNamespace: "Search by name or namespace",
+  loadRepositoriesFailed: "Couldn’t load repositories",
+  loadMoreRepositoriesFailed: "Couldn’t load more repositories",
   noRepositories: "No repositories yet",
-  noRepositoriesCanCreate: "Create one, or import an existing git repository.",
+  noRepositoriesCanCreate: "Create one or import an existing Git repository.",
   noRepositoriesHint:
     "Repositories created in this namespace will show up here.",
-  noLoadedRepositoryMatches: (query: string) =>
-    `No matches for “${query}” in loaded repositories`,
   noRepositoryMatches: (query: string) => `No repositories match “${query}”`,
   pushed: (ago: string) => `Pushed ${ago}`,
   noPushes: "No pushes yet",
@@ -47,8 +59,8 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   cancel: "Cancel",
   createRepository: "Create repository",
   importRepository: "Import repository",
-  createFailed: "Couldn't create the repository",
-  importFailed: "Couldn't import the repository",
+  createFailed: "Couldn’t create the repository",
+  importFailed: "Couldn’t import the repository",
 
   // Repository header and actions
   switchRepository: "Switch repository",
@@ -56,12 +68,12 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   namespace: "Namespace",
   repositoryCrumbs: "Repository",
   backToRepositories: "Back to repositories",
-  openFailed: (repo: string) => `Couldn't open ${repo}`,
+  openFailed: (repo: string) => `Couldn’t open ${repo}`,
   fork: "Fork",
   forkTitle: (repo: string) => `Fork ${repo}`,
   forkName: "Name for the fork",
   forkRepository: "Fork repository",
-  forkFailed: "Couldn't fork",
+  forkFailed: "Couldn’t fork",
   delete: "Delete",
   repositoryActions: "Repository actions",
   close: "Close",
@@ -72,7 +84,7 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   deleteConfirmLabel: "Type the full name to confirm",
   keepRepository: "Keep repository",
   deleteRepository: "Delete repository",
-  deleteFailed: "Couldn't delete",
+  deleteFailed: "Couldn’t delete",
   showMore: "Show more",
   showLess: "Show less",
 
@@ -89,7 +101,7 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   noRemoteDescription:
     "This repository has no git remote URL, so there is nothing to clone.",
   gitUrl: "Git URL",
-  tokenFailed: "Couldn't mint a token. Try again or copy the URL below.",
+  tokenFailed: "Couldn’t mint a token. Try again or copy the URL below.",
   copyRow: (name: string) => `Copy ${name}`,
   copied: "Copied",
   copiedUntil: (time: string) => `Copied · works until ${time}`,
@@ -110,7 +122,7 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   commitRef: "Commit",
   findRef: "Find a branch or tag",
   noRefMatches: "No matches",
-  refsFailed: "Couldn't load branches and tags.",
+  refsFailed: "Couldn’t load branches and tags.",
   refButton: (ref: string) => `Branch or tag: ${ref}`,
   switchBranch: "Switch branch",
   defaultBranch: "Default",
@@ -120,9 +132,10 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   recentFiles: "Recent",
 
   // Files
-  listFilesFailed: "Couldn't list the files",
-  openFolderFailed: (path: string) => `Couldn't open ${path}`,
+  listFilesFailed: "Couldn’t list the files",
+  openFolderFailed: (path: string) => `Couldn’t open ${path}`,
   emptyRepository: "This repository is empty",
+  cloneHint: "Clone this repository to get started.",
   emptyRepositoryHint:
     "Use Clone to get its remote and a token, then push your first commit.",
   emptyFolder: "This folder is empty",
@@ -130,15 +143,15 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   symlink: "Symlink",
 
   // File view
-  openFileFailed: (name: string) => `Couldn't open ${name}`,
+  openFileFailed: (name: string) => `Couldn’t open ${name}`,
   lines: (count: number) =>
     `${count.toLocaleString("en-US")} line${count === 1 ? "" : "s"}`,
   view: "View",
   preview: "Preview",
   code: "Code",
-  copyFailed: "Couldn't access the clipboard. Copy the text manually.",
+  copyFailed: "Couldn’t access the clipboard. Copy the text manually.",
   cloneCopyFailed:
-    "Couldn't copy the command. Allow clipboard access and try again.",
+    "Couldn’t copy the command. Allow clipboard access and try again.",
   copyPath: "Copy path",
   download: "Download",
   contentsOf: (name: string) => `Contents of ${name}`,
@@ -166,7 +179,7 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   showCode: "Show code",
   showPreview: "Show preview",
   fileActions: "File actions",
-  readmeFailed: (name: string) => `Couldn't load ${name}`,
+  readmeFailed: (name: string) => `Couldn’t load ${name}`,
   showAllEntries: (count: number) => `Show all ${count.toLocaleString()}`,
   image: "Image",
   noMessage: "(no message)",
@@ -178,16 +191,13 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   searchTooLarge:
     "This repository is too large to search by folder. Browse files using the file tree.",
   readingFileList: "Reading the file list…",
-  moreEntries: (count: number) =>
-    `${count.toLocaleString("en-US")} more; use Find a file`,
   fileCount: (count: number) =>
     `${count} file${count === 1 ? "" : "s"}. Type part of a name.`,
   noFileMatches: (query: string) => `No file matches “${query}”`,
 
   // Commits
-  loadCommitsFailed: "Couldn't load the history",
-  loadMoreCommitsFailed: "Couldn't load older commits",
-  retryLoadMoreCommits: "Failed...try again?",
+  loadCommitsFailed: "Couldn’t load the history",
+  loadMoreCommitsFailed: "Couldn’t load older commits",
   noCommits: "No commits yet",
   noCommitsHint: "Nothing has been pushed to this branch.",
   committed: (ago: string) => `committed ${ago}`,
@@ -197,9 +207,7 @@ export const ARTIFACTS_DEFAULT_LABELS = {
 
   // One commit
   allCommits: "All commits",
-  loadCommitFailed: "Couldn't load this commit",
-  commitNotLoaded: "This commit isn't in the loaded history",
-  commitNotLoadedHint: "Go back to the history and load more to find it.",
+  loadCommitFailed: "Couldn’t load this commit",
   parentMissing: "parent not stored (shallow import)",
   omittedFiles: (count: number) =>
     `${count.toLocaleString()} more file${count === 1 ? "" : "s"} not shown.`,
@@ -218,7 +226,7 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   },
 
   // Tokens
-  loadTokensFailed: "Couldn't load tokens",
+  loadTokensFailed: "Couldn’t load tokens",
   noTokens: "No tokens yet",
   noTokensHint: "Tokens appear here when someone uses Clone.",
   tokenScope: (scope: "read" | "write") =>
@@ -239,7 +247,7 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   revokeTokenFor: (id: string) => `Revoke token ${id}`,
   revokeToken: "Revoke token",
   keep: "Keep",
-  revokeFailed: "Couldn't revoke the token",
+  revokeFailed: "Couldn’t revoke the token",
 };
 
 export type ArtifactsLabels = typeof ARTIFACTS_DEFAULT_LABELS;

@@ -974,7 +974,7 @@ export function createDemoApi({
     }) => {
       await wait();
       outage();
-      return repoNamed(repo, namespace).tokens;
+      return { items: repoNamed(repo, namespace).tokens };
     },
 
     // Actions

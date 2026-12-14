@@ -1,9 +1,32 @@
-# Artifacts block design
+# Artifacts defaults
 
-The CLI installs the source in the application. Keep the default browser useful
-with a single JSX element. Reach for a prop when a value comes from the host
-application or changes at runtime. For a different layout, label or renderer,
-edit the installed file.
+The CLI copies the browser into the application. Keep one complete read path.
+For a different layout or a smaller feature set, edit the copied source.
+
+## Read contract
+
+- One repository reader handles an empty query and full search. Match across
+  the authorized scope before paging. Preserve the list while a search runs.
+- Use folder entries for metadata and a complete path index for file search.
+  The sidebar, folder list, mobile picker and finder open the same file at
+  the current revision. Show more results in groups of 50.
+- Resolve branches from metadata and refs. A null default branch confirms
+  an empty repository. Offer Clone there only with permission and a usable
+  remote. Never issue a token until the viewer asks for one.
+- Open commit details by hash, even when no history has loaded.
+- Collect all authorized token pages before sorting. Revoke separately.
+
+## Permissions and recovery
+
+Default to read-only. Expose actions for the viewer’s permissions and check
+authorization again on the server. Open create or import directly when only
+one is available. When both are allowed the header offers a menu and the empty
+state offers two buttons. A stale create link can return to the list.
+
+Use a centered error with a secondary action when there is no content. If a
+refresh fails, keep the rows and show a compact banner. If a continuation fails,
+retry that page from the pagination button. Translate known error codes to
+user-facing messages and keep raw diagnostics out of the UI.
 
 ## Application boundary
 
@@ -21,6 +44,9 @@ edit the installed file.
   the browser. Modified clicks keep native link behavior.
 
 ## Editing the installed files
+
+File type icons use Kumo tokens. Edit the mappings in `artifacts-file-icon.tsx`.
+The bundled artwork lives in `artifacts-file-glyphs.tsx`.
 
 | File                                            | Responsibility                                                                                                                 |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -43,11 +69,9 @@ outdated requests. Change the React key when switching accounts or backends.
 The scope of mutation forms and dialogs includes the repository's namespace.
 
 The list loads when mounted. The switcher loads on first open and keeps its
-rows while closed. Supply `searchRepos` to search across repository pages.
-The loader filters before paging and returns a cursor and count scoped to the
-query. Clearing the field restores the unfiltered list and its cursor.
-Without `searchRepos`, the filter only checks loaded rows and never offers
-unfiltered pages as more matches.
+rows while closed. The `repos` reader filters before paging and returns a
+cursor and count scoped to the query. Clearing the field restores the
+unfiltered list and its cursor.
 
 Selecting a repository focuses its heading before the
 README loads. The header and content share the active repository's metadata
@@ -55,10 +79,8 @@ and refs. History loads on the Commits tab. Files always use the same
 sidebar, phone picker, finder and README viewer. The file loader reads the
 selected folder's README once for Preview and Code.
 
-The browser accepts either a complete list of file paths or a loader for
-immediate folder entries. When both are available, folder entries supply
-metadata for the open directory. The sidebar, sheet and finder share the
-path index and request it only as needed. If the index fails, the user can
+Folder entries supply metadata for the open directory. The sidebar, sheet
+and finder share the complete path index. If the index fails, the user can
 retry while continuing to browse and search using folder requests.
 
 With folder requests alone, expand just the folders on the selected path
@@ -71,6 +93,7 @@ available. Only complete results can produce a no-match message. Supply
 `paths` for repositories above this limit.
 
 The branch picker filters the available branches, tags and current revision.
+Show names for branches and tags. Only a pinned commit needs a short hash.
 Enter opens the first result. With no matches the picker stays open and the
 current revision stays selected. Open other commits from the history.
 
@@ -135,8 +158,8 @@ prevent dismissal during submission. Delete uses `LayerDialog.Alert` so
 an outside tap leaves the confirmation open.
 
 Repository and history rows hide dates at these widths. The commit detail
-still shows the date. The namespace appears above the repository name when
-configured. Token rows put the public ID beside the status badge and show
+still shows the date. The list keeps namespace tags visible. The repository
+header omits the namespace on phones. Token rows put the public ID beside the status badge and show
 access and expiration underneath. To use a friendly name in the future,
 change the label in `TokenSummary` and keep the ID for confirmation and
 revocation. The three-dot button opens a sheet with details

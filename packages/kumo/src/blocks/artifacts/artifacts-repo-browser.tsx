@@ -4,7 +4,6 @@ import {
   CaretUpDownIcon,
   CheckIcon,
   DotsThreeIcon,
-  FileTextIcon,
   FolderIcon,
   GitBranchIcon,
   GitCommitIcon,
@@ -30,6 +29,7 @@ import { LayerDialog } from "../../components/layer-dialog";
 import { Popover } from "../../components/popover";
 import { Tabs } from "../../components/tabs";
 import { cn } from "../../utils/cn";
+import { ArtifactsFileIcon } from "./artifacts-file-icon";
 import { useLinkComponent } from "../../utils/link-provider";
 import { ArtifactsCloneButton, ArtifactsRepoMenu } from "./artifacts-actions";
 import { ArtifactsCommits, ArtifactsCommitView } from "./artifacts-commits";
@@ -55,7 +55,7 @@ import {
   type RefChoiceGroup,
 } from "./artifacts-refs";
 import {
-  ArtifactsErrorBanner,
+  ArtifactsErrorState,
   ArtifactsFileLabel,
   ArtifactsSearchMorph,
   ArtifactsSheetGroup,
@@ -96,7 +96,7 @@ export interface ArtifactsRepoBrowserProps {
  * of copying the switch.
  */
 export function ArtifactsRepoContent() {
-  const { queries, location, finderOpen, props, repoState, hasFileSidebar } =
+  const { queries, location, finderOpen, repoState, hasFileSidebar } =
     useArtifactsView();
   if (!location) return null;
   if (location.tab === "tokens") return <ArtifactsTokens />;
@@ -105,17 +105,22 @@ export function ArtifactsRepoContent() {
   }
   // An empty repository has no tree to show: just its empty state.
   if (!hasFileSidebar) {
-    if (finderOpen) return <ArtifactsFinder />;
+    if (!repoState.isEmptyRepo && finderOpen) return <ArtifactsFinder />;
     return location.file ? (
       <ArtifactsFileView toolbar={false} />
     ) : (
-      <ArtifactsFiles />
+      <ArtifactsFiles
+        emptyActions={
+          repoState.isEmptyRepo ? (
+            <ArtifactsCloneButton size="base" variant="primary" />
+          ) : undefined
+        }
+      />
     );
   }
-  const readme =
-    !location.file && props.file ? repoState.readmePath : undefined;
+  const readme = !location.file ? repoState.readmePath : undefined;
   const listing = queries.tree && !queries.tree.data && !queries.tree.error;
-  const asReadme = Boolean(props.file && !location.file && (readme || listing));
+  const asReadme = Boolean(!location.file && (readme || listing));
   // Search replaces only the file pane so the sidebar remains usable.
   return (
     <div className="@min-[640px]/artifacts:grid @min-[640px]/artifacts:grid-cols-[auto_minmax(0,1fr)]">
@@ -177,12 +182,10 @@ export function ArtifactsRepoBrowser({
   back = true,
   className,
 }: ArtifactsRepoBrowserProps) {
-  const { queries, location, labels } = useArtifactsView();
+  const { queries, location, labels, repoState } = useArtifactsView();
   if (!location) return null;
+  const beforePush = repoState.isEmptyRepo && location.tab === "files";
   const { repo } = queries;
-  const code = repo?.error?.code;
-  const accessDenied = code === "FORBIDDEN" || code === 403 || code === "403";
-
   return (
     <LayerCard
       data-artifacts-part="repo-browser"
@@ -190,10 +193,10 @@ export function ArtifactsRepoBrowser({
       className={cn("overflow-clip", className)}
     >
       {repo?.error && !repo.data ? (
-        <ArtifactsErrorBanner
+        <ArtifactsErrorState
           title={labels.openFailed(location.repo)}
           error={repo.error}
-          onRetry={accessDenied ? undefined : repo.refetch}
+          onRetry={repo.refetch}
           retrying={repo.isFetching}
           actions={
             back ? (
@@ -201,7 +204,7 @@ export function ArtifactsRepoBrowser({
                 to={null}
                 button={{
                   size: "sm",
-                  variant: accessDenied ? "secondary" : "ghost",
+                  variant: "secondary",
                 }}
               >
                 {labels.backToRepositories}
@@ -211,9 +214,17 @@ export function ArtifactsRepoBrowser({
         />
       ) : (
         <>
-          <ArtifactsRepoHeader back={back} />
-          <ArtifactsRepoTabs />
-          <ArtifactsPathBar />
+          <ArtifactsRepoHeader
+            back={back}
+            actions={beforePush ? <ArtifactsRepoMenu /> : undefined}
+            className={cn(beforePush && "border-b border-kumo-hairline")}
+          />
+          {!beforePush && (
+            <>
+              <ArtifactsRepoTabs />
+              <ArtifactsPathBar />
+            </>
+          )}
           <ArtifactsRepoContent />
         </>
       )}
@@ -226,8 +237,7 @@ const SWITCHER_LIMIT = 50;
 
 /**
  * The repository name as a ghost menu button listing the loaded
- * repositories of every namespace, like the explorer's switcher. Without
- * `repos` it is text.
+ * repositories of every namespace, like the explorer's switcher.
  */
 function RepoSwitcher() {
   const { location, props, labels, namespaces, generation } =
@@ -240,9 +250,6 @@ function RepoSwitcher() {
       {location.repo}
     </span>
   );
-  if (!props.repos) {
-    return <span className="flex min-w-0 px-2 text-sm">{name}</span>;
-  }
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenu.Trigger
@@ -275,21 +282,18 @@ function RepoSwitcherItems({
 }) {
   const { labels, navigate, namespace, namespaces } = useArtifactsView();
   const items = repos?.data?.items;
-  if (!items) {
-    return (
-      <DropdownMenu.Item disabled>
-        {repos?.error ? labels.somethingWentWrong : labels.loading}
-      </DropdownMenu.Item>
-    );
+  if (!items && !repos?.error) {
+    return <DropdownMenu.Item disabled>{labels.loading}</DropdownMenu.Item>;
   }
   const several = namespaces.length > 1;
   // The open repository is where you are, so it isn't offered.
-  const others = items.filter(
+  const others = (items ?? []).filter(
     (repo) =>
       repo.name !== current || (several && repo.namespace !== namespace),
   );
   const shown = others.slice(0, SWITCHER_LIMIT);
-  const more = others.length > shown.length || repos?.data?.hasMore;
+  const more =
+    !!repos?.error || others.length > shown.length || repos?.data?.hasMore;
   return (
     <>
       {shown.map((repo) => (
@@ -303,7 +307,7 @@ function RepoSwitcherItems({
           <span className="flex w-full max-w-80 min-w-0 flex-1 items-baseline justify-between gap-4">
             <span className="min-w-0 truncate">{repo.name}</span>
             {several && repo.namespace && (
-              <span className="max-w-[40%] min-w-0 shrink-0 truncate text-kumo-subtle">
+              <span className="shrink-0 whitespace-nowrap text-kumo-subtle">
                 {repo.namespace}
               </span>
             )}
@@ -409,8 +413,8 @@ function RepoDescription({
 
 /**
  * `Repositories / repo` crumbs with the ⋮ menu and Clone on their row, then
- * the name and the description. Below 640px the namespace appears above the
- * name, between the back arrow and the ⋮ action sheet trigger. Folders and
+ * the name and the description. Below 640px the header omits the namespace
+ * and puts actions in a sheet. Folders and
  * commit views keep the repository description.
  */
 export function ArtifactsRepoHeader({
@@ -418,8 +422,7 @@ export function ArtifactsRepoHeader({
   actions,
   className,
 }: ArtifactsRepoHeaderProps) {
-  const { queries, location, props, labels, namespace, arrival } =
-    useArtifactsView();
+  const { queries, location, labels, namespace, arrival } = useArtifactsView();
   const heading = useRef<HTMLHeadingElement>(null);
   // Claim focus before the file or folder effect can scroll a tall README.
   useLayoutEffect(() => {
@@ -499,14 +502,6 @@ export function ArtifactsRepoHeader({
             : "@max-[640px]/artifacts:pl-3 @min-[640px]/artifacts:col-start-1",
         )}
       >
-        {namespace && (
-          <span
-            className="truncate text-xs text-kumo-subtle @min-[640px]/artifacts:hidden"
-            title={namespace}
-          >
-            {namespace}
-          </span>
-        )}
         {/* One line; the full name on hover, as GitHub's repo title does. */}
         <h2
           ref={heading}
@@ -516,7 +511,7 @@ export function ArtifactsRepoHeader({
         >
           <span className="truncate">{name}</span>
         </h2>
-        {!info && !queries.repo?.error && Boolean(props.repo) && (
+        {!info && !queries.repo?.error && (
           <ArtifactsSkeletonText
             size="sm"
             width={100}
@@ -566,13 +561,11 @@ export function ArtifactsRepoTabs({ className }: { className?: string }) {
     label: string;
     icon: typeof FolderIcon;
   }[] = [{ value: "files", label: labels.files, icon: FolderIcon }];
-  if (props.commits) {
-    items.push({
-      value: "commits",
-      label: labels.commits,
-      icon: GitCommitIcon,
-    });
-  }
+  items.push({
+    value: "commits",
+    label: labels.commits,
+    icon: GitCommitIcon,
+  });
   if (props.tokens) {
     items.push({ value: "tokens", label: labels.tokens, icon: LockSimpleIcon });
   }
@@ -845,8 +838,8 @@ function CompactBranchButton({
 }
 
 /**
- * Search the available branches and tags in a Kumo `Combobox`. Each name
- * shows its short hash. An empty `location.ref` selects the default branch.
+ * Search branches and tags by name in a Kumo `Combobox`.
+ * An empty `location.ref` selects the default branch.
  */
 export function ArtifactsRefPicker({
   className,
@@ -891,12 +884,21 @@ export function ArtifactsRefPicker({
         itemToStringValue={(value: RefChoice) => value.key}
       >
         {compact ? (
-          <CompactBranchButton name={refLabel(current)} />
+          <CompactBranchButton name={refLabel(current) || labels.branchOrTag} />
         ) : (
           <Combobox.TriggerValue
             className="w-full"
-            aria-label={labels.branchOrTag}
-            title={labels.refButton(refLabel(current))}
+            render={
+              <button
+                type="button"
+                aria-label={labels.branchOrTag}
+                title={
+                  current
+                    ? labels.refButton(refLabel(current))
+                    : labels.branchOrTag
+                }
+              />
+            }
           >
             {(value: unknown) => {
               const shown =
@@ -910,7 +912,7 @@ export function ArtifactsRefPicker({
                 <span className="flex min-w-0 items-center gap-1.5">
                   <GitBranchIcon className="size-3.5 shrink-0 text-kumo-subtle" />
                   <ArtifactsFileLabel
-                    name={refLabel(shown)}
+                    name={refLabel(shown) || labels.branchOrTag}
                     className="font-mono text-xs"
                   />
                 </span>
@@ -936,21 +938,13 @@ export function ArtifactsRefPicker({
             }}
           />
           {refsError && (
-            <div className="px-2 pb-2">
-              <Banner
-                variant="error"
-                description={labels.refsFailed}
-                action={
-                  refetchRefs ? (
-                    <Banner.Action variant="secondary" onClick={refetchRefs}>
-                      {labels.tryAgain}
-                    </Banner.Action>
-                  ) : undefined
-                }
-              />
-            </div>
+            <RefError
+              hasChoices={groups.length > 0}
+              error={refsError}
+              onRetry={refetchRefs}
+            />
           )}
-          <Combobox.Empty>{labels.noRefMatches}</Combobox.Empty>
+          {!refsError && <Combobox.Empty>{labels.noRefMatches}</Combobox.Empty>}
           <Combobox.List>
             {(group: RefChoiceGroup) => (
               <Combobox.Group key={group.kind} items={group.items}>
@@ -987,9 +981,8 @@ export function ArtifactsRefPicker({
 
 /**
  * Below 640px, the branch button expands to full width on Commits and
- * opens a Kumo `LayerDialog` sheet of branches and tags, with the short hash
- * under each. The sheet does not focus its field, so the keyboard stays down
- * until you tap it. Typing filters the available options.
+ * opens a Kumo `LayerDialog` sheet of branches and tags. The keyboard stays
+ * down until you tap the search field. Typing filters the available options.
  */
 export function ArtifactsBranchSheet({ className }: { className?: string }) {
   const { location, labels } = useArtifactsView();
@@ -1005,7 +998,7 @@ export function ArtifactsBranchSheet({ className }: { className?: string }) {
   return (
     <>
       <CompactBranchButton
-        name={refLabel(current)}
+        name={refLabel(current) || labels.branchOrTag}
         className={className}
         onOpenSheet={() => setOpen(true)}
       />
@@ -1050,16 +1043,10 @@ function BranchSheetBody({ close }: { close: () => void }) {
         }}
       />
       {refsError && (
-        <Banner
-          variant="error"
-          description={labels.refsFailed}
-          action={
-            refetchRefs ? (
-              <Banner.Action variant="secondary" onClick={refetchRefs}>
-                {labels.tryAgain}
-              </Banner.Action>
-            ) : undefined
-          }
+        <RefError
+          hasChoices={groups.length > 0}
+          error={refsError}
+          onRetry={refetchRefs}
         />
       )}
       <div ref={rows} data-artifacts-rows="" className="[contain:inline-size]">
@@ -1095,7 +1082,7 @@ function BranchSheetBody({ close }: { close: () => void }) {
             ))}
           </ArtifactsSheetGroup>
         ))}
-        {groups.length === 0 && (
+        {!refsError && groups.length === 0 && (
           <p className="m-0 py-6 text-center text-sm text-kumo-subtle">
             {labels.noRefMatches}
           </p>
@@ -1264,7 +1251,7 @@ export function ArtifactsPathBar({ className }: { className?: string }) {
           {deep && <ArtifactsBreadcrumbs className="flex-1" />}
           {!deep && path && (
             <span className="flex min-w-0 flex-1 items-center gap-1.5 font-medium">
-              <FileTextIcon className="size-3.5 shrink-0" />
+              <ArtifactsFileIcon path={path} className="size-3.5" />
               <ArtifactsFileLabel name={baseName(path)} />
             </span>
           )}
@@ -1279,5 +1266,38 @@ export function ArtifactsPathBar({ className }: { className?: string }) {
         </div>
       </div>
     </div>
+  );
+}
+
+function RefError({
+  hasChoices,
+  error,
+  onRetry,
+}: {
+  hasChoices: boolean;
+  error: NonNullable<ReturnType<typeof useRefChoices>["refsError"]>;
+  onRetry: ReturnType<typeof useRefChoices>["refetchRefs"];
+}) {
+  const { labels } = useArtifactsView();
+  if (!hasChoices)
+    return (
+      <ArtifactsErrorState
+        title={labels.refsFailed}
+        error={error}
+        onRetry={onRetry}
+      />
+    );
+  return (
+    <Banner
+      variant="error"
+      description={labels.refsFailed}
+      action={
+        onRetry ? (
+          <Banner.Action variant="secondary" onClick={onRetry}>
+            {labels.tryAgain}
+          </Banner.Action>
+        ) : undefined
+      }
+    />
   );
 }

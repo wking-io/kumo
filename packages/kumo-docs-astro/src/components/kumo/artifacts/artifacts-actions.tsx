@@ -1,4 +1,6 @@
+import { ArtifactsEmpty, ArtifactsErrorState } from "./artifacts-shared";
 import {
+  WarningIcon,
   ArrowClockwiseIcon,
   CheckIcon,
   CopyIcon,
@@ -56,10 +58,6 @@ import {
   NAME_MAX_LENGTH,
   NAME_PATTERN,
 } from "./artifacts-utils";
-
-function errorText(cause: unknown, fallback: string) {
-  return cause instanceof Error && cause.message ? cause.message : fallback;
-}
 
 /** Kumo Button props the action parts pass to their trigger. */
 export type ArtifactsActionButtonProps = Pick<
@@ -154,7 +152,8 @@ type RepoDialog = "actions" | "clone" | "fork" | "delete";
  * alternate view, Copy path and Download, then Delete.
  */
 export function ArtifactsRepoMenu({ className }: { className?: string }) {
-  const { location, props, labels, queries, toolbarMode } = useArtifactsView();
+  const { location, props, labels, queries, toolbarMode, repoState, navigate } =
+    useArtifactsView();
   const path = useDisplayedFilePath();
   const [menuOpen, setMenuOpen] = useState(false);
   const [dialog, setDialog] = useState<RepoDialog | null>(null);
@@ -166,8 +165,14 @@ export function ArtifactsRepoMenu({ className }: { className?: string }) {
     else setDialog((current) => (current === "actions" ? null : current));
   }, [mobile]);
   if (!location) return null;
-  const hasClone = Boolean(props.onCreateToken);
-  const hasDesktopActions = Boolean(props.onForkRepo || props.onDeleteRepo);
+  const hasClone =
+    !repoState.isEmptyRepo &&
+    Boolean(props.onCreateToken && httpsRemote(queries.repo?.data?.remote));
+  const hasDesktopActions = Boolean(
+    props.onForkRepo ||
+    props.onDeleteRepo ||
+    (repoState.isEmptyRepo && props.tokens),
+  );
   const hasOpenFile = Boolean(path && queries.file?.data);
   const hasPhoneActions =
     hasDesktopActions || hasClone || Boolean(props.tokens) || hasOpenFile;
@@ -209,6 +214,14 @@ export function ArtifactsRepoMenu({ className }: { className?: string }) {
           }
         />
         <DropdownMenu.Content>
+          {repoState.isEmptyRepo && props.tokens && (
+            <DropdownMenu.Item
+              icon={LockSimpleIcon}
+              onClick={() => navigate({ ...location, tab: "tokens" })}
+            >
+              {labels.tokens}
+            </DropdownMenu.Item>
+          )}
           {props.onForkRepo && (
             <DropdownMenu.Item
               icon={GitForkIcon}
@@ -319,13 +332,22 @@ function RepoActionRows({
 }: {
   choose: (next: RepoDialog | null) => void;
 }) {
-  const { queries, location, props, labels, navigate } = useArtifactsView();
+  const {
+    queries,
+    location,
+    props,
+    labels,
+    navigate,
+    repoState: { isEmptyRepo: emptyRepo },
+  } = useArtifactsView();
   const path = useDisplayedFilePath();
   const { data: file, alternate } = useFileView(path);
   const { copy, copied, fallback } = useCopyText(path ?? "");
   if (!location) return null;
   const groups: ReactNode[] = [];
-  const canClone = Boolean(props.onCreateToken);
+  const canClone =
+    !emptyRepo &&
+    Boolean(props.onCreateToken && httpsRemote(queries.repo?.data?.remote));
   if (canClone || props.onForkRepo || Boolean(props.tokens)) {
     groups.push(
       <ul key="repo" className="m-0 list-none p-0">
@@ -491,8 +513,8 @@ function ForkDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
       setPending(false);
       close();
       navigate({ repo: fork.name });
-    } catch (cause) {
-      setError(errorText(cause, labels.somethingWentWrong));
+    } catch {
+      setError(labels.somethingWentWrong);
       setPending(false);
     }
   };
@@ -580,8 +602,8 @@ function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
       reset();
       onOpenChange(false);
       navigate(null);
-    } catch (cause) {
-      setError(errorText(cause, labels.somethingWentWrong));
+    } catch {
+      setError(labels.somethingWentWrong);
       setPending(false);
     }
   };
@@ -692,8 +714,9 @@ function ClonePanel({
 
   if (!remote) {
     return (
-      <Banner
-        variant="error"
+      <ArtifactsEmpty
+        className="text-center"
+        icon={<WarningIcon size={32} aria-hidden />}
         title={labels.noRemote}
         description={labels.noRemoteDescription}
       />
@@ -782,11 +805,9 @@ function ClonePanel({
           COPIED_RESET_MS,
         );
       }
-    } catch (cause) {
+    } catch {
       setCopiedText(undefined);
-      setTokenError(
-        minted ? labels.cloneCopyFailed : errorText(cause, labels.tokenFailed),
-      );
+      setTokenError(minted ? labels.cloneCopyFailed : labels.tokenFailed);
     } finally {
       setMinting(false);
     }
@@ -868,13 +889,29 @@ export function ArtifactsCloneButton({
   label,
   compactOnPhone = false,
 }: ArtifactsCloneButtonProps) {
-  const { queries, location, props, labels } = useArtifactsView();
+  const { queries, location, props, labels, repoState } = useArtifactsView();
   const [popover, setPopover] = useState(false);
   const [sheet, setSheet] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   if (!location || !props.onCreateToken) return null;
   const repo = queries.repo;
   const text = label ?? labels.clone;
+  if (!httpsRemote(repo?.data?.remote)) return null;
+  if (repoState.isEmptyRepo)
+    return (
+      <>
+        <Button
+          ref={trigger}
+          variant="primary"
+          size={size}
+          icon={<TerminalIcon aria-hidden />}
+          onClick={() => setSheet(true)}
+        >
+          {text}
+        </Button>
+        <CloneSheet open={sheet} onOpenChange={setSheet} finalFocus={trigger} />
+      </>
+    );
 
   return (
     <>
@@ -942,7 +979,7 @@ export function ArtifactsCloneButton({
 
 /** The clone panel once the repository has loaded. */
 function CloneBody({ size = "base" }: { size?: "base" | "lg" }) {
-  const { queries, props } = useArtifactsView();
+  const { queries, props, labels } = useArtifactsView();
   const repo = queries.repo;
   return repo?.data ? (
     // The root scopes us to a target. A new remote or permission also invalidates the command.
@@ -952,7 +989,11 @@ function CloneBody({ size = "base" }: { size?: "base" | "lg" }) {
       size={size}
     />
   ) : repo?.error ? (
-    <Banner variant="error" description={repo.error.message} />
+    <ArtifactsErrorState
+      title={labels.loadRepositoriesFailed}
+      error={repo.error}
+      onRetry={repo.refetch}
+    />
   ) : (
     <Loader />
   );

@@ -60,23 +60,22 @@ npx @cloudflare/kumo add Artifacts
   <p>
     Paste this entire example into <code>src/App.tsx</code>. Open <strong>docs</strong>,
     follow the README link to <strong>config.json</strong>, then try Code or Commits.
-    The five loaders return local data. Replace them with functions that call your API.
+    This read-only starter runs entirely on local data. Replace the eight readers with calls to your API.
   </p>
 
   <ComponentExample demo="ArtifactsStarterDemo">
     <ArtifactsStarterDemo client:visible />
   </ComponentExample>
 
-### What each prop enables
+### What the browser needs
 
-Each loader is optional. A folder’s README uses the same `file` loader as every other file.
+Supply all eight readers together. A folder’s README uses the same `file` loader as every other file.
 
 | Pass | To enable |
 | --- | --- |
-| `repos` | Repository list, Back and repository switcher |
-| `searchRepos` | Search across repository pages, with pagination for matches |
+| `repos` | List, repository switcher and search across all accessible pages |
 | `repo` | Repository description, default branch and clone URL |
-| `tree` or `paths` | Expandable sidebar, mobile file picker and repository-wide file search |
+| `tree` and `paths` | Expandable sidebar, mobile file picker and repository-wide file search |
 | `file` | File contents and README previews |
 | `refs` | Branch and tag selection |
 | `commits`, `commit` | History and changed files on the Commits tab |
@@ -122,17 +121,16 @@ Each loader is optional. A folder’s README uses the same `file` loader as ever
     when you navigate.
   </p>
   <p>
-    For a file browser, pass <code>file</code> and either <code>tree</code>
-    or <code>paths</code>. Both support the same navigation, search and README
-    controls. Use <code>tree</code> for immediate folder entries, including
-    empty folders and special file types. The first search reads unopened
-    folders on demand, up to 256 folders including the root. For larger
-    repositories, provide <code>paths</code> with every file path at the
-    selected revision. You can supply both to keep folder metadata and
-    avoid scanning folders on search.
+    Return immediate entries and their metadata from <code>tree</code>.
+    Use <code>paths</code> for a complete index at the same revision. Reject
+    incomplete indexes. If indexing fails, search can recover by walking up to
+    256 folders. People can keep browsing even when that limit is reached.
   </p>
   <p>
-    History loads when the user opens Commits.
+    Fetch history with <code>commits</code>. Look up a commit by hash with
+    <code> commit</code> so a shared link works before any history loads.
+    If you enable token history, return a page of authorized metadata per call.
+    The browser collects every page before sorting. Revocation requires its own permission.
   </p>
   <p>
     Repository requests include <code>namespace</code> and <code>repo</code>.
@@ -145,8 +143,7 @@ Each loader is optional. A folder’s README uses the same `file` loader as ever
 
   <p>
     Set <code>defaultLocation</code> to open a repository on first render.
-    Omit <code>repos</code> to hide the list navigation. This example needs
-    just two loaders.
+    The same readers keep Back and search available.
   </p>
 
   <ComponentExample demo="ArtifactsRepositoryDemo">
@@ -166,7 +163,7 @@ Each loader is optional. A folder’s README uses the same `file` loader as ever
 import type { ArtifactsPageArgs, ArtifactsRepo, ArtifactsReposArgs } from "./components/kumo/artifacts/artifacts";
 
 async function repos(
-  { namespaces, cursor, query: term }: ArtifactsReposArgs & ArtifactsPageArgs & { query?: string },
+  { namespaces, cursor, query: term }: ArtifactsReposArgs & ArtifactsPageArgs,
   { signal }: { signal: AbortSignal },
 ) {
   const query = new URLSearchParams();
@@ -185,12 +182,10 @@ async function repos(
 ```
 
   <p>
-    If the endpoint filters before paging, pass the same adapter to both props
-    with <code>{"<Artifacts repos={repos} searchRepos={repos} />"}</code>.
-    Return a next cursor only when another match exists, even when the final
-    page is full. A search with no matches returns an empty page with
-    <code> hasMore: false</code>. Without <code>searchRepos</code>, the filter
-    checks only loaded rows and hides Load more until the filter is cleared.
+    Use <code>repos</code> for the list and for search. An empty query lists
+    all accessible repositories. Match names, descriptions and visible namespaces
+    before paging. Return a cursor only when more matches exist. Clearing the
+    search restores the original rows and cursor.
   </p>
 
   <p>

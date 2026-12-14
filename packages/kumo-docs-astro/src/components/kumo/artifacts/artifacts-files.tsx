@@ -6,16 +6,7 @@ import {
   EyeIcon,
   CopyIcon,
   DownloadSimpleIcon,
-  FileCsvIcon,
-  FileIcon,
-  FileJsIcon,
-  FileJsxIcon,
-  FileMdIcon,
-  FileTextIcon,
-  FileTsIcon,
-  FileTsxIcon,
   FolderIcon,
-  MagnifyingGlassIcon,
   TerminalIcon,
 } from "@phosphor-icons/react";
 import {
@@ -29,6 +20,7 @@ import {
   type ReactNode,
 } from "react";
 import { Badge, Button, DropdownMenu, Tabs, cn } from "@cloudflare/kumo";
+import { ArtifactsFileIcon } from "./artifacts-file-icon";
 import { CodeView, MAX_LINES } from "./artifacts-code";
 import {
   ArtifactsLink,
@@ -48,7 +40,8 @@ import {
 } from "./artifacts-previews";
 import {
   ArtifactsEmpty,
-  ArtifactsErrorBanner,
+  ArtifactsErrorState,
+  ArtifactsMatches,
   ArtifactsFileLabel,
   ArtifactsSkeleton,
   ArtifactsSkeletonRows,
@@ -70,7 +63,7 @@ import type { ArtifactsFile, ArtifactsTreeEntry } from "./artifacts-types";
 import {
   baseName,
   countLines,
-  findPaths,
+  httpsRemote,
   formatBytes,
   joinPath,
   parentPath,
@@ -119,7 +112,11 @@ export function ArtifactsFiles({
         icon={<TerminalIcon size={32} />}
         title={labels.emptyRepository}
         description={
-          props.onCreateToken ? labels.emptyRepositoryHint : undefined
+          props.onCreateToken && httpsRemote(queries.repo?.data?.remote)
+            ? props.allowWriteTokens
+              ? labels.emptyRepositoryHint
+              : labels.cloneHint
+            : undefined
         }
         contents={emptyActions}
       />
@@ -133,7 +130,6 @@ export function ArtifactsFiles({
         : entries;
     body = resourceState(tree, {
       title,
-      configured: Boolean(props.tree || props.paths),
       skeleton: <FilesSkeleton />,
     }) ?? (
       <>
@@ -159,7 +155,7 @@ export function ArtifactsFiles({
             </Button>
           </div>
         )}
-        {Boolean(props.file) && <ReadmeSection />}
+        <ReadmeSection />
       </>
     );
   }
@@ -191,7 +187,7 @@ function ReadmeSection() {
   const titleClasses = cn(SECTION_TITLE_CLASSES, "border-t");
   if (readme?.error && !readmeFile) {
     return (
-      <ArtifactsErrorBanner
+      <ArtifactsErrorState
         title={labels.readmeFailed(readmeEntry.name)}
         error={readme.error}
         onRetry={readme.refetch}
@@ -203,7 +199,7 @@ function ReadmeSection() {
     return (
       <ArtifactsSkeleton>
         <div className={titleClasses}>
-          <FileTextIcon className="size-3.5 shrink-0" />
+          <ArtifactsFileIcon path={readmeEntry.name} className="size-3.5" />
           <ArtifactsFileLabel name={readmeEntry.name} />
         </div>
         <div className="grid gap-2 px-6 py-5 text-sm">
@@ -222,7 +218,7 @@ function ReadmeSection() {
   return (
     <section aria-label={readmeEntry.name}>
       <div className={titleClasses}>
-        <FileTextIcon className="size-3.5 shrink-0" />
+        <ArtifactsFileIcon path={readmeEntry.name} className="size-3.5" />
         <ArtifactsFileLabel name={readmeEntry.name} />
       </div>
       {largeText && !preview ? (
@@ -315,7 +311,7 @@ function EntryRow({
   entry: ArtifactsTreeEntry;
   folder: string;
 }) {
-  const { location, labels, props } = useArtifactsView();
+  const { location, labels } = useArtifactsView();
   const isFolder = entry.type === "tree";
   const path = joinPath(folder, entry.name);
   const inner = (
@@ -323,7 +319,7 @@ function EntryRow({
       {isFolder ? (
         <FolderIcon weight="fill" className="size-4 shrink-0 text-kumo-brand" />
       ) : (
-        <FileIcon className="size-4 shrink-0 text-kumo-subtle" />
+        <ArtifactsFileIcon path={path} className="size-4" />
       )}
       {isFolder ? (
         <span className="min-w-0 flex-1 truncate">{entry.name}</span>
@@ -342,7 +338,7 @@ function EntryRow({
       )}
     </>
   );
-  if (entry.type === "gitlink" || !location || (!isFolder && !props.file)) {
+  if (entry.type === "gitlink" || !location) {
     return (
       <div className={ROW_CLASSES} data-type={entry.type}>
         {inner}
@@ -420,12 +416,12 @@ export function downloadFile(data: ArtifactsFile) {
 /** The toolbar and phone sheet only act on a file displayed in the viewer.
  * A README below a directory listing is a separate, read-only excerpt. */
 export function useDisplayedFilePath() {
-  const { location, props, repoState } = useArtifactsView();
+  const { location, repoState } = useArtifactsView();
   if (location?.tab !== "files") return undefined;
   // Only offer file actions for the requested path, even when a loader
   // returns another file. openFile also accepts paths with a leading slash.
   if (location.file) return repoState.openFile ? location.file : undefined;
-  return props.file ? repoState.readmePath : undefined;
+  return repoState.readmePath;
 }
 
 /** Share preview matching and route changes across the viewer, toolbar and phone sheet. */
@@ -544,25 +540,14 @@ export function FileDetails({ file }: { file: ArtifactsFile }) {
   );
 }
 
-const fileIcons = new Map([
-  ["ts", FileTsIcon],
-  ["tsx", FileTsxIcon],
-  ["js", FileJsIcon],
-  ["jsx", FileJsxIcon],
-  ["md", FileMdIcon],
-  ["csv", FileCsvIcon],
-]);
-
 function LargeTextFile({ file, size }: { file: ArtifactsFile; size: number }) {
   const labels = useLabels();
   const count = useLineCount(file);
-  const extension = /\.([^./]+)$/.exec(file.path)?.[1]?.toLowerCase();
-  const Icon = fileIcons.get(extension ?? "") ?? FileTextIcon;
   const actionSize = "min-h-10 @min-[640px]/artifacts:min-h-8";
   return (
     <ArtifactsEmpty
       className="gap-5 px-4 py-12 text-center @min-[640px]/artifacts:py-20"
-      icon={<Icon size={36} weight="duotone" className="text-kumo-subtle" />}
+      icon={<ArtifactsFileIcon path={file.path} className="size-9" />}
       title={labels.openAsPlainText}
       description={`${formatBytes(size)} · ${labels.lines(count ?? 0)}`}
       contents={
@@ -613,6 +598,7 @@ function FileActions({
         !file && "text-kumo-default opacity-100",
       )}
       disabled={!file}
+      aria-disabled={!file || undefined}
       aria-busy={!file || undefined}
       aria-label={labels.fileActions}
       title={labels.fileActions}
@@ -633,7 +619,10 @@ function FileActions({
         <DropdownMenu.Content align="end" sideOffset={6} className="w-64">
           <DropdownMenu.Group>
             <DropdownMenu.Label className="relative flex flex-col gap-1 px-2 py-2">
-              <FileTextIcon className="absolute top-[11px] left-2 size-3.5 text-kumo-subtle" />
+              <ArtifactsFileIcon
+                path={file.path}
+                className="absolute top-[11px] left-2 size-3.5"
+              />
               <span className="text-sm leading-5 font-medium [overflow-wrap:anywhere] whitespace-normal text-kumo-default">
                 {baseName(file.path)}
               </span>
@@ -796,8 +785,7 @@ function FileViewInner({
   readme: asReadme = false,
   className,
 }: ArtifactsFileViewProps) {
-  const { queries, location, props, labels, navigate, repoState } =
-    useArtifactsView();
+  const { queries, location, labels, navigate, repoState } = useArtifactsView();
   const [showAllLines, setShowAllLines] = useState(false);
   const file = asReadme ? repoState.readmePath : location?.file;
   const resource = queries.file;
@@ -811,8 +799,7 @@ function FileViewInner({
     [data, view, largeText],
   );
   const status = statusOf(resource);
-  const configured = Boolean(props.file);
-  const focus = useArrivalFocus(status !== "loading" || !configured);
+  const focus = useArrivalFocus(status !== "loading");
 
   // A path that turns out to be a folder (a Markdown link without a
   // trailing slash) opens the folder instead, replacing the history entry.
@@ -847,7 +834,6 @@ function FileViewInner({
   const body =
     resourceState(resource, {
       title: labels.openFileFailed(name),
-      configured,
       skeleton: <FileViewSkeleton readme={asReadme} toolbar={toolbar} />,
     }) ??
     (data && (
@@ -864,7 +850,7 @@ function FileViewInner({
               {asReadme && (
                 // Nothing else names it: the path bar shows the folder.
                 <span className="flex min-w-0 items-center gap-1.5">
-                  <FileTextIcon className="size-3.5 shrink-0" />
+                  <ArtifactsFileIcon path={path} className="size-3.5" />
                   <ArtifactsFileLabel name={name} />
                 </span>
               )}
@@ -905,7 +891,7 @@ function FileViewInner({
           <LargeTextFile file={data} size={size} />
         ) : view === undefined ? (
           <ArtifactsEmpty
-            icon={<FileIcon size={32} />}
+            icon={<ArtifactsFileIcon path={data.path} className="size-8" />}
             title={labels.binaryFile}
             description={
               canDownload(data)
@@ -994,10 +980,6 @@ export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
   const list = useRef<HTMLUListElement>(null);
   const paths = useFileSearch(query);
   const idle = !paths && !query.trim();
-  const matches = useMemo(
-    () => findPaths(paths?.data ?? [], query),
-    [paths?.data, query],
-  );
   const known = useMemo(() => new Set(paths?.data), [paths?.data]);
   if (!location) return null;
   const status = idle ? "ready" : statusOf(paths, (all) => all.length === 0);
@@ -1040,7 +1022,7 @@ export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
           }}
           className={cn(ROW_CLASSES, INTERACTIVE_ROW_CLASSES)}
         >
-          <FileIcon className="size-4 shrink-0 text-kumo-subtle" />
+          <ArtifactsFileIcon path={path} className="size-4" />
           <span className="flex min-w-0">
             {folder && (
               <span className="min-w-0 truncate text-kumo-subtle">
@@ -1086,15 +1068,14 @@ export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
           {idle ? labels.findFileByName : labels.fileCount(count)}
         </p>
       </>
-    ) : matches.length === 0 ? (
-      <ArtifactsEmpty
-        icon={<MagnifyingGlassIcon size={32} />}
-        title={labels.noFileMatches(query.trim())}
-      />
     ) : (
-      <ul ref={list} className={LIST_CLASSES} data-artifacts-rows="">
-        {matches.map(row)}
-      </ul>
+      <ArtifactsMatches
+        key={query}
+        query={query}
+        paths={paths?.data}
+        row={row}
+        listRef={list}
+      />
     ));
 
   return (

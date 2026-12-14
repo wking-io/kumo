@@ -27,12 +27,12 @@ export const repoPath = (path: string) => path.replace(/^\//, "");
 // Derived repository state
 // =============================================================================
 
-/** The repository's default branch: `refs`, then the repo's metadata, then `"main"`. */
+/** An unknown default branch stays unlabeled until confirmed. */
 export function resolveDefaultBranch(
   refs?: ArtifactsRefs | null,
   repo?: Pick<ArtifactsRepo, "default_branch"> | null,
 ): string {
-  return refs?.defaultBranch || repo?.default_branch || "main";
+  return refs ? (refs.defaultBranch ?? "") : (repo?.default_branch ?? "");
 }
 
 /** The ref on screen by name; `""` or `undefined` means the default branch. */
@@ -52,7 +52,6 @@ export function deriveRepoState(
     repo,
     readme,
     file,
-    entries,
   }: {
     refs?: ArtifactsRefs | undefined;
     repo?: ArtifactsRepo | undefined;
@@ -69,9 +68,7 @@ export function deriveRepoState(
       !location.ref &&
       !location.path &&
       !location.file &&
-      (refs
-        ? refs.defaultBranch === null
-        : entries?.length === 0 && !repo?.default_branch),
+      refs?.defaultBranch === null,
     ),
     readme,
     readmePath:
@@ -93,12 +90,19 @@ export function useRepositories(
   generation: number,
   paused = false,
 ) {
-  return usePage(load, { namespaces }, generation, repoKey, undefined, paused);
+  return usePage(
+    load,
+    { namespaces, query: "" },
+    generation,
+    repoKey,
+    undefined,
+    paused,
+  );
 }
 
 /** Keep the unfiltered list and its cursor intact while paging through matches. */
 export function useRepositorySearch(
-  load: ArtifactsLoaders["searchRepos"],
+  load: ArtifactsLoaders["repos"],
   namespaces: readonly string[],
   query: string,
   generation: number,
@@ -109,7 +113,7 @@ export function useRepositorySearch(
       setSettled("");
       return;
     }
-    const timer = setTimeout(() => setSettled(query), 200);
+    const timer = setTimeout(() => setSettled(query), 100);
     return () => clearTimeout(timer);
   }, [query]);
 
@@ -127,7 +131,7 @@ export function useRepositorySearch(
 
 type Entries = readonly ArtifactsTreeEntry[];
 
-/** Derive direct children once per index, including when paths is the only listing API. */
+/** Derive direct children once per index, for the sidebar and mobile picker. */
 function directories(paths: readonly string[]) {
   const folders = new Map<string, ArtifactsTreeEntry[]>([["", []]]);
   for (const path of new Set(paths)) {
@@ -233,7 +237,9 @@ function createFolderReader(load: NonNullable<ArtifactsLoaders["tree"]>) {
           if (type !== "tree") files.push(path);
           else if (!seen.has(path)) {
             if (folders.length >= MAX_SEARCH_FOLDERS)
-              throw new Error(limitMessage);
+              throw Object.assign(new Error(limitMessage), {
+                code: "SEARCH_LIMIT",
+              });
             seen.add(path);
             folders.push(path);
           }
@@ -264,7 +270,7 @@ export function useArtifactsData(
     generation,
     (commit) => commit.hash,
     (head) => ({ ref: head.hash }),
-    location?.tab !== "commits",
+    location?.tab !== "commits" || Boolean(location.commit),
   );
   const commit = useLoader(
     loaders.commit,
@@ -280,7 +286,7 @@ export function useArtifactsData(
   // A tab change hides these resources. Keep the last exact key so returning
   // to the same revision can display it without another loading screen.
   const paths = useLoader(loaders.paths, revision, generation, {
-    paused: !files || (!showIndex && Boolean(loaders.tree || location.file)),
+    paused: !files || !showIndex,
   });
   const index = useMemo(
     () => paths?.data && directories(paths.data),
@@ -289,27 +295,17 @@ export function useArtifactsData(
   const folder = revision && location && { ...revision, path: location.path };
   const treeLoader = useRef(loaders.tree);
   treeLoader.current = loaders.tree;
-  const hasTree = Boolean(loaders.tree);
   const revisionKey = JSON.stringify(revision);
   const folders = useMemo(
     () =>
-      hasTree
-        ? createFolderReader((args, options) =>
-            treeLoader.current!(args, options),
-          )
-        : undefined,
-    // The revision and refresh cycle define the cache, even for inline loaders.
+      createFolderReader((args, options) => treeLoader.current(args, options)),
+    // Inline readers may change identity on every render. Cache by revision.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [hasTree, revisionKey, generation],
+    [revisionKey, generation],
   );
-  const listing = useLoader(folders?.read, folder, generation, {
+  const tree = useLoader(folders.read, folder, generation, {
     paused: !files || Boolean(location?.file),
   });
-  const tree = folders
-    ? listing
-    : paths && folder
-      ? { ...paths, data: index && (index.get(folder.path) ?? []) }
-      : undefined;
   const readme = location?.file ? undefined : findReadme(tree?.data);
   const path =
     location?.file || (folder && readme && joinPath(folder.path, readme.name));
@@ -353,12 +349,30 @@ function useTokens(
     visible ? scope : null,
     generation,
     async (signal) => {
-      const page = await loader!(target!, { signal });
-      // Snapshot each answer. An in-memory loader can mutate and return the
-      // same array after minting a token, even when its contents have changed.
-      return ("items" in page ? page.items : page).map((token) => ({
-        ...token,
-      }));
+      // Sort only after all pages arrive. Never expose incomplete history.
+      const tokens = new Map<string, ArtifactsToken>();
+      const seen = new Set<string>();
+      let cursor: string | undefined;
+      let offset = 0;
+      while (true) {
+        signal.throwIfAborted();
+        const page: ArtifactsPage<ArtifactsToken> = await loader!(
+          { ...target!, offset, cursor },
+          { signal },
+        );
+        const previousSize = tokens.size;
+        for (const token of page.items) tokens.set(token.id, { ...token });
+        if (!(page.hasMore ?? Boolean(page.cursor))) break;
+        if (page.cursor) {
+          if (seen.has(page.cursor)) throw new Error("Repeated token cursor");
+          seen.add(page.cursor);
+        } else if (tokens.size === previousSize || cursor) {
+          throw new Error("Missing token continuation");
+        }
+        offset += page.items.length;
+        cursor = page.cursor;
+      }
+      return [...tokens.values()];
     },
   );
 

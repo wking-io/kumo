@@ -981,11 +981,11 @@ export function PreviewSlot({
   return (
     <PreviewBoundary
       key={consentKey}
-      fallback={(error) => (
+      fallback={() => (
         <ArtifactsEmpty
           icon={<FileIcon size={32} />}
           title={labels.previewFailed}
-          description={error.message || undefined}
+          description={labels.somethingWentWrong}
           contents={
             onShowCode && (
               <Button size="sm" onClick={onShowCode}>

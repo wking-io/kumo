@@ -113,8 +113,7 @@ type Detail = {
 };
 
 export interface ArtifactsLoaders {
-  repos: Load<{ namespaces: readonly string[] } & Paging, Page<Repo>>;
-  searchRepos: Load<
+  repos: Load<
     { namespaces: readonly string[]; query: string } & Paging,
     Page<Repo>
   >;
@@ -141,10 +140,10 @@ export declare const ArtifactsProvider: import("react").ComponentType<{
 ### Request and result semantics
 
 - **Scope.** `namespaces: []` and `namespace: ""` select the configured default. Resolve explicit arguments first, then the client or provider default, then the Worker's binding. Merge authorized repositories in a stable order. Preserve repositories with identical names in different namespaces. Return each row's namespace and one opaque continuation cursor scoped to the viewer, namespaces, query and ordering.
-- **Repository search.** `searchRepos` can share the list endpoint with `repos`. Trim the query and match names, descriptions and visible namespaces case-insensitively across the authorized scope **before** paging. Each query has its own offset, cursor and optional `totalCount` of matches. Use a continuation that guarantees another match, or read one matching row beyond the page limit and leave it for the next page. A full page alone never implies `hasMore`. Return `{ items: [], hasMore: false, totalCount: 0 }` for no matches. Until complete search is available, custom adapters should omit `searchRepos` so Kumo filters only loaded rows.
+- **Repository search.** Use `repos` with an empty query for browsing. Otherwise trim the query and match names, descriptions and visible namespaces case-insensitively before paging across the authorized scope. Each query has its own cursor and count. Only set `hasMore` when there is another match.
 - **Revision.** `ref: ""` means the repository's default branch. Accept branch names, tags and commit hashes. `path: ""` means the root folder. Paths are relative to the repo root. Preserve slashes in refs and round-trip spaces, Unicode, `#` and `?` in names.
 - **Empty repositories.** For a confirmed empty repository, return `{ defaultBranch: null, branches: [], tags: [] }`, empty root entries and paths, and `{ items: [], hasMore: false }` for default history. A configured branch name can exist before the first push. An empty folder returns `[]` for that folder only. An unresolved ref in a populated repository must preserve the other refs and report the unavailable revision.
-- **Folders and search.** `tree` returns immediate children. `paths` supplies every repository-relative file path at the selected revision. Reject incomplete indexes so a partial traversal can never produce a false “No matches”. Custom integrations can supply `paths` alone when file type metadata and empty folders are unnecessary. With only `tree`, Kumo searches up to 256 directories including the root, four at a time.
+- **Folders and search.** `tree` returns immediate children. `paths` supplies every repository-relative file path at the selected revision. Reject incomplete indexes so a partial traversal can never produce a false “No matches”. If the index fails, Kumo can search up to 256 folders.
 - **Files.** The same `file` loader serves READMEs. Return the requested path, complete decoded UTF-8 text or an empty string with `isBinary: true`, and a same-origin raw URL for previews and downloads when available. Pin the URL to the resolved commit hash and recheck access on every read.
 - **Pages.** Return one page per call. First call uses `offset: 0` and no cursor. Prefer the returned cursor for repository pages. For commit history honor the supplied offset and ref, including the first page's head hash on later calls. Return newest first. Set `hasMore` accurately, even for a full final page. Omit absent optional result fields for strict TypeScript callers.
 - **Commits.** Use ISO 8601 strings or Unix seconds. Compare against the first parent, including for merges. Include `oldPath` for detected renames. A root commit adds every file. Set `parentMissing` if a shallow import lacks the parent. Omit `files` when the comparison is unavailable and reserve `files: []` for a known empty change set. Set `truncated` for partial lists and include `omittedFiles` when the count is known. The browser needs no patches or blob contents for this view.
@@ -238,14 +237,14 @@ These proposals sit outside the read-only loader declarations above. Keep the de
 
 ### Browsing large or changing repositories
 
-- **Paged path search.** For repositories where a full index is impractical, request `searchPaths({ ref, query, limit, cursor })` upstream. Search filenames and paths at one commit. Add a separate Kumo finder loader for paged matches. Passing a single results page to `paths` would make the sidebar incomplete.
+- **Paged path search.** For repositories where a full index is impractical, request `searchPaths({ ref, query, limit, cursor })` upstream. Search filenames and paths at one commit. Collect all pages inside the adapter. Passing a single results page to `paths` would make the sidebar incomplete.
 - **Large files.** Let the SDK fetch byte size, content type, blob hash, binary status and optional line count before fetching text. Support authorized streaming for raw views and downloads. Kumo currently requires complete `file.contents` even when it skips rendering. Extend the file result and viewer together, then verify that opening an oversized file transfers no body until the user requests it.
 - **Consistent revisions.** Kumo already pins history continuations to the first page's head hash. Extend that behavior to the tree, finder, README, file and download. Resolve the ref when selected and again on refresh. Share the hash across concurrent reads and keep the branch name in the UI. Test a push between opening a folder and downloading a file. All views should advance together on refresh. Previously issued raw URLs must still identify the original bytes.
 
 ### Opt-in permissions and tokens
 
 - **Application and SDK.** Expose effective permissions per viewer and repository for reading, cloning, pushing, forking, deleting, listing tokens, minting read or write tokens and revoking tokens. Check create and import permissions at namespace scope. Enforce every action on the server, including after access changes.
-- **Kumo.** Map permissions to action callbacks. The empty repository hint currently depends on `onCreateToken`. Gate first-push instructions on push access independently so someone who can only clone still gets a usable read-only view.
+- **Kumo.** Map permissions to action callbacks. Show first-push instructions only with a usable remote and write access.
 - **Token history.** The [REST token list](https://developers.cloudflare.com/artifacts/api/rest-api/#list-tokens-for-a-repo) defaults to active tokens. Request `state=all` and collect every page. Verify equivalent binding coverage. Return metadata only and revoke by public ID. Test an expired-only repository and a multi-page list. Kumo sorts active tokens first and shows the empty state only when there are no tokens. Allow optional display names in a future version.
 - **Clone credentials.** The [Workers binding](https://developers.cloudflare.com/artifacts/api/workers-binding/) defaults token creation to write access. Explicitly request `read` unless the application opts into write tokens and the viewer is authorized. Mint only on an explicit copy action, set a short lifetime and return the scope and expiry with the one-time plaintext. Keep credentials out of list results, caches and logs.
 

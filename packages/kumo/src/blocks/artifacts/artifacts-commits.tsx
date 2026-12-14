@@ -10,10 +10,9 @@ import {
   useArrivalFocus,
   useArtifactsView,
 } from "./artifacts-context";
-import type { ArtifactsResource } from "./artifacts-data";
 import {
   ArtifactsEmpty,
-  ArtifactsErrorBanner,
+  ArtifactsErrorState,
   ArtifactsFileLabel,
   ArtifactsSkeletonRows,
   ArtifactsSkeletonShape,
@@ -30,7 +29,6 @@ import {
 import type {
   ArtifactsChangedFile,
   ArtifactsCommit,
-  ArtifactsCommitDetail,
   ArtifactsPerson,
 } from "./artifacts-types";
 import { messageBody, shortHash, subject, toMillis } from "./artifacts-utils";
@@ -237,51 +235,49 @@ export type ArtifactsCommitsProps = { className?: string };
 
 /** History at the current ref, newest first, with Load more. Reads `commits`. */
 export function ArtifactsCommits({ className }: ArtifactsCommitsProps) {
-  const { queries, location, props, labels } = useArtifactsView();
+  const { queries, location, labels } = useArtifactsView();
   const commits = queries.commits;
   const status = statusOf(commits, (data) => data.items.length === 0);
-  const focus = useArrivalFocus(status !== "loading" || !props.commits);
+  const focus = useArrivalFocus(status !== "loading");
   if (!location) return null;
   const items = commits?.data?.items;
 
-  const body: ReactNode = !props.commits ? (
-    resourceState(undefined, { title: "", configured: false })
-  ) : commits?.error && !items?.length ? (
-    <ArtifactsErrorBanner
-      title={labels.loadCommitsFailed}
-      error={commits.error}
-      onRetry={commits.retry}
-      retrying={commits.isFetching}
-    />
-  ) : (
-    (resourceState(commits, {
-      title: labels.loadCommitsFailed,
-      skeleton: <ArtifactsSkeletonRows count={8} row={CommitRowSkeleton} />,
-    }) ??
-    (items?.length === 0 ? (
-      <ArtifactsEmpty
-        icon={<GitCommitIcon size={32} />}
-        title={labels.noCommits}
-        description={labels.noCommitsHint}
+  const body: ReactNode =
+    commits?.error && !items?.length ? (
+      <ArtifactsErrorState
+        title={labels.loadCommitsFailed}
+        error={commits.error}
+        onRetry={commits.retry}
+        retrying={commits.isFetching}
       />
     ) : (
-      <>
-        {staleListError(commits, labels.loadCommitsFailed)}
-        <ul className={LIST_CLASSES} data-artifacts-rows="">
-          {items?.map((commit) => (
-            <li key={commit.hash}>
-              <CommitRow commit={commit} />
-            </li>
-          ))}
-        </ul>
-        <ArtifactsListFooter
-          list={commits}
-          title={labels.loadMoreCommitsFailed}
-          inlineRetryLabel={labels.retryLoadMoreCommits}
+      (resourceState(commits, {
+        title: labels.loadCommitsFailed,
+        skeleton: <ArtifactsSkeletonRows count={8} row={CommitRowSkeleton} />,
+      }) ??
+      (items?.length === 0 ? (
+        <ArtifactsEmpty
+          icon={<GitCommitIcon size={32} />}
+          title={labels.noCommits}
+          description={labels.noCommitsHint}
         />
-      </>
-    )))
-  );
+      ) : (
+        <>
+          {staleListError(commits, labels.loadCommitsFailed)}
+          <ul className={LIST_CLASSES} data-artifacts-rows="">
+            {items?.map((commit) => (
+              <li key={commit.hash}>
+                <CommitRow commit={commit} />
+              </li>
+            ))}
+          </ul>
+          <ArtifactsListFooter
+            list={commits}
+            title={labels.loadMoreCommitsFailed}
+          />
+        </>
+      )))
+    );
 
   return (
     <div
@@ -451,20 +447,8 @@ export type ArtifactsCommitViewProps = { className?: string };
  * Reads `commit`.
  */
 export function ArtifactsCommitView({ className }: ArtifactsCommitViewProps) {
-  const { queries, location, props, labels } = useArtifactsView();
-  // Without a `commit` prop, show the commit from the loaded history,
-  // without its files.
-  const listed = queries.commits?.data?.items.find(
-    (item) => item.hash === location?.commit,
-  );
-  const resource: ArtifactsResource<ArtifactsCommitDetail> | undefined =
-    props.commit
-      ? queries.commit
-      : listed
-        ? { data: { commit: listed } }
-        : queries.commits?.isLoading
-          ? { isLoading: true }
-          : undefined;
+  const { queries, location, labels } = useArtifactsView();
+  const resource = queries.commit;
   const status = statusOf(resource);
   const focus = useArrivalFocus(status !== "loading" || !resource);
   if (!location?.commit) return null;
@@ -497,18 +481,10 @@ export function ArtifactsCommitView({ className }: ArtifactsCommitViewProps) {
     </div>
   );
 
-  let body: ReactNode = resource ? (
-    resourceState(resource, {
-      title: labels.loadCommitFailed,
-      skeleton: <CommitViewSkeleton />,
-    })
-  ) : (
-    <ArtifactsEmpty
-      icon={<GitCommitIcon size={32} />}
-      title={labels.commitNotLoaded}
-      description={labels.commitNotLoadedHint}
-    />
-  );
+  let body = resourceState(resource, {
+    title: labels.loadCommitFailed,
+    skeleton: <CommitViewSkeleton />,
+  });
   if (!body && detail) {
     const { commit, files, truncated, omittedFiles, parentMissing } = detail;
     const text = messageBody(commit.message);

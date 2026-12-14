@@ -20,6 +20,8 @@ import { useLinkComponent } from "../../utils/link-provider";
 import { Authors } from "./artifacts-authors";
 import { useArtifactsData, useLoader } from "./artifacts-data";
 import { useLabels } from "./artifacts-labels";
+import { WarningIcon } from "@phosphor-icons/react";
+import { LayerCard } from "../../components/layer-card";
 import { ArtifactsEmpty } from "./artifacts-shared";
 import type {
   ArtifactsLocation,
@@ -127,10 +129,7 @@ function useArtifactsState(props: ArtifactsProps) {
     [several, active],
   );
   const place = formatLocation(withNamespace(current));
-  const finderOpen =
-    finderAt !== null &&
-    finderAt === place &&
-    Boolean(props.paths || props.tree);
+  const finderOpen = finderAt !== null && finderAt === place;
   if (finderAt !== null && !finderOpen) setFinderAt(null);
   const setFinderOpen = useCallback(
     (open: boolean) => {
@@ -176,10 +175,15 @@ function useArtifactsState(props: ArtifactsProps) {
   );
 
   const creating = isCreateLocation(current);
-  const location =
+  const requested =
     current && !isCreateLocation(current)
       ? resolveLocation(withNamespace(current) as ArtifactsRepoLocation)
       : null;
+  // A saved Tokens link may outlive access to token history.
+  const location =
+    requested?.tab === "tokens" && !props.tokens
+      ? { ...requested, tab: "files" as const }
+      : requested;
   const repoNamespace = location?.namespace ?? active ?? "";
   // Each file opened goes to the front of the repository's recent files.
   const recentRepo = location
@@ -201,12 +205,13 @@ function useArtifactsState(props: ArtifactsProps) {
     : null;
 
   const { repoState, folders, index, ...queries } = useArtifactsData(
-    unavailable ? {} : props,
-    repoArgs,
+    props,
+    unavailable ? null : repoArgs,
     location,
     finderOpen || indexUsers > 0,
     generation,
   );
+  if (repoState.isEmptyRepo && finderOpen) setFinderAt(null);
   // The toolbar, action sheet and viewer all need the same byte limit decision.
   // Encode the text just once when the loader doesn't include its size.
   const loadedFile = queries.file?.data;
@@ -233,7 +238,7 @@ function useArtifactsState(props: ArtifactsProps) {
     unavailable,
     current,
     place,
-    scopeKey: creating ? "create:" + namespaceKey : recentRepo,
+    scopeKey: recentRepo || namespaceKey,
     labels: useLabels(),
     location,
     navigate,
@@ -244,7 +249,8 @@ function useArtifactsState(props: ArtifactsProps) {
     target: repoArgs,
     creating,
     createLocation: creating ? current : null,
-    setCreating: (open: boolean) => navigate(open ? { view: "create" } : null),
+    setCreating: (mode: "import" | "empty" | null) =>
+      navigate(mode ? { view: "create", mode } : null),
     finderOpen,
     setFinderOpen,
     sidebarId,
@@ -253,9 +259,7 @@ function useArtifactsState(props: ArtifactsProps) {
     sidebarOpen,
     setSidebarOpen,
     hasFileSidebar: Boolean(
-      (props.paths || props.tree) &&
-      location?.tab === "files" &&
-      (location.file || !repoState.isEmptyRepo),
+      location?.tab === "files" && (location.file || !repoState.isEmptyRepo),
     ),
     refresh,
     arrival,
@@ -278,16 +282,26 @@ export function ArtifactsProvider({
       <ArtifactsContext.Provider key={scopeKey} value={value}>
         <FinderDraft open={value.finderOpen}>
           {unavailable ? (
-            <ArtifactsEmpty
-              title={labels.namespaceUnavailable}
-              contents={
-                current && (
-                  <ArtifactsLink to={null}>
-                    {labels.backToRepositories}
-                  </ArtifactsLink>
-                )
-              }
-            />
+            <LayerCard className="overflow-clip">
+              <div role="alert">
+                <ArtifactsEmpty
+                  className="text-center"
+                  icon={<WarningIcon size={32} aria-hidden />}
+                  description={labels.namespaceHint}
+                  title={labels.namespaceUnavailable}
+                  contents={
+                    current && (
+                      <ArtifactsLink
+                        to={null}
+                        button={{ variant: "secondary", size: "sm" }}
+                      >
+                        {labels.backToRepositories}
+                      </ArtifactsLink>
+                    )
+                  }
+                />
+              </div>
+            </LayerCard>
           ) : (
             children
           )}
@@ -322,30 +336,30 @@ export function useFileIndex(active = true) {
 
 /** The same directory model drives both the expandable tree and the phone sheet. */
 export function useDirectory(path: string, active = true) {
-  const { target, location, queries, props, index, folders, generation } =
+  const { target, location, queries, index, folders, generation } =
     useArtifactsView();
   const current = !location?.file && path === location?.path;
-  const waiting = props.paths && !index && !queries.paths?.error;
+  const waiting = !index && !queries.paths?.error;
   const listing = useLoader(
-    !index && !waiting && !current ? folders?.read : undefined,
+    !index && !waiting && !current ? folders.read : undefined,
     target && location ? { ...target, ref: location.ref, path } : null,
     generation,
     { paused: !active },
   );
   if (index) return { data: index.get(path) ?? [] };
-  if (waiting || !folders) return undefined;
+  if (waiting) return undefined;
   const result = current ? queries.tree : listing;
   if (result?.data || result?.error) return result;
   const cached = folders.peek(path);
   return cached ? { data: cached } : result;
 }
 
-/** Only a real search needs to walk unopened folders without a supplied index. */
+/** A failed index can still be searched by walking the revision’s folders. */
 export function useFileSearch(query: string) {
-  const { target, location, queries, props, folders, generation, labels } =
+  const { target, location, queries, folders, generation, labels } =
     useArtifactsView();
   const paths = queries.paths;
-  const fallback = folders && (!props.paths || (paths?.error && !paths.data));
+  const fallback = paths?.error && !paths.data;
   const results = useLoader(
     fallback
       ? (args, { signal }) =>

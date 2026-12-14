@@ -6,7 +6,7 @@ import type {
   ArtifactsRefs,
   ArtifactsRepo,
 } from "./artifacts-types";
-import { refLabel, shortHash } from "./artifacts-utils";
+import { refLabel } from "./artifacts-utils";
 
 export type RefChoiceKind = "branch" | "tag" | "commit";
 
@@ -17,7 +17,7 @@ export interface RefChoice {
   ref: string;
   /** Display text (shortened commit hash or ref name). */
   label: string;
-  /** Secondary hint (e.g. `Default · abc1234`, `abc1234`). */
+  /** Localized label for the default branch. */
   hint?: string | undefined;
   kind: RefChoiceKind;
   /** True when this choice is the currently open ref. */
@@ -57,18 +57,6 @@ export function refForLocation(next: string, defaultBranch: string): string {
   return next === defaultBranch ? "" : next;
 }
 
-function hintForRef(
-  ref: ArtifactsRef,
-  isDefault: boolean,
-  defaultLabel: string,
-): string | undefined {
-  const hash = ref.hash ? shortHash(ref.hash) : "";
-  const hint = isDefault
-    ? [defaultLabel, hash].filter(Boolean).join(" · ")
-    : hash;
-  return hint || undefined;
-}
-
 /**
  * Filter the available branches, tags and current revision for both pickers.
  * The query itself is never a navigation target.
@@ -84,7 +72,9 @@ export function buildRefChoices({
   const current = resolveCurrentRef(ref, refs, repo);
   const branches: readonly ArtifactsRef[] = refs?.branches.length
     ? refs.branches
-    : [{ name: defaultBranch, hash: "" }];
+    : defaultBranch
+      ? [{ name: defaultBranch, hash: "" }]
+      : [];
   const tags: readonly ArtifactsRef[] = refs?.tags ?? [];
   const known = new Set<string>(
     [...branches, ...tags].map((item) => item.name),
@@ -100,7 +90,7 @@ export function buildRefChoices({
       key: `branch:${item.name}`,
       ref: item.name,
       label: refLabel(item.name),
-      hint: hintForRef(item, item.name === defaultBranch, labels.defaultBranch),
+      hint: item.name === defaultBranch ? labels.defaultBranch : undefined,
       kind: "branch",
       current: item.name === current,
     }));
@@ -111,7 +101,6 @@ export function buildRefChoices({
       key: `tag:${item.name}`,
       ref: item.name,
       label: refLabel(item.name),
-      hint: hintForRef(item, false, labels.defaultBranch),
       kind: "tag",
       current: item.name === current,
     }));
@@ -131,7 +120,7 @@ export function buildRefChoices({
       items: tagItems,
     });
   }
-  if (!known.has(current) && matches(current)) {
+  if (current && !known.has(current) && matches(current)) {
     groups.push({
       kind: "commit",
       value: labels.commitRef,

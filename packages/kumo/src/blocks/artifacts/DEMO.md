@@ -13,8 +13,8 @@ The install test packs Kumo, runs the CLI without `kumo init` in a temporary pro
 
 - Open `/blocks/artifacts` on the docs server. In the quick start open **docs**, follow the README link to **config.json** and switch to Code. Check syntax colors and line numbers in light and dark mode.
 - In the URL example, fork **beta/docs**. Check the displayed source and destination, then use Back and Forward.
-- In the custom layout, go Back to the list, open New repository, switch to Import, cancel and reopen a repository. Check that the sidebar returns.
+- In the custom layout, go Back to the list, open New repository, choose Import from existing, cancel and reopen a repository. Check that the sidebar returns.
 - In the full demo, switch the API to slow or failing. Check loading, retry and pagination.
-- Open `/tests/artifacts-viewports` for the same browser at four viewport sizes. The browser tests also cover a 390 px panel in a wide viewport.
+- Check the browser at widths of 390, 640, 1280 and 1920 pixels. The browser tests also cover a 390 px panel in a wide viewport.
 
 All demos use local data. No account, SDK or credentials are required.

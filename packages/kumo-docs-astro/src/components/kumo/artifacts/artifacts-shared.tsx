@@ -1,5 +1,5 @@
 import {
-  ArrowClockwiseIcon,
+  WarningIcon,
   MagnifyingGlassIcon,
   WarningCircleIcon,
   XIcon,
@@ -7,6 +7,8 @@ import {
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
+  type Ref,
   useRef,
   useState,
   type KeyboardEvent,
@@ -23,6 +25,7 @@ import {
   SkeletonLine,
   cn,
 } from "@cloudflare/kumo";
+import { findPaths } from "./artifacts-utils";
 import type { ArtifactsLoadedList, ArtifactsResource } from "./artifacts-data";
 import { useLabels } from "./artifacts-labels";
 import type { ArtifactsError } from "./artifacts-types";
@@ -381,13 +384,65 @@ export interface ArtifactsErrorProps {
   className?: string | undefined;
 }
 
-/** A failed load, as a Kumo error `Banner` with Try again. */
-export function ArtifactsErrorBanner({
+/** The whole view failed. Only translate reasons we recognize. */
+export function ArtifactsErrorState({
   title,
   error,
   onRetry,
   retrying,
   actions,
+}: ArtifactsErrorProps) {
+  const labels = useLabels();
+  const code = String(error?.code);
+  const denied = code === "FORBIDDEN" || code === "403";
+  const description = denied
+    ? labels.accessDenied
+    : code === "SEARCH_LIMIT"
+      ? labels.searchTooLarge
+      : code === "404" || code === "NOT_FOUND"
+        ? labels.missingResource
+        : labels.temporarilyUnavailable;
+  const retry = !denied && code !== "SEARCH_LIMIT" && onRetry;
+  return (
+    <div className="w-full min-w-0" role="alert">
+      <ArtifactsEmpty
+        icon={<WarningIcon size={32} aria-hidden />}
+        title={
+          denied
+            ? labels.permissionDenied
+            : code === "SEARCH_LIMIT"
+              ? labels.searchUnavailable
+              : (title ?? labels.somethingWentWrong)
+        }
+        description={description}
+        contents={
+          (actions || retry) && (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {actions}
+              {retry && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  loading={!!retrying}
+                  onClick={retry}
+                >
+                  {labels.tryAgain}
+                </Button>
+              )}
+            </div>
+          )
+        }
+      />
+    </div>
+  );
+}
+
+/** Use a banner only alongside retained data. */
+export function ArtifactsErrorBanner({
+  title,
+  onRetry,
+  retrying,
   className,
 }: ArtifactsErrorProps) {
   const labels = useLabels();
@@ -395,28 +450,22 @@ export function ArtifactsErrorBanner({
     <div className={cn("p-4", className)}>
       <Banner
         variant="error"
-        icon={<WarningCircleIcon weight="fill" />}
-        title={title ?? labels.somethingWentWrong}
+        size="sm"
         role="alert"
-        className="min-w-0 text-pretty wrap-anywhere"
-        description={
-          <div className="grid min-w-0 gap-2">
-            <span>{error?.message || labels.somethingWentWrong}</span>
-            {(onRetry || actions) && (
-              <div className="flex flex-wrap gap-2">
-                {actions}
-                {onRetry && (
-                  <Banner.Action
-                    variant="secondary"
-                    disabled={retrying}
-                    onClick={onRetry}
-                  >
-                    {labels.tryAgain}
-                  </Banner.Action>
-                )}
-              </div>
-            )}
-          </div>
+        icon={<WarningCircleIcon weight="fill" />}
+        title={
+          onRetry ? labels.refreshFailed : (title ?? labels.somethingWentWrong)
+        }
+        action={
+          onRetry && (
+            <Banner.Action
+              variant="secondary"
+              loading={!!retrying}
+              onClick={onRetry}
+            >
+              {labels.tryAgain}
+            </Banner.Action>
+          )
         }
       />
     </div>
@@ -443,7 +492,7 @@ export function ArtifactsEmpty({
       size="sm"
       className={cn(
         // Empty balances its description by default.
-        "rounded-none border-0 bg-transparent py-16 text-pretty [&_p]:text-pretty",
+        "rounded-none border-0 bg-transparent py-16 text-center text-pretty wrap-anywhere [&_p]:text-pretty",
         className,
       )}
       {...props}
@@ -463,21 +512,18 @@ export function resourceState<T>(
     title,
     loadingLabel,
     skeleton,
-    configured = true,
   }: {
     title: string;
     loadingLabel?: string;
     /** The view's skeleton, shown while loading instead of a spinner. */
     skeleton?: ReactNode;
     /** False when the root was not given this data: say so instead of spinning. */
-    configured?: boolean;
   },
 ): ReactNode {
-  if (!configured) return <NotAvailable />;
   if (resource?.data !== undefined) return null;
   if (resource?.error) {
     return (
-      <ArtifactsErrorBanner
+      <ArtifactsErrorState
         title={title}
         error={resource.error}
         onRetry={resource.refetch}
@@ -491,17 +537,6 @@ export function resourceState<T>(
     );
   }
   return <ArtifactsLoading label={loadingLabel} />;
-}
-
-/** For a view whose data prop the root was not given. */
-function NotAvailable() {
-  const labels = useLabels();
-  return (
-    <ArtifactsEmpty
-      title={labels.notAvailable}
-      description={labels.notAvailableHint}
-    />
-  );
 }
 
 /**
@@ -544,46 +579,37 @@ export function staleListError<T>(
 export function ArtifactsListFooter<T>({
   list,
   title,
-  inlineRetryLabel,
+  disabled = false,
 }: {
   list: ArtifactsLoadedList<T> | undefined;
   title: string;
-  /** Put the failure and retry action in the button instead of a separate message. */
-  inlineRetryLabel?: string;
+  disabled?: boolean;
 }) {
   const labels = useLabels();
   if (!list?.data?.hasMore) return null;
   const error = list.failed === "more" && list.error;
-  const inline = inlineRetryLabel !== undefined;
-  const action = error
-    ? (inlineRetryLabel ?? labels.tryAgain)
-    : labels.loadMore;
   return (
-    <div className={cn(FOOTER_CLASSES, "items-start gap-2")}>
-      {error && inline && !list.isFetching && (
+    <div className={FOOTER_CLASSES}>
+      {error && !list.isFetching && (
         <span role="alert" className="sr-only">
           {title}
         </span>
-      )}
-      {error && !inline && (
-        <div
-          role="alert"
-          className="min-w-0 text-sm text-pretty wrap-anywhere text-kumo-danger"
-        >
-          <span className="block font-medium">{title}</span>
-          <span>{error.message}</span>
-        </div>
       )}
       <Button
         type="button"
         size="sm"
         variant="secondary"
-        icon={error && inline ? <ArrowClockwiseIcon aria-hidden /> : undefined}
+        disabled={disabled}
+        aria-busy={list.isFetching}
         className="shrink-0"
         loading={Boolean(list.isFetching)}
         onClick={error ? list.retry : list.loadMore}
       >
-        {inline && list.isFetching ? labels.loading : action}
+        {list.isFetching
+          ? labels.loading
+          : error
+            ? labels.retryPage
+            : labels.loadMore}
       </Button>
     </div>
   );
@@ -712,6 +738,7 @@ export const ARTIFACTS_MORPH_CLASSES =
  * the text, putting focus back on the button.
  */
 export function ArtifactsSearchMorph({
+  busy = false,
   open,
   onOpenChange,
   value,
@@ -726,6 +753,7 @@ export function ArtifactsSearchMorph({
   triggerProps,
   inputProps,
 }: {
+  busy?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   value: string;
@@ -791,10 +819,15 @@ export function ArtifactsSearchMorph({
             : "size-6.5 cursor-pointer",
         )}
       >
-        <MagnifyingGlassIcon className="size-3.5" />
+        {busy ? (
+          <Loader size={14} />
+        ) : (
+          <MagnifyingGlassIcon className="size-3.5" />
+        )}
       </button>
       <input
         {...inputProps}
+        aria-busy={busy}
         ref={input}
         type="search"
         spellCheck={false}
@@ -844,3 +877,49 @@ export function ArtifactsSearchMorph({
  * links, and their badges are labels, not controls: they stay still.
  */
 export const STATIC_BADGE_CLASSES = "[a:hover_&]:ring-0";
+
+/** Both pickers page through the same ranking, including matches past the first 50. */
+export function ArtifactsMatches({
+  paths,
+  query,
+  row,
+  listRef,
+}: {
+  paths: readonly string[] | undefined;
+  query: string;
+  row: (path: string) => ReactNode;
+  listRef?: Ref<HTMLUListElement>;
+}) {
+  const labels = useLabels();
+  const matches = useMemo(() => findPaths(paths ?? [], query), [paths, query]);
+  const [limit, setLimit] = useState(50);
+  if (!matches.length)
+    return (
+      <ArtifactsEmpty
+        icon={<MagnifyingGlassIcon size={32} />}
+        title={labels.noFileMatches(query.trim())}
+      />
+    );
+  const visible = matches.slice(0, limit);
+  return (
+    <>
+      <ul ref={listRef} className={LIST_CLASSES} data-artifacts-rows="">
+        {visible.map(row)}
+      </ul>
+      <div className={cn(FOOTER_CLASSES, "flex-wrap gap-3")}>
+        <span role="status" className="text-xs text-kumo-subtle">
+          {labels.matchCount(visible.length, matches.length)}
+        </span>
+        {visible.length < matches.length && (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setLimit(limit + 50)}
+          >
+            {labels.showMore}
+          </Button>
+        )}
+      </div>
+    </>
+  );
+}

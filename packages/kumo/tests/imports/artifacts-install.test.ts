@@ -106,6 +106,19 @@ it("installs the packed block without init and compiles the CLI and SDK examples
   writeFileSync(join(cwd, "kumo.json"), JSON.stringify({ blocksDir: "ui" }));
   cli("add", "PageHeader");
   expect(readdirSync(join(cwd, "ui/page-header"))).toContain("page-header.tsx");
+  expect(block.props).not.toHaveProperty("searchRepos");
+  for (const read of [
+    "repos",
+    "repo",
+    "refs",
+    "tree",
+    "paths",
+    "file",
+    "commits",
+    "commit",
+  ]) {
+    expect(block.props[read].required).toBe(true);
+  }
   expect(block.props.file.type).toContain("ArtifactsLoader");
   expect(block.props).not.toHaveProperty("previews");
   expect(block.props).not.toHaveProperty("readme");
@@ -143,7 +156,10 @@ it("installs the packed block without init and compiles the CLI and SDK examples
     `import type { ArtifactsLoaders } from "@cloudflare/artifacts-sdk/react";
      import type { ArtifactsProps } from "./components/kumo/artifacts/artifacts";
      declare const loaders: ArtifactsLoaders;
-     const props: Required<Pick<ArtifactsProps, keyof ArtifactsLoaders>> = loaders;`,
+     const props: ArtifactsProps = loaders;
+     declare const incomplete: Omit<ArtifactsLoaders,"file">;
+     // @ts-expect-error a file route must always have its reader
+     const invalid: ArtifactsProps = incomplete;`,
   );
   writeFileSync(
     join(cwd, "tsconfig.json"),

@@ -335,10 +335,7 @@ export interface ArtifactsPreview {
 export interface ArtifactsReposArgs {
   /** All namespaces on the root. Empty when the root has no `namespace`. */
   namespaces: readonly string[];
-}
-
-export interface ArtifactsRepoSearchArgs extends ArtifactsReposArgs {
-  /** Trimmed, nonempty text. Match repositories before slicing the page. */
+  /** Trimmed search text. Match across the authorized scope before paging. Empty for the list. */
   query: string;
 }
 
@@ -402,51 +399,26 @@ export interface ArtifactsRenderCodeInput {
   truncated: boolean;
 }
 
-/** Spread bound async functions directly onto Artifacts. Omit unavailable operations. */
+/** Supply the complete read path. Token visibility and writes depend on permissions. */
 export interface ArtifactsLoaders {
-  /** The repository list. Return a page with `hasMore` for paging. */
-  repos?: ArtifactsListLoader<ArtifactsRepo, ArtifactsReposArgs>;
-  /**
-   * Search across all repository pages. Return `hasMore` only when another
-   * match exists. Without this loader the filter searches loaded rows only.
-   */
-  searchRepos?: ArtifactsListLoader<ArtifactsRepo, ArtifactsRepoSearchArgs>;
+  /** Search names, descriptions and visible namespaces before paginating. */
+  repos: ArtifactsListLoader<ArtifactsRepo, ArtifactsReposArgs>;
   /** The open repository. */
-  repo?: ArtifactsLoader<ArtifactsRepo, ArtifactsRepoTarget>;
-  /** Branches and tags for the ref picker. */
-  refs?: ArtifactsLoader<ArtifactsRefs, ArtifactsRepoTarget>;
-  /**
-   * Immediate entries at a repository-relative folder path. The root is "".
-   * Supply tree or paths for the file browser. With tree alone the first
-   * search reads unopened folders, up to 256 folders including the root.
-   */
-  tree?: ArtifactsLoader<readonly ArtifactsTreeEntry[], ArtifactsPathArgs>;
-  /** Read a single file, including the README found in a folder. */
-  file?: ArtifactsLoader<ArtifactsFile, ArtifactsPathArgs>;
-  /**
-   * All repository-relative file paths at the selected ref. Recommended for
-   * large repositories. Enables search without walking folders. If tree is
-   * omitted, the browser derives the folder hierarchy from these paths.
-   */
-  paths?: ArtifactsLoader<readonly string[], ArtifactsRefArgs>;
-  /**
-   * History at `location.ref`, newest first. Enables the Commits tab.
-   * Loaded when the user opens history. Later pages use the newest commit's hash
-   * as `ref`, so a push while paging does not repeat commits.
-   */
-  commits?: ArtifactsListLoader<ArtifactsCommit, ArtifactsRefArgs>;
-  /**
-   * The open commit (`location.commit`), with the files it touched. Left out,
-   * a commit from `commits` shows without its files.
-   */
-  commit?: ArtifactsLoader<ArtifactsCommitDetail, ArtifactsCommitArgs>;
-  /**
-   * The repository's tokens as an array or page. Shows the Tokens tab.
-   */
-  tokens?: ArtifactsLoader<
-    readonly ArtifactsToken[] | ArtifactsPage<ArtifactsToken>,
-    ArtifactsRepoTarget
-  >;
+  repo: ArtifactsLoader<ArtifactsRepo, ArtifactsRepoTarget>;
+  /** All branches and tags. A null default branch means no pushes yet. */
+  refs: ArtifactsLoader<ArtifactsRefs, ArtifactsRepoTarget>;
+  /** Immediate entries and type metadata. The root path is "". */
+  tree: ArtifactsLoader<readonly ArtifactsTreeEntry[], ArtifactsPathArgs>;
+  /** One file, including a folder’s README. */
+  file: ArtifactsLoader<ArtifactsFile, ArtifactsPathArgs>;
+  /** Every file path at this revision. Reject incomplete results. */
+  paths: ArtifactsLoader<readonly string[], ArtifactsRefArgs>;
+  /** History, newest first. Later pages are pinned to the first page’s head. */
+  commits: ArtifactsListLoader<ArtifactsCommit, ArtifactsRefArgs>;
+  /** Look up the commit by hash, including the files it touched. */
+  commit: ArtifactsLoader<ArtifactsCommitDetail, ArtifactsCommitArgs>;
+  /** Authorized token metadata. Omit when the viewer cannot list tokens. */
+  tokens?: ArtifactsListLoader<ArtifactsToken, ArtifactsRepoTarget>;
 }
 
 export interface ArtifactsProps extends ArtifactsLoaders {

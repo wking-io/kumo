@@ -59,32 +59,56 @@ import {
 } from "./artifacts-mock";
 
 function starterLoaders() {
+  const files = new Map([
+    ["README.md", "# First repository\n\nOpen [config.json](config.json)."],
+    ["config.json", JSON.stringify({ theme: "light" }, null, 2)],
+  ]);
+  const commit = {
+    hash: "abc123456789",
+    message: "Add example configuration",
+    author: { name: "Sam", email: "sam@example.com" },
+    committedAt: "2026-12-01T12:00:00Z",
+  };
+  const entries = [...files.keys()].map((name) => ({
+    name,
+    type: "blob" as const,
+  }));
   return {
-    repos: async () => ({ items: [{ name: "docs" }] }),
+    repos: async ({ query }) => ({
+      items: [{ name: "docs" }].filter((row) =>
+        row.name.includes(query.toLowerCase()),
+      ),
+    }),
     repo: async ({ repo }) => ({ name: repo, default_branch: "main" }),
-    tree: async () => [
-      { name: "README.md", type: "blob" },
-      { name: "config.json", type: "blob" },
-    ],
-    file: async ({ path }) => ({
-      path,
-      file: {
-        contents:
-          path === "README.md"
-            ? "# First repository\n\nOpen [config.json](config.json)."
-            : JSON.stringify({ theme: "light" }, null, 2),
-      },
+    refs: async () => ({
+      defaultBranch: "main",
+      branches: [{ name: "main", hash: commit.hash }],
+      tags: [],
     }),
-    commits: async () => ({
-      items: [
-        {
-          hash: "abc123456789",
-          message: "Add example configuration",
-          author: { name: "Sam", email: "sam@example.com" },
-          committedAt: "2026-12-01T12:00:00Z",
-        },
-      ],
-    }),
+    tree: async ({ path }) => (path ? [] : entries),
+    paths: async () => [...files.keys()],
+    file: async ({ path }) => {
+      const contents = files.get(path);
+      if (contents === undefined)
+        throw Object.assign(new Error("File unavailable"), {
+          code: "NOT_FOUND",
+        });
+      return { path, file: { contents } };
+    },
+    commits: async () => ({ items: [commit] }),
+    commit: async ({ hash }) => {
+      if (hash !== commit.hash)
+        throw Object.assign(new Error("Commit unavailable"), {
+          code: "NOT_FOUND",
+        });
+      return {
+        commit,
+        files: entries.map(({ name }) => ({
+          path: name,
+          status: "added" as const,
+        })),
+      };
+    },
   } satisfies ArtifactsProps;
 }
 
@@ -95,19 +119,7 @@ export function ArtifactsStarterDemo() {
 
 /** @standalone */
 export function ArtifactsRepositoryDemo() {
-  return (
-    <Artifacts
-      defaultLocation={{ repo: "docs" }}
-      tree={async () => [
-        { name: "README.md", type: "blob" },
-        { name: "notes.txt", type: "blob" },
-      ]}
-      file={async ({ path }) => ({
-        path,
-        file: { contents: path === "README.md" ? "# Project notes" : "Hello" },
-      })}
-    />
-  );
+  return <Artifacts {...starterLoaders()} defaultLocation={{ repo: "docs" }} />;
 }
 
 /** @standalone */
@@ -128,14 +140,16 @@ export function ArtifactsHashDemo() {
     <>
       <output>{message}</output>
       <Artifacts
+        {...starterLoaders()}
         namespace={["alpha", "beta"]}
-        repos={async () => ({ items: repos })}
-        repo={async ({ namespace, repo }) => ({ name: repo, namespace })}
-        tree={async () => [{ name: "README.md", type: "blob" }]}
-        file={async ({ namespace, repo, path }) => ({
-          path,
-          file: { contents: `# ${namespace}/${repo}` },
+        repos={async ({ query }) => ({
+          items: repos.filter(({ name, namespace }) =>
+            [name, namespace].some((value) =>
+              value.toLowerCase().includes(query.toLowerCase()),
+            ),
+          ),
         })}
+        repo={async ({ namespace, repo }) => ({ name: repo, namespace })}
         onForkRepo={async (name, source) => {
           setMessage(
             `Forked ${source.namespace}/${source.repo} into ${source.namespace}/${name}`,
@@ -160,7 +174,6 @@ export function ArtifactsHashDemo() {
 function demoProps(api: DemoApi): ArtifactsProps {
   return {
     repos: api.repos,
-    searchRepos: api.repos,
     repo: api.repo,
     refs: api.refs,
     tree: api.tree,
@@ -178,7 +191,6 @@ function demoProps(api: DemoApi): ArtifactsProps {
     onRevokeToken: (id, target) =>
       api.revokeToken(target.repo, id, target.namespace),
     onImportRepo: api.createRepo,
-    allowWriteTokens: true,
   };
 }
 
@@ -213,7 +225,7 @@ export function ArtifactsHeroDemo() {
     () => createDemoApi({ namespace: DEMO_NAMESPACES[0], mode }),
     [mode],
   );
-  const [avatars, setAvatars] = useState<AvatarMode>("static");
+  const [avatars, setAvatars] = useState<AvatarMode>("default");
   const [lookups, setLookups] = useState<number[]>([]);
   const loadAuthors = useMemo(
     () =>
@@ -246,7 +258,7 @@ export function ArtifactsHeroDemo() {
           className="w-64"
           value={avatars}
           onValueChange={(value) => {
-            setAvatars((value as AvatarMode) ?? "static");
+            setAvatars((value as AvatarMode) ?? "default");
             setLookups([]);
           }}
           items={AVATAR_MODES}
@@ -373,7 +385,7 @@ export function ArtifactsLoadStatesDemo() {
   );
   const repos = useMemo<NonNullable<ArtifactsProps["repos"]>>(() => {
     let fail = state === "error";
-    return async (_args, { signal }) => {
+    return async ({ query }, { signal }) => {
       if (state === "loading")
         return new Promise<never>((_, reject) =>
           signal.addEventListener("abort", () => reject(signal.reason), {
@@ -397,7 +409,11 @@ export function ArtifactsLoadStatesDemo() {
             description: "Posts, one Markdown file each",
             last_push_at: new Date(Date.now() - 86_400_000).toISOString(),
           },
-        ],
+        ].filter(({ name, description }) =>
+          [name, description].some((value) =>
+            value.toLowerCase().includes(query.toLowerCase()),
+          ),
+        ),
       };
     };
   }, [state]);
@@ -656,15 +672,14 @@ const isDemoMode = (value: string | null): value is DemoMode =>
  * The whole block on its own page, for one iframe of the viewport review.
  * `?mode=` picks the demo API, `?ns=` one namespace (default: both,
  * listed together) and `?avatars=` default, static (photos) or async, as in
- * the hero. Code and previews match the docs' renderers demo: Shiki,
- * react-markdown, HTML on. The place lives in the URL fragment,
+ * the hero. Code and previews use the installed defaults. The place lives in the URL fragment,
  * so each frame keeps its own and Back works inside it.
  */
 export function ArtifactsViewportFrame() {
   const params = new URLSearchParams(window.location.search);
   const mode = params.get("mode");
   const only = params.get("ns");
-  const [avatars, setAvatars] = useState(params.get("avatars"));
+  const [avatars, setAvatars] = useState(params.get("avatars") ?? "default");
   // The same-origin review page can change appearance without replacing
   // the document, its history, or the in-memory mock repository.
   useEffect(() => {
@@ -714,22 +729,20 @@ export function ArtifactsViewportFrame() {
   }, []);
 
   return (
-    <main className="min-h-screen p-3 sm:p-6">
+    <main className="isolate min-h-screen p-3 sm:px-0 sm:py-5 md:py-6 lg:px-6">
       <AuthorDirectory.Provider value={authors}>
-        <DemoRenderers>
-          <Artifacts
-            {...demoProps(api)}
-            namespace={only ?? DEMO_NAMESPACES}
-            location={location}
-            getHref={(next) => `#${formatLocation(next)}`}
-            onLocationChange={(next, { replace }) => {
-              const url = `${window.location.search}#${formatLocation(next)}`;
-              if (replace) window.history.replaceState(null, "", url);
-              else window.history.pushState(null, "", url);
-              setLocation(next);
-            }}
-          />
-        </DemoRenderers>
+        <Artifacts
+          {...demoProps(api)}
+          namespace={only ?? DEMO_NAMESPACES}
+          location={location}
+          getHref={(next) => `#${formatLocation(next)}`}
+          onLocationChange={(next, { replace }) => {
+            const url = `${window.location.search}#${formatLocation(next)}`;
+            if (replace) window.history.replaceState(null, "", url);
+            else window.history.pushState(null, "", url);
+            setLocation(next);
+          }}
+        />
       </AuthorDirectory.Provider>
     </main>
   );
@@ -738,13 +751,13 @@ export function ArtifactsViewportFrame() {
 const VIEWPORTS = [
   { name: "Wide", width: 1920, height: 1080 },
   { name: "Regular", width: 1280, height: 800 },
-  { name: "Small", width: 768, height: 1024 },
+  { name: "Tablet", width: 640, height: 960 },
   { name: "Mobile", width: 390, height: 844 },
 ] as const;
 
-/** One sample file per built-in preview, plus the overridden Markdown. */
+/** One sample file per built-in preview. */
 const PREVIEW_SAMPLES: Record<string, string> = {
-  "Markdown (react-markdown)": "README.md",
+  Markdown: "README.md",
   SVG: "assets/logo.svg",
   PNG: "assets/dot.png",
   CSV: "data/orders.csv",
@@ -754,8 +767,6 @@ const PREVIEW_SAMPLES: Record<string, string> = {
   PDF: "docs/runbook.pdf",
   Audio: "assets/chime.wav",
   Video: "assets/clip.webm",
-  "HTML (turned on)": "public/receipt.html",
-  "Custom (.todo)": "docs/launch.todo",
 };
 
 const START_PLACES: Record<string, ArtifactsLocation | null> = {
@@ -868,7 +879,7 @@ export function ArtifactsViewportsReview() {
   const [mode, setMode] = useState<DemoMode>("normal");
   const [place, setPlace] = useState("Repository files");
   const [fit, setFit] = useState(true);
-  const [avatars, setAvatars] = useState<AvatarMode>("static");
+  const [avatars, setAvatars] = useState<AvatarMode>("default");
   const [reload, setReload] = useState(0);
 
   const query = new URLSearchParams({
@@ -926,7 +937,7 @@ export function ArtifactsViewportsReview() {
           className="w-64"
           value={avatars}
           onValueChange={(value) =>
-            setAvatars((value as AvatarMode) ?? "static")
+            setAvatars((value as AvatarMode) ?? "default")
           }
           items={AVATAR_MODES}
         />
