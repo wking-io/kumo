@@ -2447,48 +2447,26 @@ describe("Artifacts", () => {
     },
   );
 
-  it.each([true, false])(
-    "reports a partial commit without guessing its total (can clone %s)",
-    async (canClone) => {
-      await renderBlock({
-        location: { repo: "site", tab: "commits", commit: commit("a").hash },
-        repo: async () => ({
-          name: "site",
-          remote: "https://example.com/site.git",
-        }),
-        ...(canClone && { onCreateToken: vi.fn() }),
-        commit: async () => ({
-          commit: commit("a"),
-          truncated: true,
-          files: [{ path: "README.md", status: "added" }],
-        }),
-      });
-      expect(screen.getByText("More than 1 file changed")).toBeTruthy();
-      expect(
-        screen.getByText(/Some changed files/).textContent?.includes("Clone"),
-      ).toBe(canClone);
-    },
-  );
-
-  it.each([0, 4])(
-    "shows the true file total with %i changed files available",
+  it.each([0, 1, 41])(
+    "shows all %i files changed by a commit",
     async (count) => {
+      const files = Array.from({ length: count }, (_, i) => ({
+        path: `file-${i}.ts`,
+        status: "added" as const,
+      }));
       await renderBlock({
         location: { repo: "site", tab: "commits", commit: commit("a").hash },
-        commit: async () => ({
-          commit: commit("a"),
-          omittedFiles: 41 - count,
-          files: Array.from({ length: count }, (_, i) => ({
-            path: `file-${i}`,
-            status: "added" as const,
-          })),
-        }),
+        commit: async () => ({ commit: commit("a"), files }),
       });
-      expect(
-        screen.getByRole("region", { name: `${count} of 41 files` }),
-      ).toBeTruthy();
-      expect(screen.queryByText("This commit changed no files.")).toBeNull();
-      expect(screen.queryByText(/Some changed files/)).toBeNull();
+      const heading = count === 1 ? "1 file changed" : `${count} files changed`;
+      const section = within(screen.getByRole("region", { name: heading }));
+      expect(section.getByText(heading)).toBeTruthy();
+      expect(section.queryAllByRole("listitem")).toHaveLength(count);
+      if (count === 0) {
+        expect(section.getByText("This commit changed no files.")).toBeTruthy();
+      } else {
+        expect(section.getByText(`file-${count - 1}.ts`)).toBeTruthy();
+      }
     },
   );
 

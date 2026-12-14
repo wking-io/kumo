@@ -560,6 +560,7 @@ test("the mobile repository description stays in place from Files through commit
       repo={async () => ({ name: "shop", description })}
       tree={async () => [{ name: "src", type: "tree" }]}
       commit={async ({ hash }) => ({
+        files: [],
         commit: {
           hash,
           author: { name: "Maya Chen", email: "maya@example.com" },
@@ -704,6 +705,7 @@ test("history rows show dates from 640px and keep them in the compact commit det
       <Artifacts
         defaultLocation={{ repo: "site", tab: "commits" }}
         commit={async ({ hash }) => ({
+          files: [],
           commit: {
             hash,
             author: { name: "Maya Chen", email: "maya@example.com" },
@@ -769,6 +771,7 @@ test("author photos and initials use rounded squares and the agent role survives
         <Artifacts
           defaultLocation={{ repo: "site", tab: "commits" }}
           commit={async ({ hash }) => ({
+            files: [],
             commit: {
               hash,
               author: agent,

@@ -106,9 +106,7 @@ type Change = {
 type Detail = {
   commit: Commit;
   parent?: { hash: string } | null;
-  files?: readonly Change[];
-  truncated?: boolean;
-  omittedFiles?: number;
+  files: readonly Change[];
   parentMissing?: boolean;
 };
 
@@ -146,7 +144,7 @@ export declare const ArtifactsProvider: import("react").ComponentType<{
 - **Folders and search.** `tree` returns immediate children. `paths` supplies every repository-relative file path at the selected revision. Reject incomplete indexes so a partial traversal can never produce a false “No matches”. If the index fails, Kumo can search up to 256 folders.
 - **Files.** The same `file` loader serves READMEs. Return the requested path, complete decoded UTF-8 text or an empty string with `isBinary: true`, and a same-origin raw URL for previews and downloads when available. Pin the URL to the resolved commit hash and recheck access on every read.
 - **Pages.** Return one page per call. First call uses `offset: 0` and no cursor. Prefer the returned cursor for repository pages. For commit history honor the supplied offset and ref, including the first page's head hash on later calls. Return newest first. Set `hasMore` accurately, even for a full final page. Omit absent optional result fields for strict TypeScript callers.
-- **Commits.** Use ISO 8601 strings or Unix seconds. Compare against the first parent, including for merges. Include `oldPath` for detected renames. A root commit adds every file. Set `parentMissing` if a shallow import lacks the parent. Omit `files` when the comparison is unavailable and reserve `files: []` for a known empty change set. Set `truncated` for partial lists and include `omittedFiles` when the count is known. The browser needs no patches or blob contents for this view.
+- **Commits.** Use ISO 8601 strings or Unix seconds. Compare against the first parent, including for merges. Include `oldPath` for detected renames. A root commit adds every file. Set `parentMissing` if a shallow import lacks the parent. Return every changed file in `files`. Use `files: []` only when no files changed. The browser needs no patches or blob contents for this view.
 - **Errors.** Reject with an `Error` carrying a safe message and a stable `code`. Use `FORBIDDEN` or `403` for denied access. Kumo then offers only Back to repositories when a list is available. Distinguish a missing repository or path (`NOT_FOUND`) from an unavailable revision (proposed `REF_NOT_FOUND`) and a file link that should open a folder (`IS_DIRECTORY`). Keep temporary failures retryable. Propagate aborts through Effect and fetch. An aborted request must never populate the cache or trigger a retry.
 
 ## 2. Expose the React adapter
@@ -211,7 +209,7 @@ Check each operation against the [Workers binding](https://developers.cloudflare
 1. **Branches and tags.** Verify a read-only way to enumerate branches, tags and their target commit hashes and resolve HEAD. The [Git protocol](https://developers.cloudflare.com/artifacts/api/git-protocol/) supports `ls-refs`. If the binding lacks an equivalent, request `listRefs()` upstream. The default browser must be able to populate its picker without issuing a Git token. An empty `log()` can also mean an unresolved ref, so check refs before declaring a repository empty.
 2. **Repository search.** The [REST list endpoint](https://developers.cloudflare.com/artifacts/api/rest-api/#list-repos) accepts `search`, `sort` and `direction`. The binding reference lists only `limit` and `cursor`. Check matching fields, case sensitivity and final-page behavior on the deployed binding. If needed, merge and filter authorized results on the Worker before paging. Request binding parity if that requires scanning every repository per query.
 3. **File finder.** The binding's `readTree` returns one level. Prefer an upstream recursive listing for `paths`. If the SDK traverses trees, bound concurrency, honor cancellation and cache complete results by authorized repository and commit hash. Measure requests and latency on a repository larger than Kumo's fallback limit. Keep ordinary folder navigation usable if indexing fails.
-4. **Changed files.** Check whether commit reads include a change summary. Otherwise compare tree entries by hash in the Worker, skipping unchanged subtrees and limiting work. If that is too expensive, request a paged `commitChanges({ hash, limit, cursor })` operation upstream. Verify rename support separately.
+4. **Changed files.** Verify that the commit loader returns the full list of changed files. If necessary, compare tree entries by hash in the Worker and skip unchanged subtrees. Verify rename support separately.
 5. **Viewer access.** Determine effective access from the authenticated application's policy and repository restrictions. A repository's `read_only` flag cannot describe every viewer's permissions. Apply access checks before computing search results, counts or continuations, and recheck any request made with an old cursor or raw URL.
 
 ## 4. Verify before release
@@ -221,7 +219,7 @@ Check each operation against the [Workers binding](https://developers.cloudflare
 3. Test cancellation during navigation, two simultaneous subscribers, a failed page and retry, a push between history pages, duplicate repo names across namespaces and a session switch. Confirm that the default requests never write data or issue credentials.
 4. Test repository searches with zero matches, a match beyond the first unfiltered page, exactly one full page and one extra match. Only the last case should have a continuation. Include description-only matches and verify that hidden namespace names alone never match. Changing the query or authorized scope must discard the previous cursor.
 5. Compare a new repository configured with `main`, a missing branch in a populated repository, a missing repository, an empty folder, a directory opened as a file, a missing file, denied access and a temporary failure. Only the new repository should show the empty repository state.
-6. Find a nested file in a repository with more than 256 directories. Simulate an incomplete index. If the tree fallback also hits its limit, the finder must report a failure and ordinary folder navigation must still work. Check a root commit, merge, rename, shallow import and truncated change list.
+6. Find a nested file in a repository with more than 256 directories. Simulate an incomplete index. If the tree fallback also hits its limit, the finder must report a failure and ordinary folder navigation must still work. Check a root commit, merge, rename, shallow import and a large commit. Verify that the count and every changed path match Git.
 7. Run the Kumo checks below from this repo's root. They exercise the packed CLI and the proposed declarations without installing the SDK. Run the real SDK integration separately before changing the preview label.
 
 ```sh

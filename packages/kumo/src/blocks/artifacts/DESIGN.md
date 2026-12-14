@@ -13,7 +13,8 @@ For a different layout or a smaller feature set, edit the copied source.
 - Resolve branches from metadata and refs. A null default branch confirms
   an empty repository. Offer Clone there only with permission and a usable
   remote. Never issue a token until the viewer asks for one.
-- Open commit details by hash, even when no history has loaded.
+- Open commit details by hash, even when no history has loaded. Show every
+  changed file and derive the count from that complete list.
 - Collect all authorized token pages before sorting. Revoke separately.
 
 ## Permissions and recovery
@@ -226,9 +227,6 @@ enforce the same limit on the response. Larger PDFs offer Download.
 CSV and TSV previews show up to 1,000 data rows. JSON previews show up to
 1,000 entries per array or object. A pinned footer shows the count and
 downloads the complete file.
-
-Commit details show the visible and total file counts when both are known.
-For a partial list without a total, suggest cloning only if Clone is available.
 
 Large folders and files within the byte limit show a capped result first.
 For code longer than 5,000 lines, Show all renders the remaining lines.

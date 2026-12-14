@@ -78,7 +78,8 @@ Supply all eight readers together. A folder’s README uses the same `file` load
 | `tree` and `paths` | Expandable sidebar, mobile file picker and repository-wide file search |
 | `file` | File contents and README previews |
 | `refs` | Branch and tag selection |
-| `commits`, `commit` | History and changed files on the Commits tab |
+| `commits` | Paginated history on the Commits tab |
+| `commit` | One commit by hash with every changed file in `files`. Return an empty array when no files changed. |
 | `tokens`, `onRevokeToken` | Token list and revocation |
 | `onCreateRepo`, `onImportRepo` | Create an empty repository or import an HTTPS remote |
 | `onForkRepo`, `onDeleteRepo` | Fork or delete the selected repository |

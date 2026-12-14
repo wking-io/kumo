@@ -14,6 +14,7 @@ export const defaults: ArtifactsProps = {
   file: async ({ path }) => ({ path, file: { contents: "" } }),
   commits: async () => ({ items: [] }),
   commit: async ({ hash }) => ({
+    files: [],
     commit: {
       hash,
       message: "Initial commit",

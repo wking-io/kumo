@@ -575,8 +575,8 @@ const FRENCH: Partial<ArtifactsLabels> = {
   allCommits: "Retour",
   agent: "agent",
   noCommits: "Aucun commit",
-  filesChanged: (count, more) =>
-    `${count}${more ? "+" : ""} fichier${count > 1 ? "s" : ""} modifié${count > 1 ? "s" : ""}`,
+  filesChanged: (count) =>
+    `${count.toLocaleString("fr-FR")} fichier${count > 1 ? "s" : ""} modifié${count > 1 ? "s" : ""}`,
   fileStatus: {
     added: "Ajouté",
     modified: "Modifié",

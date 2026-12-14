@@ -117,18 +117,14 @@ export interface ArtifactsChangedFile {
 }
 
 /**
- * One commit and, when known, the files it touched.
+ * One commit and every file it changed.
  */
 export interface ArtifactsCommitDetail {
   commit: ArtifactsCommit;
   /** The first parent. Its hash is also in `commit.parents`. */
   parent?: { hash: string } | null;
-  /** Files the commit touched, listed by path. Leave it out to show none. */
-  files?: readonly ArtifactsChangedFile[];
-  /** More files changed than `files` lists. */
-  truncated?: boolean;
-  /** How many changed files `files` leaves out, when known. */
-  omittedFiles?: number;
+  /** All changed files, listed by path. An empty list means no files changed. */
+  files: readonly ArtifactsChangedFile[];
   /** The parent is not stored (a shallow import), so `files` lists every file as added. */
   parentMissing?: boolean;
 }

@@ -218,18 +218,11 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   allCommits: "Back",
   loadCommitFailed: "Couldn’t load this commit",
   parentMissing: "parent not stored (shallow import)",
-  changedFiles: "Changed files",
-  filesShown: (shown: number, total: number) =>
-    `${shown.toLocaleString()} of ${total.toLocaleString()} file${total === 1 ? "" : "s"}`,
   parent: "parent",
   firstCommit: "first commit",
-  filesChanged: (count: number, more: boolean) =>
-    `${more ? "More than " : ""}${count} file${count === 1 ? "" : "s"} changed`,
+  filesChanged: (count: number) =>
+    `${count.toLocaleString()} file${count === 1 ? "" : "s"} changed`,
   noFilesChanged: "This commit changed no files.",
-  partialFiles: (canClone: boolean) =>
-    canClone
-      ? "Some changed files aren’t shown. Clone the repository to see the rest."
-      : "Some changed files aren’t shown.",
   fileStatus: {
     added: "Added",
     modified: "Modified",
