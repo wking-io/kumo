@@ -296,7 +296,7 @@ export interface ArtifactsPreviewInput {
   file: ArtifactsFile;
   /**
    * Where a link in the file points inside the repository, as written
-   * (`../src/index.ts`, `docs/`). Render it with `<Artifacts.Link to={...}>`.
+   * (`../src/index.ts`, `docs/`). Render it with `<ArtifactsLink to={...}>`.
    * `null` for web links, anchors, other schemes and links that leave the
    * repository: render web links yourself, the rest as text.
    */

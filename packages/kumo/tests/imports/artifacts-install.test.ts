@@ -17,6 +17,8 @@ import { getBlockFiles } from "../../scripts/component-registry/utils";
 import { hashRegistryInputs } from "../../scripts/component-registry/cache";
 import type { ComponentRegistry } from "../../src/registry/types";
 
+const DOCS_PAGE = "../kumo-docs-astro/src/pages/blocks/artifacts.mdx";
+
 it("excludes tooling from installs and invalidates metadata for part and example edits", () => {
   const root = mkdtempSync(join(tmpdir(), "kumo-block-source-"));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
@@ -164,10 +166,9 @@ it("installs the packed block without init and compiles the CLI, SDK and docs ex
   // Compile the docs page's TS and TSX fences too, except ```tsx partial
   // fragments. A leading `// name.tsx` comment names the file to import.
   const fences = [
-    ...readFileSync(
-      "../kumo-docs-astro/src/pages/blocks/artifacts.mdx",
-      "utf8",
-    ).matchAll(/```(tsx?)(.*)\n([\s\S]*?)\n```/g),
+    ...readFileSync(DOCS_PAGE, "utf8").matchAll(
+      /```(tsx?)(.*)\n([\s\S]*?)\n```/g,
+    ),
   ].filter(([, , meta]) => !/\bpartial\b/.test(meta));
   expect(fences.length).toBeGreaterThan(0);
   fences.forEach(([, lang, , code], i) => {
@@ -222,3 +223,63 @@ it("installs the packed block without init and compiles the CLI, SDK and docs ex
     { cwd, stdio: "inherit" },
   );
 }, 45000);
+
+it("keeps file and symbol names in the Artifacts docs and JSDoc real", () => {
+  const files = new Map(
+    getBlockFiles("src/blocks", "artifacts").map((file) => [
+      file.slice("artifacts/".length),
+      readFileSync(join("src/blocks", file), "utf8"),
+    ]),
+  );
+  const exported = new Map(
+    [...files].map(([file, source]) => [
+      file,
+      new Set(
+        [
+          ...source.matchAll(
+            /^export (?:async )?(?:function|const|class|interface|type) (\w+)|^export (?:type )?\{([^}]+)\}/gm,
+          ),
+        ].flatMap(([, name, list]) =>
+          name ? [name] : list.split(",").map((n) => n.trim().split(" ").pop()),
+        ),
+      ),
+    ]),
+  );
+  // Docs may also name the SDK's own types, such as its errors, from SDK.md.
+  const known = new Set([
+    ...[...exported.values()].flatMap((names) => [...names]),
+    ...(readFileSync("src/blocks/artifacts/SDK.md", "utf8").match(
+      /\bArtifacts\w*/g,
+    ) ?? []),
+  ]);
+  const docs: [string, string][] = [
+    ["artifacts.mdx", readFileSync(DOCS_PAGE, "utf8")],
+    ...[...files].map(([file, source]): [string, string] => [
+      file,
+      source.match(/\/\*\*[\s\S]*?\*\//g)?.join("\n") ?? "",
+    ]),
+  ];
+  const wrong: string[] = [];
+  for (const [doc, text] of docs) {
+    for (const [, file] of text.matchAll(/\b(artifacts[\w-]*\.tsx?)\b/g)) {
+      if (!files.has(file)) wrong.push(`${doc}: no file ${file}`);
+    }
+    const prose = text.replace(/```[\s\S]*?```/g, "");
+    // `Artifacts` has no subcomponents, so `Artifacts.Link` is wrong too.
+    for (const [, name, member] of prose.matchAll(
+      /(?:`|<code>\s*)<?(Artifacts\w*)(\.\w+)?/g,
+    )) {
+      if (!known.has(name) || (name === "Artifacts" && member)) {
+        wrong.push(`${doc}: no export ${name}${member ?? ""}`);
+      }
+    }
+    for (const [, name, file] of prose.matchAll(
+      /(?:`|<code>\s*)(\w+)(?:\.\w+)?\s*(?:`|<\/code>) (?:in|from) (?:`|<code>\s*)(artifacts[\w-]*\.tsx?)/g,
+    )) {
+      if (!exported.get(file)?.has(name)) {
+        wrong.push(`${doc}: ${file} does not export ${name}`);
+      }
+    }
+  }
+  expect(wrong, "Artifacts docs out of step with the block").toEqual([]);
+});
