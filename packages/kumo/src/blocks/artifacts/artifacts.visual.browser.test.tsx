@@ -1849,3 +1849,47 @@ test("a long qualified repository appears once in the delete dialog, with reacha
     .toBeLessThanOrEqual(340);
   await userEvent.keyboard("{Escape}");
 });
+
+test("tree icons follow Kumo colors and keep the same file names in both modes", async () => {
+  await page.viewport(1080, 780);
+  const files = [
+    "index.ts",
+    "app.test.ts",
+    "package.json",
+    "screen.css",
+    "unknown.xyz",
+  ];
+  const screen = await render(
+    <div data-mode="light">
+      <Artifacts
+        defaultLocation={{ repo: "site" }}
+        paths={async () => files}
+        tree={async () =>
+          files.map((name) => ({ name, type: "blob" as const }))
+        }
+      />
+    </div>,
+  );
+  const tree = screen.getByRole("navigation", { name: "Files" });
+  await expect.element(tree.getByText("index.ts")).toBeVisible();
+  const root = tree.element();
+  const fills = () =>
+    Array.from(
+      root.querySelectorAll("svg path"),
+      (path) => getComputedStyle(path).fill,
+    );
+  const light = fills();
+  expect(new Set(light).size).toBeGreaterThanOrEqual(4);
+  const icons = root.querySelectorAll("[data-artifacts-file-icon]");
+  expect(icons).toHaveLength(4);
+  for (const icon of icons) {
+    expect(icon.getAttribute("aria-hidden")).toBe("true");
+    expect(icon.getBoundingClientRect().width).toBe(16);
+  }
+  root.closest("[data-mode]")!.setAttribute("data-mode", "dark");
+  await expect
+    .poll(() => fills().every((color, i) => color !== light[i]))
+    .toBe(true);
+  for (const name of files)
+    expect(tree.getByText(name).element()).toBeVisible();
+});

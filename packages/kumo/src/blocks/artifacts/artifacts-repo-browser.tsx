@@ -4,7 +4,6 @@ import {
   CaretUpDownIcon,
   CheckIcon,
   DotsThreeIcon,
-  FileTextIcon,
   FolderIcon,
   GitBranchIcon,
   GitCommitIcon,
@@ -30,6 +29,7 @@ import { LayerDialog } from "../../components/layer-dialog";
 import { Popover } from "../../components/popover";
 import { Tabs } from "../../components/tabs";
 import { cn } from "../../utils/cn";
+import { ArtifactsFileIcon } from "./artifacts-file-icon";
 import { useLinkComponent } from "../../utils/link-provider";
 import { ArtifactsCloneButton, ArtifactsRepoMenu } from "./artifacts-actions";
 import { ArtifactsCommits, ArtifactsCommitView } from "./artifacts-commits";
@@ -1252,7 +1252,7 @@ export function ArtifactsPathBar({ className }: { className?: string }) {
           {deep && <ArtifactsBreadcrumbs className="flex-1" />}
           {!deep && path && (
             <span className="flex min-w-0 flex-1 items-center gap-1.5 font-medium">
-              <FileTextIcon className="size-3.5 shrink-0" />
+              <ArtifactsFileIcon path={path} className="size-3.5" />
               <ArtifactsFileLabel name={baseName(path)} />
             </span>
           )}

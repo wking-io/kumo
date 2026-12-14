@@ -1,7 +1,6 @@
 import {
   CaretDownIcon,
   CaretRightIcon,
-  FileIcon,
   FolderIcon,
 } from "@phosphor-icons/react";
 import {
@@ -12,6 +11,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { Button, LayerDialog, cn } from "@cloudflare/kumo";
+import { ArtifactsFileIcon } from "./artifacts-file-icon";
 import {
   ArtifactsLink,
   useArtifactsView,
@@ -288,7 +288,7 @@ function TreeLevel(state: {
             >
               {/* Lines up with the folder names after their caret. */}
               <span className="size-3 shrink-0" />
-              <FileIcon className="size-4 shrink-0 text-kumo-subtle" />
+              <ArtifactsFileIcon path={path} className="size-4" />
               <ArtifactsFileLabel name={name} />
             </ArtifactsLink>
           </li>
@@ -345,7 +345,13 @@ export function ArtifactsFileSheet({ className }: { className?: string }) {
       <Button
         variant="secondary"
         size="lg"
-        icon={file ? <FileIcon /> : <FolderIcon />}
+        icon={
+          file ? (
+            <ArtifactsFileIcon path={file} className="size-5" />
+          ) : (
+            <FolderIcon />
+          )
+        }
         className={cn("min-w-0 justify-start px-3", className)}
         aria-label={labels.filesButton(path || location.repo)}
         aria-haspopup="dialog"
@@ -493,7 +499,7 @@ function FileSheetBody({
         onKeyDown={onRowKeyDown}
         className={SHEET_ROW_CLASSES}
       >
-        <FileIcon className="size-5 shrink-0 text-kumo-subtle" />
+        <ArtifactsFileIcon path={path} className="size-5" />
         <span className="grid min-w-0 flex-1">
           <ArtifactsFileLabel name={baseName(path)} />
           {folderPath && (

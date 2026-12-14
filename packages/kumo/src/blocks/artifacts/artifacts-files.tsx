@@ -6,14 +6,6 @@ import {
   EyeIcon,
   CopyIcon,
   DownloadSimpleIcon,
-  FileCsvIcon,
-  FileIcon,
-  FileJsIcon,
-  FileJsxIcon,
-  FileMdIcon,
-  FileTextIcon,
-  FileTsIcon,
-  FileTsxIcon,
   FolderIcon,
   TerminalIcon,
 } from "@phosphor-icons/react";
@@ -32,6 +24,7 @@ import { Button } from "../../components/button";
 import { DropdownMenu } from "../../components/dropdown";
 import { Tabs } from "../../components/tabs";
 import { cn } from "../../utils/cn";
+import { ArtifactsFileIcon } from "./artifacts-file-icon";
 import { CodeView, MAX_LINES } from "./artifacts-code";
 import {
   ArtifactsLink,
@@ -210,7 +203,7 @@ function ReadmeSection() {
     return (
       <ArtifactsSkeleton>
         <div className={titleClasses}>
-          <FileTextIcon className="size-3.5 shrink-0" />
+          <ArtifactsFileIcon path={readmeEntry.name} className="size-3.5" />
           <ArtifactsFileLabel name={readmeEntry.name} />
         </div>
         <div className="grid gap-2 px-6 py-5 text-sm">
@@ -229,7 +222,7 @@ function ReadmeSection() {
   return (
     <section aria-label={readmeEntry.name}>
       <div className={titleClasses}>
-        <FileTextIcon className="size-3.5 shrink-0" />
+        <ArtifactsFileIcon path={readmeEntry.name} className="size-3.5" />
         <ArtifactsFileLabel name={readmeEntry.name} />
       </div>
       {largeText && !preview ? (
@@ -330,7 +323,7 @@ function EntryRow({
       {isFolder ? (
         <FolderIcon weight="fill" className="size-4 shrink-0 text-kumo-brand" />
       ) : (
-        <FileIcon className="size-4 shrink-0 text-kumo-subtle" />
+        <ArtifactsFileIcon path={path} className="size-4" />
       )}
       {isFolder ? (
         <span className="min-w-0 flex-1 truncate">{entry.name}</span>
@@ -551,25 +544,14 @@ export function FileDetails({ file }: { file: ArtifactsFile }) {
   );
 }
 
-const fileIcons = new Map([
-  ["ts", FileTsIcon],
-  ["tsx", FileTsxIcon],
-  ["js", FileJsIcon],
-  ["jsx", FileJsxIcon],
-  ["md", FileMdIcon],
-  ["csv", FileCsvIcon],
-]);
-
 function LargeTextFile({ file, size }: { file: ArtifactsFile; size: number }) {
   const labels = useLabels();
   const count = useLineCount(file);
-  const extension = /\.([^./]+)$/.exec(file.path)?.[1]?.toLowerCase();
-  const Icon = fileIcons.get(extension ?? "") ?? FileTextIcon;
   const actionSize = "min-h-10 @min-[640px]/artifacts:min-h-8";
   return (
     <ArtifactsEmpty
       className="gap-5 px-4 py-12 text-center @min-[640px]/artifacts:py-20"
-      icon={<Icon size={36} weight="duotone" className="text-kumo-subtle" />}
+      icon={<ArtifactsFileIcon path={file.path} className="size-9" />}
       title={labels.openAsPlainText}
       description={`${formatBytes(size)} · ${labels.lines(count ?? 0)}`}
       contents={
@@ -641,7 +623,10 @@ function FileActions({
         <DropdownMenu.Content align="end" sideOffset={6} className="w-64">
           <DropdownMenu.Group>
             <DropdownMenu.Label className="relative flex flex-col gap-1 px-2 py-2">
-              <FileTextIcon className="absolute top-[11px] left-2 size-3.5 text-kumo-subtle" />
+              <ArtifactsFileIcon
+                path={file.path}
+                className="absolute top-[11px] left-2 size-3.5"
+              />
               <span className="text-sm leading-5 font-medium [overflow-wrap:anywhere] whitespace-normal text-kumo-default">
                 {baseName(file.path)}
               </span>
@@ -869,7 +854,7 @@ function FileViewInner({
               {asReadme && (
                 // Nothing else names it: the path bar shows the folder.
                 <span className="flex min-w-0 items-center gap-1.5">
-                  <FileTextIcon className="size-3.5 shrink-0" />
+                  <ArtifactsFileIcon path={path} className="size-3.5" />
                   <ArtifactsFileLabel name={name} />
                 </span>
               )}
@@ -910,7 +895,7 @@ function FileViewInner({
           <LargeTextFile file={data} size={size} />
         ) : view === undefined ? (
           <ArtifactsEmpty
-            icon={<FileIcon size={32} />}
+            icon={<ArtifactsFileIcon path={data.path} className="size-8" />}
             title={labels.binaryFile}
             description={
               canDownload(data)
@@ -1041,7 +1026,7 @@ export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
           }}
           className={cn(ROW_CLASSES, INTERACTIVE_ROW_CLASSES)}
         >
-          <FileIcon className="size-4 shrink-0 text-kumo-subtle" />
+          <ArtifactsFileIcon path={path} className="size-4" />
           <span className="flex min-w-0">
             {folder && (
               <span className="min-w-0 truncate text-kumo-subtle">

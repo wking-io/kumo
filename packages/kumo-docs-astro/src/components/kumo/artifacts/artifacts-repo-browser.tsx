@@ -4,7 +4,6 @@ import {
   CaretUpDownIcon,
   CheckIcon,
   DotsThreeIcon,
-  FileTextIcon,
   FolderIcon,
   GitBranchIcon,
   GitCommitIcon,
@@ -34,6 +33,7 @@ import {
   cn,
   useLinkComponent,
 } from "@cloudflare/kumo";
+import { ArtifactsFileIcon } from "./artifacts-file-icon";
 import { ArtifactsCloneButton, ArtifactsRepoMenu } from "./artifacts-actions";
 import { ArtifactsCommits, ArtifactsCommitView } from "./artifacts-commits";
 import {
@@ -1255,7 +1255,7 @@ export function ArtifactsPathBar({ className }: { className?: string }) {
           {deep && <ArtifactsBreadcrumbs className="flex-1" />}
           {!deep && path && (
             <span className="flex min-w-0 flex-1 items-center gap-1.5 font-medium">
-              <FileTextIcon className="size-3.5 shrink-0" />
+              <ArtifactsFileIcon path={path} className="size-3.5" />
               <ArtifactsFileLabel name={baseName(path)} />
             </span>
           )}

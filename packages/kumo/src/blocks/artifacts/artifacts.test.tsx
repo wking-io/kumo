@@ -21,6 +21,8 @@ import {
   type ArtifactsLocation,
   type ArtifactsProps as BrowserProps,
 } from "./artifacts";
+import { ArtifactsFileIcon, fileKind } from "./artifacts-file-icon";
+import { fileExtensions, fileGlyphs, fileNames } from "./artifacts-file-glyphs";
 import { Artifacts, defaults } from "./tests/fixture";
 type ArtifactsProps = Partial<BrowserProps>;
 import {
@@ -3750,5 +3752,54 @@ describe("Artifacts", () => {
     expect(screen.getByRole("button", { name: "View raw" })).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
     expect(screen.getByRole("table")).toBeTruthy();
+  });
+});
+
+describe("Artifacts file icons", () => {
+  it("prefers exact filenames and longest suffixes, case insensitively", () => {
+    expect(fileKind("app/Package.JSON")).toBe("npm");
+    expect(fileKind("src/.gitignore")).toBe("git");
+    expect(fileKind("src/Header.SPEC.TSX")).toBe("lang-typescript-test-duo");
+    expect(fileKind("src/Header.tsx")).toBe("react");
+    expect(fileKind("src/app.ts")).toBe("lang-typescript-duo");
+    expect(fileKind("src.v1/unknown")).toBeUndefined();
+    expect(fileKind("src/constructor")).toBeUndefined();
+  });
+
+  it("resolves all shipped rules to a visible path and keeps unknown files decorative", () => {
+    for (const [name, kind] of fileNames) expect(fileKind(name)).toBe(kind);
+    for (const [ext, kind] of fileExtensions)
+      expect(fileKind("example." + ext)).toBe(kind);
+    const paths = [
+      ...fileNames.keys(),
+      ...[...fileExtensions.keys()].map((ext) => "example." + ext),
+      "unknown.xyz",
+    ];
+    const { container } = render(
+      <>
+        {paths.map((path) => (
+          <ArtifactsFileIcon key={path} path={path} />
+        ))}
+      </>,
+    );
+    const icons = Array.from(container.querySelectorAll("svg"));
+    expect(icons).toHaveLength(paths.length);
+    expect(
+      new Set(icons.map((icon) => icon.dataset.artifactsFileIcon)),
+    ).toEqual(new Set([...Object.keys(fileGlyphs), undefined]));
+    expect(
+      icons.every(
+        (icon) =>
+          icon.getAttribute("aria-hidden") === "true" &&
+          icon.querySelector("path"),
+      ),
+    ).toBe(true);
+    expect(container.innerHTML).not.toMatch(/#[a-f\d]{6}\b/i);
+    const gradients = icons.flatMap((icon) =>
+      [...icon.querySelectorAll("linearGradient")].map(
+        (gradient) => gradient.id,
+      ),
+    );
+    expect(new Set(gradients).size).toBe(gradients.length);
   });
 });
