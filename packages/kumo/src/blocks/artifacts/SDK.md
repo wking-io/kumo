@@ -168,18 +168,19 @@ export default function App() {
 
 Support these calls in any React component. A query starts when the component subscribes. Each hook uses the same transport and normalized results as its matching loader.
 
-| Query hook                                                  | Result in `data`                                                |
-| ----------------------------------------------------------- | --------------------------------------------------------------- |
-| `useRepos()` or `useRepos({ query: "docs" })`               | `Page<Repo>`                                                    |
-| `useRepo("my-project")`                                     | `Repo`                                                          |
-| `useRefs("my-project")`                                     | `Refs`                                                          |
-| `useTree("my-project", { ref: "main" })`                    | `readonly Entry[]`, with optional `path` defaulting to the root |
-| `useFile("my-project", { ref: "main", path: "README.md" })` | `FileResult`                                                    |
-| `usePaths("my-project", { ref: "main" })`                   | `readonly string[]`                                             |
-| `useCommits("my-project")`                                  | `Page<Commit>`, also accept `{ ref }`                           |
-| `useCommit("my-project", hash)`                             | `Detail`                                                        |
+| Query hook                                                                                              | Result in `data`                                                                 |
+| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `useRepos("acme")` or `useRepos("acme", { search: "docs" })` (`useReposAcross` for multiple namespaces) | `Page<Repo>`                                                                     |
+| `useRepo("acme", "my-project")`                                                                         | `Repo`                                                                           |
+| `useRefs("acme", "my-project")`                                                                         | `Refs`                                                                           |
+| `useTree("acme", "my-project", { ref: "main" })`                                                        | `readonly Entry[]`, with optional `path` defaulting to the root (or a tree hash) |
+| `useFile("acme", "my-project", { ref: "main", path: "README.md" })`                                     | `FileResult`                                                                     |
+| `useFilePaths("acme", "my-project", { ref: "main" })`                                                   | `readonly string[]`                                                              |
+| `useCommits("acme", "my-project")`                                                                      | `Page<Commit>`, also accepts `{ ref }` and exposes `loadOlder()`                 |
+| `useCommit("acme", "my-project", hash)`                                                                 | `Commit` (metadata only)                                                         |
+| `useCommitDiff("acme", "my-project", hash, { maxBlobBytes: 0 })`                                        | `Detail` (changed files without reading blob contents)                           |
 
-Each result exposes `data?: T`, `error: Error | null`, `isLoading`, `isFetching` and `refetch()`. Lists also expose `loadMore()`, append distinct rows and retry a failed continuation without losing the first page. Set `isLoading` only during the initial fetch. Preserve data on a same-key refetch failure. Clear unrelated data immediately when the key changes.
+Each result exposes `data?: T`, `error: Error | null`, `isLoading`, `isFetching` and `refetch()`. `useCommits` also exposes `loadOlder()`, appending distinct older commits and retrying a failed continuation without losing the first page (`useRepos` / `useReposAcross` page by `cursor` until `loadMore()` lands). Set `isLoading` only during the initial fetch. Preserve data on a same-key refetch failure. Clear unrelated data immediately when the key changes.
 
 Keep caches scoped to the client and authenticated session. Include the endpoint, operation, effective namespace(s) and every argument in request keys. Deduplicate concurrent reads. Cancel shared work when the last subscriber leaves. Clean up on unmount and isolate SSR requests. Let explicit loader calls revalidate so the block's refresh and retry controls work. Kumo handles paging and stale results for loaders. The React hooks handle those for subscribers.
 
