@@ -505,7 +505,7 @@ export default function App() {
 | `image` | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.ico`, `.bmp`, `.apng` | `url` | The image |
 | `csv` | `.csv`, `.tsv` | text | A Kumo Table, first 1,000 rows (up to 2 MB) |
 | `json` | `.json`, `.jsonc`, `.geojson`, `.webmanifest` | text | A tree that folds; `.jsonc` comments and trailing commas are fine |
-| `pdf` | `.pdf` | `url` | The browser's PDF viewer, from bytes fetched and re-typed as PDF (up to 50 MB) |
+| `pdf` | `.pdf` | `url` | The browser's PDF viewer, from bytes fetched and re-typed as PDF (up to 50 MiB) |
 | `audio` | `.mp3`, `.wav`, `.ogg`, `.oga`, `.m4a`, `.flac`, `.aac`, `.opus` | `url` | The browser's audio player |
 | `video` | `.mp4`, `.webm`, `.mov`, `.m4v`, `.ogv` | `url` | The browser's video player |
 | `html` | `.html`, `.htm` | text | **Opt in by adding `builtins.html`.** The page in a `sandbox=""` iframe: no scripts, forms or requests to other hosts |
@@ -514,7 +514,14 @@ export default function App() {
     Text previews skip binary files. URL previews require <code>file.url</code>.
     The default text preview limit is 1 MiB. Set <code>maxBytes</code> to
     change a format’s preview limit. Files above that limit ask before
-    rendering unless the text also exceeds the inline source limit.
+    rendering unless the text also exceeds the inline source limit. The built-in
+    PDF viewer caps previews at 50 MiB. Larger PDFs offer Download.
+  </p>
+
+  <p>
+    CSV and TSV previews show up to 1,000 data rows. JSON previews show up
+    to 1,000 entries per array or object. When a preview is incomplete, the
+    count and Download stay visible as you scroll. Download saves the full file.
   </p>
 
   <p>

@@ -158,6 +158,10 @@ export const ARTIFACTS_DEFAULT_LABELS = {
     `Showing the first ${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} rows`,
   jsonEntries: (count: number, list: boolean) =>
     `${count.toLocaleString("en-US")} ${list ? (count === 1 ? "item" : "items") : count === 1 ? "key" : "keys"}`,
+  showingJsonEntries: (shown: number, total: number, list: boolean) =>
+    `Showing the first ${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} ${list ? "items" : "keys"}`,
+  hiddenEntries: (count: number) =>
+    `${count.toLocaleString("en-US")} entries hidden across groups`,
   moreJsonEntries: (count: number) => `${count.toLocaleString("en-US")} more`,
   showingLines: (shown: number, total: number) =>
     `Showing the first ${shown.toLocaleString()} of ${total.toLocaleString()} lines.`,
@@ -167,6 +171,11 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   viewRaw: "View raw",
   showAllLines: (count: number) =>
     "Show all " + count.toLocaleString() + " lines",
+  pdfTooLarge: "PDF too large to preview",
+  pdfLimit: (limit: number, size?: string) =>
+    size
+      ? `This PDF is ${size}. The limit is ${limit} MB.`
+      : `This PDF exceeds the ${limit} MB preview limit.`,
   tooLargeToPreview: (size: string) =>
     `This file is too large to preview (${size}).`,
   showAnyway: "Show anyway",
@@ -209,15 +218,18 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   allCommits: "Back",
   loadCommitFailed: "Couldn’t load this commit",
   parentMissing: "parent not stored (shallow import)",
-  omittedFiles: (count: number) =>
-    `${count.toLocaleString()} more file${count === 1 ? "" : "s"} not shown.`,
+  changedFiles: "Changed files",
+  filesShown: (shown: number, total: number) =>
+    `${shown.toLocaleString()} of ${total.toLocaleString()} file${total === 1 ? "" : "s"}`,
   parent: "parent",
   firstCommit: "first commit",
   filesChanged: (count: number, more: boolean) =>
     `${more ? "More than " : ""}${count} file${count === 1 ? "" : "s"} changed`,
   noFilesChanged: "This commit changed no files.",
-  tooManyFiles:
-    "This commit changed too many files to list them all. Clone the repository to see the rest.",
+  partialFiles: (canClone: boolean) =>
+    canClone
+      ? "Some changed files aren’t shown. Clone the repository to see the rest."
+      : "Some changed files aren’t shown.",
   fileStatus: {
     added: "Added",
     modified: "Modified",

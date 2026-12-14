@@ -318,7 +318,8 @@ export interface ArtifactsPreview {
   /**
    * Automatic preview limit in bytes. Defaults to 1 MiB for text and no limit
    * for URLs. Text over both this limit and 1 MiB offers View raw and Download.
-   * Other files over this limit ask before rendering.
+   * Other files over this limit ask before rendering. The built-in PDF
+   * viewer always stops at 50 MiB and offers Download for larger files.
    */
   maxBytes?: number;
   /** The switch's name for this view. Default `labels.preview`. */

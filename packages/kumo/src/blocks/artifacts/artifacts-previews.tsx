@@ -31,6 +31,7 @@ import type {
 } from "./artifacts-types";
 import {
   baseName,
+  downloadFile,
   fileByteSize,
   formatBytes,
   parentPath,
@@ -51,6 +52,34 @@ export function previewByteLimit(
   return (
     preview?.maxBytes ??
     (preview?.needs === "url" ? Infinity : MAX_PREVIEW_BYTES)
+  );
+}
+
+const MAX_PDF_MIB = 50;
+const MAX_PDF_BYTES = MAX_PDF_MIB * 1024 * 1024;
+
+function PdfDownload({ file }: { file: ArtifactsFile }) {
+  const labels = useLabels();
+  const size =
+    file.size && file.size > MAX_PDF_BYTES ? formatBytes(file.size) : undefined;
+  return (
+    <ArtifactsEmpty
+      icon={<FileIcon size={32} aria-hidden />}
+      title={labels.pdfTooLarge}
+      description={labels.pdfLimit(
+        MAX_PDF_MIB,
+        size === formatBytes(MAX_PDF_BYTES) ? undefined : size,
+      )}
+      contents={
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => downloadFile(file)}
+        >
+          {labels.download}
+        </Button>
+      }
+    />
   );
 }
 
@@ -507,27 +536,52 @@ function ImagePreview({ src, name }: { src: string; name: string }) {
   );
 }
 
+// Size metadata can be absent or out of date. Stop reading as soon as
+// the decoded response crosses the limit, even for chunked responses.
+async function readPdf(response: Response) {
+  if (!response.ok || !response.body) throw new Error("PDF unavailable");
+  if (Number(response.headers.get("content-length")) > MAX_PDF_BYTES) {
+    await response.body.cancel();
+    return null;
+  }
+  const reader = response.body.getReader();
+  const parts: BlobPart[] = [];
+  let size = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) return new Blob(parts, { type: "application/pdf" });
+    size += value.byteLength;
+    if (size > MAX_PDF_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    parts.push(value);
+  }
+}
+
 /**
  * A PDF in the browser's own viewer. The bytes are fetched and re-typed as
  * `application/pdf`, so a URL served as HTML can never run as a page here.
  */
-function PdfPreview({ url, path }: ArtifactsPreviewInput) {
+function PdfPreview({ url, path, file }: ArtifactsPreviewInput) {
   const labels = useLabels();
-  const [state, setState] = useState<{ src?: string; error?: Error }>({});
+  const [state, setState] = useState<{
+    src?: string;
+    error?: Error;
+    tooLarge?: boolean;
+  }>({});
   useEffect(() => {
     const abort = new AbortController();
     let src: string | undefined;
     fetch(url ?? "", { signal: abort.signal })
-      .then((response) => {
-        if (!response.ok)
-          throw new Error(`${response.status} ${response.statusText}`);
-        return response.blob();
-      })
+      .then(readPdf)
       .then((blob) => {
         if (abort.signal.aborted) return;
-        src = URL.createObjectURL(
-          new Blob([blob], { type: "application/pdf" }),
-        );
+        if (!blob) {
+          setState({ tooLarge: true });
+          return;
+        }
+        src = URL.createObjectURL(blob);
         setState({ src });
       })
       .catch((error: Error) => {
@@ -539,6 +593,7 @@ function PdfPreview({ url, path }: ArtifactsPreviewInput) {
     };
   }, [url]);
   // The preview's error boundary shows "can't be previewed" with the reason.
+  if (state.tooLarge) return <PdfDownload file={file} />;
   if (state.error) throw state.error;
   if (!state.src) return <ArtifactsLoading label={labels.loadingPreview} />;
   return (
@@ -641,7 +696,32 @@ function parseDelimited(text: string, delimiter: string): string[][] {
   return rows;
 }
 
-function DelimitedTable({ text, path }: ArtifactsPreviewInput) {
+function PreviewLimit({
+  file,
+  children,
+}: {
+  file: ArtifactsFile;
+  children: ReactNode;
+}) {
+  const labels = useLabels();
+  return (
+    <div
+      className={cn(
+        FOOTER_CLASSES,
+        "sticky bottom-0 flex-wrap items-center gap-x-3 gap-y-1 bg-kumo-base text-center text-xs",
+      )}
+    >
+      <span role="status" className="text-kumo-subtle">
+        {children}
+      </span>
+      <Button size="sm" variant="secondary" onClick={() => downloadFile(file)}>
+        {labels.download}
+      </Button>
+    </div>
+  );
+}
+
+function DelimitedTable({ text, path, file }: ArtifactsPreviewInput) {
   const labels = useLabels();
   const [head = [], ...rows] = useMemo(
     () => parseDelimited(text, /\.tsv$/i.test(path) ? "\t" : ","),
@@ -672,9 +752,9 @@ function DelimitedTable({ text, path }: ArtifactsPreviewInput) {
         </Table>
       </div>
       {shown.length < rows.length && (
-        <div className={`${FOOTER_CLASSES} text-xs`}>
+        <PreviewLimit file={file}>
           {labels.showingRows(shown.length, rows.length)}
-        </div>
+        </PreviewLimit>
       )}
     </>
   );
@@ -772,7 +852,7 @@ function JsonNode({
             depth={depth + 1}
           />
         ))}
-        {shown.length < entries.length && (
+        {depth > 0 && shown.length < entries.length && (
           <div className="text-kumo-subtle">
             {labels.moreJsonEntries(entries.length - shown.length)}
           </div>
@@ -783,7 +863,33 @@ function JsonNode({
   );
 }
 
-function JsonTree({ text, path }: ArtifactsPreviewInput) {
+// Count only clipped groups. A nested list can be the only thing cut off.
+function jsonLimit(value: Json) {
+  const pending = [value];
+  let hidden = 0;
+  let groups = 0;
+  let total = 0;
+  let list = false;
+  while (pending.length) {
+    const group = pending.pop();
+    if (!group || typeof group !== "object") continue;
+    const entries = Array.isArray(group) ? group : Object.values(group);
+    if (entries.length > MAX_JSON_ENTRIES) {
+      groups++;
+      total = entries.length;
+      list = Array.isArray(group);
+      hidden += total - MAX_JSON_ENTRIES;
+    }
+    for (let i = 0; i < Math.min(entries.length, MAX_JSON_ENTRIES); i++) {
+      const child = entries[i];
+      if (child && typeof child === "object") pending.push(child);
+    }
+  }
+  return { hidden, total, list, groups };
+}
+
+function JsonTree({ text, path, file }: ArtifactsPreviewInput) {
+  const labels = useLabels();
   // Invalid JSON throws here: the block says it can't be previewed, with Show code.
   const value = useMemo(
     () =>
@@ -792,10 +898,24 @@ function JsonTree({ text, path }: ArtifactsPreviewInput) {
       ) as Json,
     [text, path],
   );
+  const limit = useMemo(() => jsonLimit(value), [value]);
   return (
-    <div className="overflow-x-auto px-4 py-3 font-mono text-xs leading-5">
-      <JsonNode value={value} depth={0} />
-    </div>
+    <>
+      <div className="overflow-x-auto px-4 py-3 font-mono text-xs leading-5">
+        <JsonNode value={value} depth={0} />
+      </div>
+      {limit.hidden > 0 && (
+        <PreviewLimit file={file}>
+          {limit.groups === 1
+            ? labels.showingJsonEntries(
+                MAX_JSON_ENTRIES,
+                limit.total,
+                limit.list,
+              )
+            : labels.hiddenEntries(limit.hidden)}
+        </PreviewLimit>
+      )}
+    </>
   );
 }
 
@@ -855,9 +975,13 @@ export const builtins = {
     id: "pdf",
     match: { extensions: ["pdf"] },
     needs: "url",
-    // The bytes are fetched into memory.
-    maxBytes: 50 * 1024 * 1024,
-    render: (input) => <PdfPreview {...input} />,
+    // This is a hard memory limit, independent of the optional consent gate.
+    render: (input) =>
+      input.size > MAX_PDF_BYTES ? (
+        <PdfDownload file={input.file} />
+      ) : (
+        <PdfPreview key={input.url} {...input} />
+      ),
   },
   audio: {
     id: "audio",

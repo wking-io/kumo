@@ -38,6 +38,67 @@ test("the default code view highlights syntax in both themes without widening th
   expect(new Set(tokenColors()).size).toBeGreaterThan(2);
 }, 10000);
 
+test("a PDF at the preview limit opens in the browser with a PDF object URL", async () => {
+  await page.viewport(640, 960);
+  const screen = await render(
+    <Artifacts
+      defaultLocation={{ repo: "docs", file: "guide.pdf" }}
+      file={async ({ path }) => ({
+        path,
+        size: 50 * 1024 * 1024,
+        isBinary: true,
+        file: { contents: "" },
+        url: "data:application/octet-stream,%25PDF-1.7",
+      })}
+    />,
+  );
+  const pane = screen.getByRole("region", { name: "Contents of guide.pdf" });
+  await expect.element(pane).toBeVisible();
+  const frame = () => pane.element().querySelector("iframe");
+  await expect.poll(() => frame()?.src).toMatch(/^blob:/);
+  const response = await fetch(frame()!.src);
+  expect(response.headers.get("content-type")).toBe("application/pdf");
+  expect(await response.text()).toEqual("%PDF-1.7");
+});
+
+for (const [filename, contents, width] of [
+  ["orders.tsv", "id\tname\n" + "123\tItem\n".repeat(1001), 390],
+  ["prices.json", JSON.stringify(Array(1001).fill(12)), 1280],
+] as const) {
+  test(`the ${filename} limit and Download stay in the file pane while scrolling`, async () => {
+    await page.viewport(width, 800);
+    const screen = await render(
+      <Artifacts
+        defaultLocation={{ repo: "docs", file: filename }}
+        file={async ({ path }) => ({ path, file: { contents } })}
+      />,
+    );
+    const pane = screen.getByRole("region", {
+      name: "Contents of " + filename,
+    });
+    const action = pane.getByRole("button", { name: "Download" });
+    await expect.element(action).toBeVisible();
+    const view = pane.element();
+    const count = pane.getByText(/1,000 of 1,001/).element();
+    const before = action.element().getBoundingClientRect();
+    expect(before.bottom).toBeLessThanOrEqual(
+      view.getBoundingClientRect().bottom,
+    );
+    expect(count.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      before.bottom,
+    );
+    view.scrollTop = view.scrollHeight;
+    expect(view.scrollTop).toBeGreaterThan(0);
+    expect(action.element().getBoundingClientRect().top).toBeCloseTo(
+      before.top,
+      0,
+    );
+    expect(count.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      before.top,
+    );
+  });
+}
+
 for (const width of [390, 1280]) {
   test(`the file scrolls between the path and line limit at ${width}px`, async () => {
     await page.viewport(width, 800);

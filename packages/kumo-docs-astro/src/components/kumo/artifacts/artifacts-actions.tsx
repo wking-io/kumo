@@ -36,7 +36,6 @@ import {
 import { useActionLifetime, useArtifactsView } from "./artifacts-context";
 import {
   canDownload,
-  downloadFile,
   FileDetails,
   useDisplayedFilePath,
   useFileView,
@@ -53,6 +52,7 @@ import type {
 } from "./artifacts-types";
 import {
   baseName,
+  downloadFile,
   defaultCloneCommands,
   httpsRemote,
   NAME_MAX_LENGTH,

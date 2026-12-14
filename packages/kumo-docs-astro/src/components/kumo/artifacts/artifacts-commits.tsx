@@ -451,7 +451,7 @@ export type ArtifactsCommitViewProps = { className?: string };
  * Reads `commit`.
  */
 export function ArtifactsCommitView({ className }: ArtifactsCommitViewProps) {
-  const { queries, location, labels } = useArtifactsView();
+  const { queries, location, labels, canClone } = useArtifactsView();
   const resource = queries.commit;
   const status = statusOf(resource);
   const focus = useArrivalFocus(status !== "loading" || !resource);
@@ -491,7 +491,20 @@ export function ArtifactsCommitView({ className }: ArtifactsCommitViewProps) {
     skeleton: <CommitViewSkeleton />,
   });
   if (!body && detail) {
-    const { commit, files, truncated, omittedFiles, parentMissing } = detail;
+    const {
+      commit,
+      files,
+      truncated,
+      omittedFiles = 0,
+      parentMissing,
+    } = detail;
+    const shown = files?.length ?? 0;
+    const knownOmissions = omittedFiles > 0;
+    const fileCount = knownOmissions
+      ? labels.filesShown(shown, shown + omittedFiles)
+      : truncated && shown === 0
+        ? labels.changedFiles
+        : labels.filesChanged(shown, Boolean(truncated));
     const text = messageBody(commit.message);
     const parent = detail.parent?.hash ?? commit.parents?.[0];
     const committed = toMillis(commit.committedAt);
@@ -542,17 +555,16 @@ export function ArtifactsCommitView({ className }: ArtifactsCommitViewProps) {
           </span>
         </div>
         {files && (
-          <section
-            aria-label={labels.filesChanged(files.length, Boolean(truncated))}
-          >
+          <section aria-label={fileCount}>
             <div className="flex min-h-10 items-center border-b border-kumo-hairline bg-kumo-elevated px-4 text-xs font-semibold text-kumo-default">
-              {labels.filesChanged(files.length, Boolean(truncated))}
+              {fileCount}
             </div>
-            {files.length === 0 ? (
+            {!shown && !truncated && !knownOmissions && (
               <p className="m-0 px-4 py-6 text-center text-sm text-kumo-subtle">
                 {labels.noFilesChanged}
               </p>
-            ) : (
+            )}
+            {shown > 0 && (
               <ul className={LIST_CLASSES} data-artifacts-rows="">
                 {files.map((file) => (
                   <li key={file.path}>
@@ -565,11 +577,9 @@ export function ArtifactsCommitView({ className }: ArtifactsCommitViewProps) {
                 ))}
               </ul>
             )}
-            {(truncated || Boolean(omittedFiles)) && (
+            {truncated && !knownOmissions && (
               <p className="m-0 border-t border-kumo-hairline px-4 py-3 text-sm text-kumo-subtle">
-                {omittedFiles
-                  ? labels.omittedFiles(omittedFiles)
-                  : labels.tooManyFiles}
+                {labels.partialFiles(canClone)}
               </p>
             )}
           </section>

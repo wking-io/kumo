@@ -2359,7 +2359,138 @@ describe("Artifacts", () => {
     expect(
       screen.getByText("Showing the first 1,000 of 1,001 rows"),
     ).toBeTruthy();
+    expect(screen.getByText("Download")).toBeTruthy();
   });
+
+  it("offers the entire file for a clipped JSON group, including nested arrays", async () => {
+    const contents = JSON.stringify({
+      orders: [...Array(1000).fill(1), "last item"],
+    });
+    await openFile("orders.json", contents);
+    expect(
+      screen.getByText("Showing the first 1,000 of 1,001 items"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/last item/)).toBeNull();
+    const objectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:json");
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    onTestFinished(() => {
+      objectURL.mockRestore();
+      click.mockRestore();
+    });
+    fireEvent.click(screen.getByText("Download"));
+    expect(click.mock.contexts[0]).toMatchObject({ download: "orders.json" });
+    expect(await (objectURL.mock.calls[0]![0] as Blob).text()).toBe(contents);
+    await openFile("exact.json", JSON.stringify(Array(1000).fill(1)));
+    expect(screen.queryByText("Download")).toBeNull();
+  });
+
+  it("counts hidden entries across multiple JSON arrays and objects", async () => {
+    const keys = Object.fromEntries(
+      Array.from({ length: 1002 }, (_, i) => [i, 0]),
+    );
+    await openFile(
+      "nested.json",
+      JSON.stringify({ keys, values: Array(1001).fill(0) }),
+    );
+    expect(screen.getByText("3 entries hidden across groups")).toBeTruthy();
+    expect(screen.getAllByText("Download")).toHaveLength(1);
+  });
+
+  it.each(["metadata", "header", "body"])(
+    "enforces the PDF preview limit using %s",
+    async (source) => {
+      const limit = 50 * 1024 * 1024;
+      const cancel = vi.fn();
+      // Reuse a small chunk to exercise a large response without allocating it.
+      const chunk = new Uint8Array(1024 * 1024);
+      const request = vi.fn(
+        async () =>
+          new Response(
+            source === "body"
+              ? new ReadableStream({
+                  pull(controller) {
+                    controller.enqueue(chunk);
+                  },
+                  cancel,
+                })
+              : "%PDF-1.7",
+            {
+              headers: {
+                "Content-Length": String(source === "header" ? limit + 1 : 8),
+              },
+            },
+          ),
+      );
+      vi.stubGlobal("fetch", request);
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+      await renderBlock({
+        location: { repo: "site", file: "guide.pdf" },
+        file: async ({ path }) => ({
+          path,
+          size: source === "metadata" ? limit + 1 : limit,
+          isBinary: true,
+          file: { contents: "" },
+          url: "/raw/guide.pdf",
+        }),
+      });
+      expect(request).toHaveBeenCalledTimes(source === "metadata" ? 0 : 1);
+      expect(await screen.findByText("PDF too large to preview")).toBeTruthy();
+      expect(screen.queryByText("Show anyway")).toBeNull();
+      expect(screen.getByText("Download")).toBeTruthy();
+      if (source === "body") expect(cancel).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([true, false])(
+    "reports a partial commit without guessing its total (can clone %s)",
+    async (canClone) => {
+      await renderBlock({
+        location: { repo: "site", tab: "commits", commit: commit("a").hash },
+        repo: async () => ({
+          name: "site",
+          remote: "https://example.com/site.git",
+        }),
+        ...(canClone && { onCreateToken: vi.fn() }),
+        commit: async () => ({
+          commit: commit("a"),
+          truncated: true,
+          files: [{ path: "README.md", status: "added" }],
+        }),
+      });
+      expect(screen.getByText("More than 1 file changed")).toBeTruthy();
+      expect(
+        screen.getByText(/Some changed files/).textContent?.includes("Clone"),
+      ).toBe(canClone);
+    },
+  );
+
+  it.each([0, 4])(
+    "shows the true file total with %i changed files available",
+    async (count) => {
+      await renderBlock({
+        location: { repo: "site", tab: "commits", commit: commit("a").hash },
+        commit: async () => ({
+          commit: commit("a"),
+          omittedFiles: 41 - count,
+          files: Array.from({ length: count }, (_, i) => ({
+            path: `file-${i}`,
+            status: "added" as const,
+          })),
+        }),
+      });
+      expect(
+        screen.getByRole("region", { name: `${count} of 41 files` }),
+      ).toBeTruthy();
+      expect(screen.queryByText("This commit changed no files.")).toBeNull();
+      expect(screen.queryByText(/Some changed files/)).toBeNull();
+    },
+  );
 
   it("focuses the repository heading when entering from the list", async () => {
     await renderBlock();

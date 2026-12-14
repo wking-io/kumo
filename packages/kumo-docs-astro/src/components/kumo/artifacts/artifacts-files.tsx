@@ -62,6 +62,8 @@ import {
 import type { ArtifactsFile, ArtifactsTreeEntry } from "./artifacts-types";
 import {
   baseName,
+  downloadFile,
+  plainTextUrl,
   countLines,
   formatBytes,
   joinPath,
@@ -381,36 +383,12 @@ export interface ArtifactsFileViewProps {
 export const canDownload = (data: ArtifactsFile) =>
   Boolean(data.url) || !data.isBinary;
 
-function plainTextUrl(data: ArtifactsFile) {
-  return URL.createObjectURL(
-    new Blob([data.file.contents], { type: "text/plain;charset=utf-8" }),
-  );
-}
-
 function viewRaw(data: ArtifactsFile) {
   // A remote download URL may serve HTML or SVG as an active document.
   const url = plainTextUrl(data);
   window.open(url, "_blank", "noopener,noreferrer");
   // Let the new tab finish navigating before releasing the object URL.
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
-
-/** @internal Saves a file from its raw URL, or its text. */
-export function downloadFile(data: ArtifactsFile) {
-  const name = baseName(data.path);
-  const url = data.url ?? plainTextUrl(data);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = name;
-  // Cross-origin hosts can ignore download. Keep the repository page intact.
-  if (anchor.protocol === "http:" || anchor.protocol === "https:") {
-    if (anchor.origin !== window.location.origin) {
-      anchor.target = "_blank";
-      anchor.rel = "noopener noreferrer";
-    }
-  }
-  anchor.click();
-  if (!data.url) URL.revokeObjectURL(url);
 }
 
 /** The toolbar and phone sheet only act on a file displayed in the viewer.
