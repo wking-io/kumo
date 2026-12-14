@@ -455,15 +455,35 @@ interface Result<T> extends ArtifactsResource<T> {
   fetching?: LoadMode;
   failed?: LoadMode;
 }
-function toError(cause: unknown): ArtifactsError {
+export function toError(cause: unknown): ArtifactsError {
   if (
     cause &&
     typeof cause === "object" &&
     "message" in cause &&
     typeof cause.message === "string"
   ) {
-    const code = "code" in cause ? cause.code : undefined;
-    return typeof code === "string" || typeof code === "number"
+    const name =
+      "name" in cause && typeof cause.name === "string"
+        ? cause.name
+        : undefined;
+    const status =
+      "status" in cause && typeof cause.status === "number"
+        ? cause.status
+        : undefined;
+    const rawCode = "code" in cause ? cause.code : undefined;
+    const code =
+      name === "ArtifactsRefNotFoundError"
+        ? "REF_NOT_FOUND"
+        : name === "ArtifactsIsDirectoryError"
+          ? "IS_DIRECTORY"
+          : name === "ArtifactsNotFoundError"
+            ? "NOT_FOUND"
+            : status === 403
+              ? "FORBIDDEN"
+              : typeof rawCode === "string" || typeof rawCode === "number"
+                ? rawCode
+                : undefined;
+    return code !== undefined
       ? { message: cause.message, code }
       : { message: cause.message };
   }

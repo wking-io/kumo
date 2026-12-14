@@ -47,7 +47,7 @@ npx @cloudflare/kumo add Artifacts
   <p>
     The quick start runs with local data. To connect your backend, see
     {" "}<a href="#connecting-a-paginated-endpoint">the fetch example</a> or
-    {" "}<a href="#recipe-the-artifacts-sdk">the planned SDK integration</a>.
+    {" "}<a href="#recipe-the-artifacts-sdk">the Artifacts SDK recipe</a>.
   </p>
 </ComponentSection>
 
@@ -363,42 +363,28 @@ export function RepoBrowser(data: Partial<ArtifactsProps>) {
 ## Recipe: the Artifacts SDK
 
   <p>
-    <strong>Preview.</strong> This example targets the unreleased React adapter.
-    The block works today with your own loaders. Once the SDK ships, run
-    <code> pnpm add @cloudflare/artifacts-sdk</code> and mount the
-    SDK’s Worker handler on an authenticated <code>/api/artifacts</code> route.
+    Install <code>@cloudflare/artifacts-sdk</code>, wrap the block in
+    <code> ArtifactsProvider</code> with your endpoint and namespace, and mount
+    the SDK’s read-only Worker handler on an authenticated
+    <code> /api/artifacts</code> route.
   </p>
 
 ```tsx
-import { useArtifactsLoaders } from "@cloudflare/artifacts-sdk/react";
+// src/App.tsx
+import {
+  ArtifactsProvider,
+  useArtifactsLoaders,
+} from "@cloudflare/artifacts-sdk/react";
 import { Artifacts } from "./components/kumo/artifacts/artifacts";
 
-export default function Repositories() {
+function Repositories() {
   const loaders = useArtifactsLoaders();
   return <Artifacts {...loaders} />;
 }
-```
-
-  <p>
-    The hook supplies read-only loaders for repositories, refs, folders, files,
-    file search and history. The Worker supplies the default namespace. The
-    block manages navigation, requests each view as needed and uses
-    <code> file</code> for READMEs. Repository actions, Clone and token
-    management require separate callbacks and server permissions.
-  </p>
-  <p>
-    To override the endpoint or namespace, save the first example as
-    <code> src/Repositories.tsx</code>. Wrap it in the SDK’s optional provider
-    in <code>src/App.tsx</code>.
-  </p>
-
-```tsx
-import { ArtifactsProvider } from "@cloudflare/artifacts-sdk/react";
-import Repositories from "./Repositories";
 
 export default function App() {
   return (
-    <ArtifactsProvider baseUrl="/api/custom" namespace="acme">
+    <ArtifactsProvider baseUrl="/api/artifacts" namespace="acme">
       <Repositories />
     </ArtifactsProvider>
   );
@@ -406,8 +392,47 @@ export default function App() {
 ```
 
   <p>
-    For a custom UI, the same React adapter will expose individual hooks such
-    as <code>useRepos()</code> and <code>{'useCommits("my-project")'}</code>.
+    <code>ArtifactsProvider</code> is required around
+    <code> useArtifactsLoaders()</code> and every React hook. Pass
+    <code> sessionKey</code> when the signed-in user can change so the SDK
+    clears cached data between sessions. The hook supplies read-only loaders
+    for repositories, refs, folders, files, file search and history. The block
+    manages navigation, requests each view as needed and uses
+    <code> file</code> for READMEs. Repository actions, Clone and token
+    management require separate callbacks and server permissions.
+  </p>
+  <p>
+    On your Worker, mount <code>handleArtifacts</code> from
+    <code> @cloudflare/artifacts-sdk/server</code> behind your app’s access
+    check and map each namespace to its Artifacts binding.
+  </p>
+
+```ts
+// worker.ts
+import {
+  handleArtifacts,
+  type ArtifactsWorkerBinding,
+} from "@cloudflare/artifacts-sdk/server";
+
+export function readRepositories(
+  request: Request,
+  env: { ACME: ArtifactsWorkerBinding },
+) {
+  return handleArtifacts(request, {
+    bindings: { acme: env.ACME },
+    basePath: "/api/artifacts",
+  });
+}
+```
+
+  <p>
+    For a custom UI, the same React entry point exports single-object hooks
+    such as <code>useRepos()</code>,
+    <code>{'useRepo({ repo: "my-project" })'}</code>,
+    <code>{'useFile({ repo: "my-project", ref: "main", path: "README.md" })'}</code>
+    and <code>{'useCommits({ repo: "my-project" })'}</code>. Each inherits
+    <code> namespace</code> from <code>ArtifactsProvider</code> and accepts
+    <code> enabled: false</code> to wait until inputs are ready.
   </p>
 </ComponentSection>
 

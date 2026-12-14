@@ -9,9 +9,11 @@ import type { ReactNode } from "react";
 export interface ArtifactsError {
   message: string;
   /**
-   * A machine-readable reason. `"FORBIDDEN"` or `403` on a failed `repo`
-   * load suppresses retry. `"IS_DIRECTORY"` on a failed `file` load opens
-   * the folder instead.
+   * A machine-readable reason. `"FORBIDDEN"`, `403`, or an error with
+   * `status: 403` on a failed `repo` load suppresses retry. `"IS_DIRECTORY"`
+   * or `ArtifactsIsDirectoryError` on a failed `file` load opens the folder
+   * instead. SDK errors named `ArtifactsRefNotFoundError` and
+   * `ArtifactsNotFoundError` normalize to `"REF_NOT_FOUND"` and `"NOT_FOUND"`.
    */
   code?: string | number;
 }

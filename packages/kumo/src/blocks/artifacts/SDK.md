@@ -1,6 +1,6 @@
-# Artifacts SDK implementation brief
+# Artifacts SDK integration contract
 
-Build the following API in `@cloudflare/artifacts-sdk`. This is the target for the unreleased SDK. The Kumo block already accepts these inputs. Any React app can use the adapter, including apps with their own repository UI. Neither package should import the other.
+This document describes the `@cloudflare/artifacts-sdk` integration contract aligned with the landed SDK (`8be50a5`). The Kumo Artifacts block accepts the loaders returned by `createArtifactsLoaders` and `useArtifactsLoaders` directly without an adapter. Any React app can use the SDK, including apps with their own repository UI. Neither package imports the other.
 
 ## The integration to ship
 
@@ -11,7 +11,7 @@ pnpm add @cloudflare/artifacts-sdk
 npx @cloudflare/kumo add Artifacts
 ```
 
-Save this as `src/Repositories.tsx` or use it as `src/App.tsx`. The import points at the files copied by the CLI.
+Save this as `src/Repositories.tsx`. The import points at the files copied by the CLI.
 
 ```tsx
 import { useArtifactsLoaders } from "@cloudflare/artifacts-sdk/react";
@@ -23,30 +23,45 @@ export default function Repositories() {
 }
 ```
 
+Wrap it in `<ArtifactsProvider>` in `src/App.tsx`. The provider is required for `useArtifactsLoaders()` and every React hook, and sets the `baseUrl` (default `"/api/artifacts"`), `namespace`, and optional `sessionKey`.
+
+```tsx
+import { ArtifactsProvider } from "@cloudflare/artifacts-sdk/react";
+import Repositories from "./Repositories";
+
+export default function App() {
+  return (
+    <ArtifactsProvider baseUrl="/api/artifacts" namespace="acme">
+      <Repositories />
+    </ArtifactsProvider>
+  );
+}
+```
+
 The first screen lists repositories. Opening one enables branches and tags, folders, READMEs, file previews, search and history. Navigation stays local to the block. The default is read-only. Keep token management, cloning, create, import, fork and delete out of this loader set.
 
 Before release, [verify the backend capabilities](#verify-the-backend-capabilities) against the deployed Workers binding and the types generated for that environment. The local demo uses Git directly to enumerate refs, list paths recursively and compute changed files. Passing the demo alone leaves those operations unverified. [Follow-up work](#5-follow-up-work) covers extensions that need separate SDK or Kumo changes.
 
-## 1. Implement the shared TypeScript client
+## 1. Shared TypeScript client and entry points
 
-Publish three ESM entry points from one package.
+The package publishes ESM entry points with clear runtime boundaries:
 
-| Entry point                        | Public API                                                            | Runtime boundary                                                                               |
-| ---------------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `@cloudflare/artifacts-sdk`        | `createArtifactsClient(options?)` and the data types below            | Accept optional `baseUrl` and `namespace` strings. Return the bound async functions below.     |
-| `@cloudflare/artifacts-sdk/react`  | `useArtifactsLoaders`, individual query hooks and `ArtifactsProvider` | Declare React as an optional peer. Import it only here. Reuse the client.                      |
-| `@cloudflare/artifacts-sdk/worker` | `handleArtifacts`                                                     | Request-scoped access to authorized Workers bindings. Keep Worker code out of browser imports. |
+| Entry point                        | Public API                                                                                           | Runtime boundary                                                                           |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `@cloudflare/artifacts-sdk`        | `createArtifactsClient(config?)`, `createArtifactsLoaders(client, options?)`, errors, and data types | Defaults to same-origin `/api/artifacts`. Returns bound async functions and error classes. |
+| `@cloudflare/artifacts-sdk/react`  | `ArtifactsProvider`, `useArtifactsLoaders`, single-object-arg query and mutation hooks               | Declares React as an optional peer. Imports React only here. Reuses the client and store.  |
+| `@cloudflare/artifacts-sdk/server` | `handleArtifacts`, `createArtifactsHandler`, `createBindingTransport`, `createCloudflareTransport`   | Request-scoped access to authorized Workers bindings or API tokens. Server-only.           |
 
-Use Effect v4 internally for transport, resource lifetimes, cancellation and typed failures. Ship the runtime dependencies needed by the default path. The caller works with plain values, Promises and errors, with no Effect imports, layers, runtime setup, router or query library required.
+Effect v4 is used internally for transport, resource lifetimes, cancellation and typed failures. Callers work with plain values, Promises and errors, with no Effect imports, layers, runtime setup, router or query library required.
 
 ### Loader declarations
 
-Define equivalent types in the SDK. This declaration is self-contained so it can be checked against a fresh install. Preserve the input names, field casing and optionality. The SDK may return additional metadata. Use function properties so the methods survive object spread.
+This declaration mirrors the landed `@cloudflare/artifacts-sdk` loader contract so it can be checked against a fresh install. Preserve the input names, field casing and optionality. The SDK may return additional metadata. Function properties ensure the methods survive object spread.
 
 ```ts
 type Load<Args, Result> = (
   args: Args,
-  options: { signal: AbortSignal },
+  options?: { signal?: AbortSignal },
 ) => Promise<Result>;
 type Target = { namespace: string; repo: string };
 type Revision = Target & { ref: string };
@@ -86,6 +101,7 @@ type FileResult = {
   isBinary?: boolean;
   size?: number;
   lineCount?: number;
+  ref: string;
   url?: string;
 };
 type Person = { name: string; email: string };
@@ -105,7 +121,7 @@ type Change = {
 };
 type Detail = {
   commit: Commit;
-  parent?: { hash: string } | null;
+  parent: { hash: string } | null;
   files: readonly Change[];
   parentMissing?: boolean;
 };
@@ -124,84 +140,84 @@ export interface ArtifactsLoaders {
   commit: Load<Target & { hash: string }, Detail>;
 }
 
-// Only the React entry point exports these declarations.
+// Exported from `@cloudflare/artifacts-sdk/react`.
 export declare function useArtifactsLoaders(): ArtifactsLoaders & {
   namespace?: string;
 };
 export declare const ArtifactsProvider: import("react").ComponentType<{
   baseUrl?: string;
   namespace?: string;
+  sessionKey?: string | number | null;
   children: import("react").ReactNode;
 }>;
 ```
 
 ### Request and result semantics
 
-- **Scope.** `namespaces: []` and `namespace: ""` select the configured default. Resolve explicit arguments first, then the client or provider default, then the Worker's binding. Merge authorized repositories in a stable order. Preserve repositories with identical names in different namespaces. The host controls scope in code. Kumo uses it for routing and action targets without showing it in the UI. Return each row's namespace and one opaque continuation cursor scoped to the viewer, namespaces, query and ordering.
+- **Scope.** In `useArtifactsLoaders()` and React hooks, there is no implicit `_default` browser fallback: set `namespace` on `<ArtifactsProvider>` (or pass explicit namespaces on the block/hook). Without a namespace, a call with `namespace: ""` or `namespaces: []` rejects with a 400 error and reads nothing. Direct `createArtifactsLoaders(client, { namespace })` resolves explicit arguments first, then `options.namespace`, then the proxy's default binding. Merge authorized repositories in a stable order and preserve repositories with identical names in different namespaces. The host controls scope in code; Kumo uses it for routing and action targets without showing it in the UI. Return each row's namespace with an opaque continuation cursor scoped to the viewer, namespaces, query and ordering.
 - **Repository search.** Use `repos` with an empty query for browsing. Otherwise trim the query and match repository names and descriptions case-insensitively before paging across the authorized scope. Each query has its own cursor and count. Only set `hasMore` when there is another match.
 - **Revision.** `ref: ""` means the repository's default branch. Accept branch names, tags and commit hashes. When names collide, resolve qualified Git refs such as `refs/heads/v1` and `refs/tags/v1` separately for all reads. `path: ""` means the root folder. Paths are relative to the repo root. Preserve slashes in refs and round-trip spaces, Unicode, `#` and `?` in names.
 - **Empty repositories.** For a confirmed empty repository, return `{ defaultBranch: null, branches: [], tags: [] }`, empty root entries and paths, and `{ items: [], hasMore: false }` for default history. A configured branch name can exist before the first push. An empty folder returns `[]` for that folder only. An unresolved ref in a populated repository must preserve the other refs and report the unavailable revision.
-- **Folders and search.** `tree` returns immediate children. `paths` supplies every repository-relative file path at the selected revision. Reject incomplete indexes so a partial traversal can never produce a false “No matches”. If the index fails, Kumo can search up to 256 folders.
-- **Files.** The same `file` loader serves READMEs. Return the requested path, complete decoded UTF-8 text or an empty string with `isBinary: true`, and a same-origin raw URL for previews and downloads when available. Pin the URL to the resolved commit hash and recheck access on every read.
+- **Folders and search.** `tree` returns immediate children. `paths` supplies every repository-relative file path at the selected revision. Reject incomplete indexes (413) so a partial traversal can never produce a false “No matches”. If the index fails, Kumo can search up to 256 folders.
+- **Files.** The same `file` loader serves READMEs. Return the requested path, complete decoded UTF-8 text or an empty string with `isBinary: true`, the resolved commit hash in `ref`, and a same-origin raw URL for previews and downloads when available. Pin the URL to the resolved commit hash and recheck access on every read.
 - **Pages.** Return one page per call. First call uses `offset: 0` and no cursor. Prefer the returned cursor for repository pages. For commit history honor the supplied offset and ref, including the first page's head hash on later calls. Return newest first. Set `hasMore` accurately, even for a full final page. Omit absent optional result fields for strict TypeScript callers.
 - **Commits.** Use ISO 8601 strings or Unix seconds. Compare against the first parent, including for merges. Include `oldPath` for detected renames. A root commit adds every file. Set `parentMissing` if a shallow import lacks the parent. Return every changed file in `files`. Use `files: []` only when no files changed. The browser needs no patches or blob contents for this view.
-- **Errors.** Reject with an `Error` carrying a safe message and a stable `code`. Use `FORBIDDEN` or `403` for denied access. Kumo then offers only Back to repositories when a list is available. Distinguish a missing repository or path (`NOT_FOUND`) from an unavailable revision (proposed `REF_NOT_FOUND`) and a file link that should open a folder (`IS_DIRECTORY`). Keep temporary failures retryable. Propagate aborts through Effect and fetch. An aborted request must never populate the cache or trigger a retry.
+- **Errors.** SDK errors extend `ArtifactsError` with `error.name`, HTTP `error.status`, and an optional numeric Cloudflare envelope `error.code`. Kumo's `toError` normalizes SDK errors by `error.name` and HTTP `status` while preserving plain string `error.code` values for custom loaders and leaving numeric envelope codes untouched on other statuses:
 
-## 2. Expose the React adapter
+| SDK error (`error.name` / `error.status`)       | Normalized Kumo `code` | Block behavior                                                         |
+| ----------------------------------------------- | ---------------------- | ---------------------------------------------------------------------- |
+| `ArtifactsRefNotFoundError`                     | `REF_NOT_FOUND`        | Unavailable revision in a populated repo (preserves other refs)        |
+| `ArtifactsIsDirectoryError`                     | `IS_DIRECTORY`         | Directory opened as a file; Kumo opens the folder with `replace: true` |
+| `ArtifactsNotFoundError`                        | `NOT_FOUND`            | Missing repository or file path                                        |
+| `status === 403` (`ArtifactsUnauthorizedError`) | `FORBIDDEN`            | Denied access; repo error offers only Back to repositories (no retry)  |
 
-`useArtifactsLoaders()` returns stable functions for the current client. Calling the hook performs no I/O. The component invokes only the loaders it needs. Leave `namespace` absent by default. When configured, include it in the spread so changing scope changes the block's request keys.
+Keep temporary failures retryable. Propagate aborts through Effect and fetch. An aborted request must never populate the cache or trigger a retry.
 
-The nearest provider overrides the defaults. With the first example saved as `src/Repositories.tsx`, this is the optional `src/App.tsx`.
+## 2. React adapter (`@cloudflare/artifacts-sdk/react`)
 
-```tsx
-import { ArtifactsProvider } from "@cloudflare/artifacts-sdk/react";
-import Repositories from "./Repositories";
+`<ArtifactsProvider>` is required around `useArtifactsLoaders()` and every query or mutation hook. Pass `baseUrl` (defaults to `"/api/artifacts"`), `namespace` (the default namespace for child hooks and loaders), and `sessionKey` (the signed-in user's ID, so switching accounts clears the React store and client caches immediately).
 
-export default function App() {
-  return (
-    <ArtifactsProvider baseUrl="/api/custom" namespace="acme">
-      <Repositories />
-    </ArtifactsProvider>
-  );
-}
-```
+`useArtifactsLoaders()` returns stable loader functions for the current client, `sessionKey`, and `namespace` (wrapping `createArtifactsLoaders`). Calling the hook performs no I/O. The block invokes only the loaders it needs. When `namespace` is set on `<ArtifactsProvider>`, it is included in the returned object so spreading `{...loaders}` scopes the block's requests. Without a provider `namespace`, loader calls that pass `namespace: ""` or `namespaces: []` reject with a 400 error and read nothing.
 
-Support these calls in any React component. A query starts when the component subscribes. Each hook uses the same transport and normalized results as its matching loader.
+Every query hook takes a single object argument and reads `namespace` from the argument or `<ArtifactsProvider namespace>`. There is no `_default` browser fallback: a missing `namespace` or required field while `enabled` is true (the default) returns a 400 `error` immediately without fetching. Pass `enabled: false` to wait until inputs are ready.
 
-| Query hook                                                                                              | Result in `data`                                                                 |
-| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `useRepos("acme")` or `useRepos("acme", { search: "docs" })` (`useReposAcross` for multiple namespaces) | `Page<Repo>`                                                                     |
-| `useRepo("acme", "my-project")`                                                                         | `Repo`                                                                           |
-| `useRefs("acme", "my-project")`                                                                         | `Refs`                                                                           |
-| `useTree("acme", "my-project", { ref: "main" })`                                                        | `readonly Entry[]`, with optional `path` defaulting to the root (or a tree hash) |
-| `useFile("acme", "my-project", { ref: "main", path: "README.md" })`                                     | `FileResult`                                                                     |
-| `useFilePaths("acme", "my-project", { ref: "main" })`                                                   | `readonly string[]`                                                              |
-| `useCommits("acme", "my-project")`                                                                      | `Page<Commit>`, also accepts `{ ref }` and exposes `loadOlder()`                 |
-| `useCommit("acme", "my-project", hash)`                                                                 | `Commit` (metadata only)                                                         |
-| `useCommitDiff("acme", "my-project", hash, { maxBlobBytes: 0 })`                                        | `Detail` (changed files without reading blob contents)                           |
+| Query hook                                                        | Result in `data`                                                                 |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `useRepos()` or `useRepos({ search: "docs" })`                    | `Page<Repo>` (`useReposAcross({ scope: ["acme", "beta"] })` for multiple scopes) |
+| `useRepo({ repo: "my-project" })`                                 | `Repo`                                                                           |
+| `useRefs({ repo: "my-project" })`                                 | `Refs`                                                                           |
+| `useTree({ repo: "my-project", ref: "main" })`                    | `readonly Entry[]`, with optional `path` defaulting to the root (or `hash`)      |
+| `useFile({ repo: "my-project", ref: "main", path: "README.md" })` | `FileResult`                                                                     |
+| `useFilePaths({ repo: "my-project", ref: "main" })`               | `readonly string[]`                                                              |
+| `useCommits({ repo: "my-project" })`                              | `Page<Commit>`, also accepts `{ ref, enabled }` and exposes `loadOlder()`        |
+| `useCommit({ repo: "my-project", hash })`                         | `Commit` (metadata only)                                                         |
+| `useCommitDiff({ repo: "my-project", hash, maxBlobBytes: 0 })`    | `ArtifactCommitDiff` (changed files without reading blob contents)               |
 
-Each result exposes `data?: T`, `error: Error | null`, `isLoading`, `isFetching` and `refetch()`. `useCommits` also exposes `loadOlder()`, appending distinct older commits and retrying a failed continuation without losing the first page (`useRepos` / `useReposAcross` page by `cursor` until `loadMore()` lands). Set `isLoading` only during the initial fetch. Preserve data on a same-key refetch failure. Clear unrelated data immediately when the key changes.
+Each query result exposes `data`, `error: ArtifactsError | null`, `isLoading`, `isFetching`, `isPreviousData`, and `refetch()`. `useCommits` also exposes `loadOlder()`, appending distinct older commits and retrying a failed continuation without losing the first page. Mutation hooks (`useCreateRepo`, `useForkRepo`, `useImportRepo`, `useCreateFromTemplate`, `useDeleteRepo`, `useCreateToken`, `useRevokeToken`) also take a single `{ namespace?, repo? }` object and inherit `namespace` from `<ArtifactsProvider>`.
 
-Keep caches scoped to the client and authenticated session. Include the endpoint, operation, effective namespace(s) and every argument in request keys. Deduplicate concurrent reads. Cancel shared work when the last subscriber leaves. Clean up on unmount and isolate SSR requests. Let explicit loader calls revalidate so the block's refresh and retry controls work. Kumo handles paging and stale results for loaders. The React hooks handle those for subscribers.
+Keep caches scoped to the client and `sessionKey`. Deduplicate concurrent reads, cancel shared work when the last subscriber leaves, clean up on unmount and isolate SSR requests. Explicit loader calls revalidate so the block's refresh and retry controls work.
 
-When switching accounts or endpoints, reset the client cache and remount the consuming subtree, for example with a React `key` on the provider. Changing function identity alone does not reload a mounted block.
+When switching accounts or endpoints, update `sessionKey` on `<ArtifactsProvider>` (or remount with a React `key`) so both the SDK store and the block's local state reset.
 
-## 3. Connect the Worker
+## 3. Connect the Worker (`@cloudflare/artifacts-sdk/server`)
 
-Default to same-origin `/api/artifacts` with the app's existing session. Mount the handler inside the app's authenticated route after checking the viewer's access. For a viewer authorized to read the entire bound namespace, the route body is one call.
+Mount `handleArtifacts` from `@cloudflare/artifacts-sdk/server` inside your app's authenticated `/api/artifacts` route after checking the viewer's access. Pass `bindings` keyed by the namespace names your provider uses (matching `<ArtifactsProvider namespace="acme">`).
 
 ```js
-import { handleArtifacts } from "@cloudflare/artifacts-sdk/worker";
+import { handleArtifacts } from "@cloudflare/artifacts-sdk/server";
 
 export function readRepositories(request, env) {
-  return handleArtifacts(request, { binding: env.ARTIFACTS });
+  return handleArtifacts(request, {
+    bindings: { acme: env.ACME },
+    basePath: "/api/artifacts",
+  });
 }
 ```
 
-- Return a `Promise<Response>`. Support a matching custom `baseUrl` on the handler. Implement the client and handler together so an app never writes a transport adapter. Keep routing internal to the SDK.
-- Accept only reads by default. Use `binding` for requests without a namespace. To support the provider example, also accept `bindings: { acme: env.ACME }` as a per-request map of authorized namespaces. Resolve explicit names only from this map and reject unknown names. Apply repository-level permissions to listing, metadata, files, raw bytes and history. Never forward account credentials, Git tokens or binding handles to the browser.
+- Returns a `Promise<Response>`. Pass `basePath` to match the mount prefix (e.g. `"/api/artifacts"`). Implement the client and handler together so an app never writes a transport adapter. Keep routing internal to the SDK.
+- Read-only (`GET` and `HEAD` only; mutations and token routes return 405). Pass `bindings: { acme: env.ACME }` as a per-request map of authorized namespaces (or `binding: env.ARTIFACTS` for a default binding). Unknown namespace names return 404. Use optional `authorize` and `filterRepos` hooks to enforce repository-level permissions on listing, metadata, files, raw bytes and history. Never forward account credentials, Git tokens or binding handles to the browser.
 - Scope disposable repo handles to the request. Translate list cursors and log offsets, resolve folder paths to tree hashes and map the empty ref to HEAD. Check the parent tree when `readFile` returns `null` to distinguish a directory from a missing path.
-- Use the same access checks for raw downloads as for file reads. Serve repository-controlled active content as downloads with safe response headers. Keep sensitive error details on the server.
+- Use the same access checks for raw downloads as for file reads. Serve repository-controlled active content as downloads with safe response headers (`nosniff`, sandboxing CSP). Keep sensitive error details on the server.
 
 ### Verify the backend capabilities
 

@@ -29,6 +29,7 @@ import {
   deriveRepoState,
   resolveCurrentRef,
   resolveDefaultBranch,
+  toError,
 } from "./artifacts-data";
 import { ARTIFACTS_DEFAULT_LABELS } from "./artifacts-labels";
 import { buildRefChoices, refForLocation } from "./artifacts-refs";
@@ -1303,6 +1304,106 @@ describe("Artifacts", () => {
     expect(screen.queryByText("Permission denied")).toBeNull();
     expect(screen.getByText("Internal notes")).toBeTruthy();
     expect(readFile.mock.calls.length).toBeGreaterThan(reads);
+  });
+
+  it("normalizes SDK error names and HTTP 403 status in toError while preserving custom and numeric codes", () => {
+    const named = (name: string, message: string, extra?: object) =>
+      Object.assign(new Error(message), { name, ...extra });
+
+    expect(
+      toError(
+        named("ArtifactsRefNotFoundError", 'Ref "gone" not found', {
+          status: 404,
+          code: 10200,
+        }),
+      ),
+    ).toEqual({ message: 'Ref "gone" not found', code: "REF_NOT_FOUND" });
+    expect(
+      toError(
+        named("ArtifactsIsDirectoryError", '"docs" is a folder', {
+          status: 404,
+        }),
+      ),
+    ).toEqual({ message: '"docs" is a folder', code: "IS_DIRECTORY" });
+    expect(
+      toError(
+        named("ArtifactsNotFoundError", "Not found", {
+          status: 404,
+          code: 10200,
+        }),
+      ),
+    ).toEqual({ message: "Not found", code: "NOT_FOUND" });
+    expect(
+      toError(
+        named("ArtifactsUnauthorizedError", "Forbidden", {
+          status: 403,
+          code: 10000,
+        }),
+      ),
+    ).toEqual({ message: "Forbidden", code: "FORBIDDEN" });
+    expect(
+      toError(
+        named("ArtifactsUnauthorizedError", "Unauthorized", {
+          status: 401,
+          code: 10000,
+        }),
+      ),
+    ).toEqual({ message: "Unauthorized", code: 10000 });
+    expect(
+      toError(
+        named("ArtifactsError", "Service unavailable", {
+          status: 503,
+          code: 10503,
+        }),
+      ),
+    ).toEqual({ message: "Service unavailable", code: 10503 });
+    expect(
+      toError(Object.assign(new Error("Dir"), { code: "IS_DIRECTORY" })),
+    ).toEqual({ message: "Dir", code: "IS_DIRECTORY" });
+    expect(
+      toError(Object.assign(new Error("Denied"), { code: "FORBIDDEN" })),
+    ).toEqual({ message: "Denied", code: "FORBIDDEN" });
+  });
+
+  it("offers only Back to repositories when opening a repo fails with SDK status 403", async () => {
+    const repo = vi.fn().mockRejectedValue(
+      Object.assign(new Error("Forbidden"), {
+        name: "ArtifactsUnauthorizedError",
+        status: 403,
+        code: 10000,
+      }),
+    );
+    await renderBlock({
+      defaultLocation: { repo: "locked" },
+      repo,
+      getHref: (next) => "#" + formatLocation(next),
+    });
+    const banner = within(await screen.findByRole("alert"));
+    expect(
+      banner.getByRole("link", { name: "Back to repositories" }),
+    ).toBeTruthy();
+    expect(banner.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("opens the folder when a file load rejects with ArtifactsIsDirectoryError", async () => {
+    const onLocationChange = vi.fn();
+    const file = vi.fn().mockRejectedValue(
+      Object.assign(new Error('"docs" is a folder, not a file'), {
+        name: "ArtifactsIsDirectoryError",
+        status: 404,
+      }),
+    );
+    await renderBlock({
+      defaultLocation: { repo: "site", file: "docs" },
+      file,
+      onLocationChange,
+    });
+    await waitFor(() =>
+      expect(onLocationChange).toHaveBeenCalledWith(
+        expect.objectContaining({ repo: "site", path: "docs" }),
+        { replace: true },
+      ),
+    );
   });
 
   it("still retries a temporary error when opening a repository", async () => {
