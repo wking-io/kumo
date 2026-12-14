@@ -15,7 +15,15 @@ export interface ArtifactsError {
    * instead. SDK errors named `ArtifactsRefNotFoundError` and
    * `ArtifactsNotFoundError` normalize to `"REF_NOT_FOUND"` and `"NOT_FOUND"`.
    */
-  code?: string | number;
+  code?:
+    | "FORBIDDEN"
+    | "NOT_FOUND"
+    | "REF_NOT_FOUND"
+    | "IS_DIRECTORY"
+    | 403
+    | 404
+    | (string & {})
+    | (number & {});
   /** HTTP status preserved when relevant (e.g. `413` for size-limited index walks). */
   status?: number;
 }

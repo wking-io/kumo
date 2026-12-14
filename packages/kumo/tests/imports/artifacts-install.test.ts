@@ -157,12 +157,16 @@ it("installs the packed block without init and compiles the CLI, SDK and docs ex
   writeFileSync(
     join(cwd, "src/compatibility.ts"),
     `import type { ArtifactsLoaders } from "@cloudflare/artifacts-sdk/react";
-     import type { ArtifactsProps } from "./components/kumo/artifacts/artifacts";
+     import type { ArtifactsError, ArtifactsProps } from "./components/kumo/artifacts/artifacts";
      declare const loaders: ArtifactsLoaders;
      const props: ArtifactsProps = loaders;
      declare const incomplete: Omit<ArtifactsLoaders,"file">;
      // @ts-expect-error a file route must always have its reader
-     const invalid: ArtifactsProps = incomplete;`,
+     const invalid: ArtifactsProps = incomplete;
+     // Known codes autocomplete, and any other string or number still fits.
+     const known: Extract<ArtifactsError["code"], "FORBIDDEN" | "NOT_FOUND" | "REF_NOT_FOUND" | "IS_DIRECTORY" | 403 | 404>[] =
+       ["FORBIDDEN", "NOT_FOUND", "REF_NOT_FOUND", "IS_DIRECTORY", 403, 404];
+     const custom: ArtifactsError[] = [{ message: "", code: "RATE_LIMITED" }, { message: "", code: 503 }];`,
   );
   // Compile the docs page's TS and TSX fences too, except ```tsx partial
   // fragments. A leading `// name.tsx` comment names the file to import.
@@ -280,6 +284,16 @@ it("keeps file and symbol names in the Artifacts docs and JSDoc real", () => {
       if (!exported.get(file)?.has(name)) {
         wrong.push(`${doc}: ${file} does not export ${name}`);
       }
+    }
+  }
+  for (const [file, source] of files) {
+    for (const { index } of source.matchAll(
+      /\/\*\*(?:[^*]|\*(?!\/))*\*\/\s*[}\])]/g,
+    )) {
+      const line = source.slice(0, index).split("\n").length;
+      wrong.push(
+        `${file}:${line}: JSDoc before a closing bracket documents nothing`,
+      );
     }
   }
   expect(wrong, "Artifacts docs out of step with the block").toEqual([]);

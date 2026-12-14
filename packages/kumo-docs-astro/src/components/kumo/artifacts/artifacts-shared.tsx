@@ -518,7 +518,6 @@ export function resourceState<T>(
     loadingLabel?: string;
     /** The view's skeleton, shown while loading instead of a spinner. */
     skeleton?: ReactNode;
-    /** False when the root was not given this data: say so instead of spinning. */
   },
 ): ReactNode {
   if (resource?.data !== undefined) return null;
