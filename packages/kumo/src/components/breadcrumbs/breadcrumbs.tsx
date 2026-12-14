@@ -189,6 +189,8 @@ function Clipboard({ text }: { text: string }) {
  */
 export interface BreadcrumbsProps
   extends PropsWithChildren, KumoBreadcrumbsVariantsProps {
+  /** Accessible name for this navigation landmark. */
+  "aria-label"?: string;
   /** Additional CSS classes merged via `cn()`. */
   className?: string;
 }
@@ -207,6 +209,7 @@ export interface BreadcrumbsProps
  * ```
  */
 export function Breadcrumb({
+  "aria-label": ariaLabel = "breadcrumb",
   children,
   size = "base",
   className,
@@ -217,7 +220,7 @@ export function Breadcrumb({
   return (
     <nav
       className={cn(breadcrumbsVariants({ size }), className)}
-      aria-label="breadcrumb"
+      aria-label={ariaLabel}
     >
       <div className="contents sm:hidden">{mobileChildren}</div>
       <div className="hidden sm:contents">{childArray}</div>

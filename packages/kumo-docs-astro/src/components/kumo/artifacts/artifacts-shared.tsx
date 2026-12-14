@@ -1,0 +1,925 @@
+import {
+  WarningIcon,
+  MagnifyingGlassIcon,
+  WarningCircleIcon,
+  XIcon,
+} from "@phosphor-icons/react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  type Ref,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import {
+  Banner,
+  Button,
+  Empty,
+  Input,
+  InputGroup,
+  LayerDialog,
+  Loader,
+  SkeletonLine,
+  cn,
+} from "@cloudflare/kumo";
+import { findPaths } from "./artifacts-utils";
+import type { ArtifactsLoadedList, ArtifactsResource } from "./artifacts-data";
+import { useLabels } from "./artifacts-labels";
+import type { ArtifactsError } from "./artifacts-types";
+
+// Many rows can share a single observer. Only overflowing names need measuring.
+const labelUpdates = new WeakMap<Element, () => void>();
+let labelObserver: ResizeObserver | undefined;
+let segmenter: Intl.Segmenter | undefined;
+
+function shortenFilename(text: Text, space: number) {
+  const name = text.data;
+  const range = text.ownerDocument.createRange();
+  function width(start: number, end: number) {
+    range.setStart(text, start);
+    range.setEnd(text, end);
+    return range.getBoundingClientRect().width;
+  }
+
+  // Reserve the extension before splitting the remaining space. For compound
+  // endings such as .test.tsx, .module.css and .tar.gz, keep both if possible.
+  const end = name.length;
+  const dot = name.lastIndexOf(".");
+  const compound = dot > 0 ? name.lastIndexOf(".", dot - 1) : -1;
+  let suffix = dot > 0 ? dot : end;
+  if (compound > 0 && dot - compound <= 8 && width(compound, end) <= space) {
+    suffix = compound;
+  }
+
+  segmenter ??= new Intl.Segmenter();
+  const starts = Array.from(segmenter.segment(name), (part) => part.index);
+  // Include a stem character before the dot when possible, so the
+  // ellipsis and extension don't run together. Leave room for a prefix.
+  const stem = starts[starts.indexOf(suffix) - 1];
+  if (stem && width(stem, end) + width(0, starts[1]!) <= space) {
+    suffix = stem;
+  }
+
+  // Allocate the tail first. Measure rendered glyphs instead of counting
+  // characters, since fonts, tracking and emoji all affect what fits.
+  const tailBudget = Math.min(
+    space,
+    Math.max(space * 0.6, width(suffix, end), width(starts.at(-1)!, end)),
+  );
+  let left = 0;
+  let right = starts.length;
+  while (left < right) {
+    const mid = Math.floor((left + right) / 2);
+    if (width(starts[mid]!, end) <= tailBudget) right = mid;
+    else left = mid + 1;
+  }
+  const tail = starts[left] ?? end;
+  const remaining = space - width(tail, end);
+  right = Math.max(0, left - 1);
+  left = 0;
+  while (left < right) {
+    const mid = Math.ceil((left + right) / 2);
+    if (width(0, starts[mid]!) <= remaining) left = mid;
+    else right = mid - 1;
+  }
+  return name.slice(0, starts[left]) + "…" + name.slice(tail);
+}
+
+/** A filename with a single middle ellipsis. The full text remains accessible. */
+export function ArtifactsFileLabel({
+  name,
+  className,
+}: {
+  name: string;
+  className?: string;
+}) {
+  const box = useRef<HTMLSpanElement>(null);
+  const full = useRef<HTMLSpanElement>(null);
+  const ellipsis = useRef<HTMLSpanElement>(null);
+  const [short, setShort] = useState("");
+
+  useLayoutEffect(() => {
+    const element = box.current;
+    const source = full.current;
+    const dots = ellipsis.current;
+    if (!element || !source || !dots || typeof ResizeObserver === "undefined")
+      return undefined;
+    const update = () => {
+      const available = element.getBoundingClientRect().width;
+      const text = source.firstChild;
+      if (!available || !(text instanceof Text)) return;
+      setShort(
+        source.getBoundingClientRect().width <= available
+          ? ""
+          : shortenFilename(
+              text,
+              available - dots.getBoundingClientRect().width - 1,
+            ),
+      );
+    };
+    labelObserver ??= new ResizeObserver((entries) => {
+      const updates = new Set(
+        entries.map(({ target }) => labelUpdates.get(target)),
+      );
+      for (const refresh of updates) refresh?.();
+    });
+    // The unshortened span keeps intrinsic sizing stable when the panel
+    // grows, and also reports late font loads and weight changes.
+    for (const node of [element, source]) {
+      labelUpdates.set(node, update);
+      labelObserver.observe(node);
+    }
+    return () => {
+      for (const node of [element, source]) {
+        labelObserver?.unobserve(node);
+        labelUpdates.delete(node);
+      }
+    };
+  }, [name]);
+
+  return (
+    <span
+      ref={box}
+      className={cn(
+        "relative flex min-w-0 justify-end overflow-hidden whitespace-pre",
+        className,
+      )}
+      title={short ? name : undefined}
+    >
+      <span
+        ref={full}
+        className={cn("me-auto w-max shrink-0", short && "opacity-0")}
+      >
+        {name}
+      </span>
+      <span
+        ref={ellipsis}
+        aria-hidden
+        className="invisible absolute top-0 left-0 w-max after:content-['…']"
+      />
+      {short && (
+        <span
+          aria-hidden
+          data-artifacts-part="short-filename"
+          className="pointer-events-none absolute inset-y-0 right-0 w-max min-w-full text-left select-none"
+        >
+          {short}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** For public text only. A browser may hide the API or deny the write. */
+export function useCopyText(text: string) {
+  const labels = useLabels();
+  const [result, setResult] = useState<"copied" | "manual">();
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const copy = async () => {
+    clearTimeout(timer.current);
+    try {
+      await navigator.clipboard.writeText(text);
+      setResult("copied");
+      timer.current = setTimeout(() => setResult(undefined), 1600);
+    } catch {
+      setResult("manual");
+    }
+  };
+  return {
+    copy,
+    copied: result === "copied",
+    resetCopy: () => setResult(undefined),
+    fallback: (
+      <LayerDialog
+        open={result === "manual"}
+        onOpenChange={(open) => !open && setResult(undefined)}
+      >
+        <LayerDialog.Content
+          size="sm"
+          initialFocus={input}
+          closeLabel={labels.close}
+        >
+          <LayerDialog.Title>{labels.copyFailed}</LayerDialog.Title>
+          <LayerDialog.Body>
+            <Input
+              ref={input}
+              aria-label={labels.copyFailed}
+              readOnly
+              value={text}
+              onFocus={(event) => event.currentTarget.select()}
+              className="w-full font-mono"
+            />
+          </LayerDialog.Body>
+        </LayerDialog.Content>
+      </LayerDialog>
+    ),
+  };
+}
+
+export const HEADER_CLASSES =
+  "flex flex-wrap items-center gap-3 border-b border-kumo-hairline px-4 py-3";
+export const TITLE_CLASSES =
+  "m-0 flex min-w-0 items-center gap-2 text-base font-semibold text-kumo-default";
+export const FOOTER_CLASSES =
+  "flex justify-center border-t border-kumo-hairline p-2.5";
+
+export type ArtifactsStatus = "loading" | "error" | "empty" | "ready";
+
+export function statusOf<T>(
+  resource: ArtifactsResource<T> | undefined,
+  isEmpty: (data: T) => boolean = () => false,
+): ArtifactsStatus {
+  if (resource?.data !== undefined)
+    return isEmpty(resource.data) ? "empty" : "ready";
+  if (resource?.error) return "error";
+  return "loading";
+}
+
+export function ArtifactsLoading({
+  label,
+  className,
+}: {
+  /** Read by screen readers and shown under the spinner. */
+  label?: string | undefined;
+  className?: string | undefined;
+}) {
+  const labels = useLabels();
+  return (
+    <output
+      className={cn(
+        "flex flex-col items-center gap-2 px-5 py-9 text-sm text-pretty text-kumo-subtle",
+        className,
+      )}
+    >
+      <Loader />
+      <span>{label ?? labels.loading}</span>
+    </output>
+  );
+}
+
+// =============================================================================
+// Skeletons: each view's loading look, sized like its real rows
+// =============================================================================
+
+const TEXT_SIZE = { xs: "text-xs", sm: "text-sm", base: "text-base" } as const;
+
+/** Widths (percent) that repeat down a skeleton list, so rows don't all match. */
+export const SKELETON_WIDTHS = [62, 45, 74, 52, 68, 38, 57, 70] as const;
+
+/**
+ * Kumo's `SkeletonLine` with a fixed width and shimmer timing: its random
+ * defaults would differ between the server and the browser.
+ */
+export function ArtifactsSkeletonShape({
+  className,
+  width = 100,
+  delay = 0,
+}: {
+  /** Size and shape, such as `size-4 rounded-full`. */
+  className?: string | undefined;
+  /** Percent of its box. */
+  width?: number;
+  /** Seconds before the shimmer starts. */
+  delay?: number | undefined;
+}) {
+  // Whole numbers only: SkeletonLine floors `random + width`, so 24.8 lands
+  // on 24 or 25.
+  const percent = Math.round(width);
+  return (
+    <SkeletonLine
+      className={cn("shrink-0", className)}
+      minWidth={percent}
+      maxWidth={percent}
+      minDuration={1.5}
+      maxDuration={1.5}
+      minDelay={delay}
+      maxDelay={delay}
+    />
+  );
+}
+
+/**
+ * A bar exactly one line of `size` text tall (`1lh`), so a skeleton row is
+ * as tall as the row it stands in for.
+ */
+export function ArtifactsSkeletonText({
+  size = "sm",
+  width,
+  delay,
+  className,
+}: {
+  size?: keyof typeof TEXT_SIZE;
+  /** Percent of the box; size the box with `className`. */
+  width: number;
+  delay?: number | undefined;
+  className?: string | undefined;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex h-[1lh] min-w-0 items-center",
+        TEXT_SIZE[size],
+        className,
+      )}
+    >
+      <ArtifactsSkeletonShape width={width} delay={delay} />
+    </div>
+  );
+}
+
+/**
+ * Wraps a view's skeleton: hidden from screen readers, which hear the
+ * loading label instead.
+ */
+export function ArtifactsSkeleton({
+  label,
+  className,
+  children,
+}: {
+  label?: string | undefined;
+  className?: string | undefined;
+  children: ReactNode;
+}) {
+  const labels = useLabels();
+  return (
+    <div className={className} aria-busy="true" data-artifacts-skeleton="">
+      <output className="sr-only">{label ?? labels.loading}</output>
+      <div aria-hidden>{children}</div>
+    </div>
+  );
+}
+
+/** `count` skeleton rows from `row(index)`, in the same list the real rows use. */
+export function ArtifactsSkeletonRows({
+  count,
+  row,
+}: {
+  count: number;
+  row: (index: number) => ReactNode;
+}) {
+  return (
+    <ul className={LIST_CLASSES}>
+      {Array.from({ length: count }, (_, index) => (
+        <li key={index}>{row(index)}</li>
+      ))}
+    </ul>
+  );
+}
+
+export interface ArtifactsErrorProps {
+  /** What failed, as the user would say it. */
+  title?: string;
+  error?: ArtifactsError | null | undefined;
+  /** Shows "Try again". */
+  onRetry?: (() => void) | undefined;
+  retrying?: boolean | undefined;
+  /** Extra actions next to "Try again". */
+  actions?: ReactNode;
+  className?: string | undefined;
+}
+
+/** The whole view failed. Only translate reasons we recognize. */
+export function ArtifactsErrorState({
+  title,
+  error,
+  onRetry,
+  retrying,
+  actions,
+}: ArtifactsErrorProps) {
+  const labels = useLabels();
+  const code = String(error?.code);
+  const denied = code === "FORBIDDEN" || code === "403";
+  const description = denied
+    ? labels.accessDenied
+    : code === "SEARCH_LIMIT"
+      ? labels.searchTooLarge
+      : code === "404" || code === "NOT_FOUND"
+        ? labels.missingResource
+        : labels.temporarilyUnavailable;
+  const retry = !denied && code !== "SEARCH_LIMIT" && onRetry;
+  return (
+    <div className="w-full min-w-0" role="alert">
+      <ArtifactsEmpty
+        icon={<WarningIcon size={32} aria-hidden />}
+        title={
+          denied
+            ? labels.permissionDenied
+            : code === "SEARCH_LIMIT"
+              ? labels.searchUnavailable
+              : (title ?? labels.somethingWentWrong)
+        }
+        description={description}
+        contents={
+          (actions || retry) && (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {actions}
+              {retry && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  loading={!!retrying}
+                  onClick={retry}
+                >
+                  {labels.tryAgain}
+                </Button>
+              )}
+            </div>
+          )
+        }
+      />
+    </div>
+  );
+}
+
+/** Use a banner only alongside retained data. */
+export function ArtifactsErrorBanner({
+  title,
+  onRetry,
+  retrying,
+  className,
+}: ArtifactsErrorProps) {
+  const labels = useLabels();
+  return (
+    <div className={cn("p-4", className)}>
+      <Banner
+        variant="error"
+        size="sm"
+        role="alert"
+        icon={<WarningCircleIcon weight="fill" />}
+        title={
+          onRetry ? labels.refreshFailed : (title ?? labels.somethingWentWrong)
+        }
+        action={
+          onRetry && (
+            <Banner.Action
+              variant="secondary"
+              loading={!!retrying}
+              onClick={onRetry}
+            >
+              {labels.tryAgain}
+            </Banner.Action>
+          )
+        }
+      />
+    </div>
+  );
+}
+
+export interface ArtifactsEmptyProps {
+  icon?: ReactNode;
+  title: string;
+  description?: string | undefined;
+  /** Buttons or a command under the description. */
+  contents?: ReactNode;
+  className?: string | undefined;
+}
+
+/** Render empty states directly on the surrounding Artifacts surface. */
+export function ArtifactsEmpty({
+  className,
+  description,
+  ...props
+}: ArtifactsEmptyProps) {
+  return (
+    <Empty
+      size="sm"
+      className={cn(
+        // Empty balances its description by default.
+        "rounded-none border-0 bg-transparent py-16 text-center text-pretty wrap-anywhere [&_p]:text-pretty",
+        className,
+      )}
+      {...props}
+      {...(description !== undefined && { description })}
+    />
+  );
+}
+
+/**
+ * Shows a resource's loading or error state, or nothing once it has data.
+ * Returns `null` when the caller should render the data; then call
+ * `staleError` for a failed reload of data still shown.
+ */
+export function resourceState<T>(
+  resource: ArtifactsResource<T> | undefined,
+  {
+    title,
+    loadingLabel,
+    skeleton,
+  }: {
+    title: string;
+    loadingLabel?: string;
+    /** The view's skeleton, shown while loading instead of a spinner. */
+    skeleton?: ReactNode;
+    /** False when the root was not given this data: say so instead of spinning. */
+  },
+): ReactNode {
+  if (resource?.data !== undefined) return null;
+  if (resource?.error) {
+    return (
+      <ArtifactsErrorState
+        title={title}
+        error={resource.error}
+        onRetry={resource.refetch}
+        retrying={resource.isFetching}
+      />
+    );
+  }
+  if (skeleton) {
+    return (
+      <ArtifactsSkeleton label={loadingLabel}>{skeleton}</ArtifactsSkeleton>
+    );
+  }
+  return <ArtifactsLoading label={loadingLabel} />;
+}
+
+/**
+ * A failed reload while the old data stays on screen: a compact error with
+ * Try again above the data, so the user knows it may be out of date.
+ */
+export function staleError<T>(
+  resource: ArtifactsResource<T> | undefined,
+  title: string,
+): ReactNode {
+  if (resource?.data === undefined || !resource.error) return null;
+  return (
+    <ArtifactsErrorBanner
+      title={title}
+      error={resource.error}
+      onRetry={resource.refetch}
+      retrying={resource.isFetching}
+      className="pb-0"
+    />
+  );
+}
+
+/** Keep page-one errors above the rows and continuation errors at the cursor. */
+export function staleListError<T>(
+  list: ArtifactsLoadedList<T> | undefined,
+  title: string,
+): ReactNode {
+  if (!list?.error || !list.data?.items.length || list.failed === "more")
+    return null;
+  return (
+    <ArtifactsErrorBanner
+      title={title}
+      error={list.error}
+      onRetry={list.retry}
+      retrying={list.isFetching}
+    />
+  );
+}
+
+export function ArtifactsListFooter<T>({
+  list,
+  title,
+  disabled = false,
+}: {
+  list: ArtifactsLoadedList<T> | undefined;
+  title: string;
+  disabled?: boolean;
+}) {
+  const labels = useLabels();
+  if (!list?.data?.hasMore) return null;
+  const error = list.failed === "more" && list.error;
+  return (
+    <div className={FOOTER_CLASSES}>
+      {error && !list.isFetching && (
+        <span role="alert" className="sr-only">
+          {title}
+        </span>
+      )}
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        disabled={disabled}
+        aria-busy={list.isFetching}
+        className="shrink-0"
+        loading={Boolean(list.isFetching)}
+        onClick={error ? list.retry : list.loadMore}
+      >
+        {list.isFetching
+          ? labels.loading
+          : error
+            ? labels.retryPage
+            : labels.loadMore}
+      </Button>
+    </div>
+  );
+}
+
+// =============================================================================
+// Keyboard: arrow keys move between the rows of a list
+// =============================================================================
+
+const ROW = "[data-artifacts-row]";
+
+/**
+ * Arrow Up and Down, Home and End move focus between the focusable rows
+ * (`data-artifacts-row`) of a list (`data-artifacts-rows`), so a long list
+ * does not take one Tab per row. Put it on each row.
+ */
+export function onRowKeyDown(event: KeyboardEvent<HTMLElement>) {
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+  const list = event.currentTarget.closest("[data-artifacts-rows]");
+  const rows = list ? [...list.querySelectorAll<HTMLElement>(ROW)] : [];
+  const index = rows.indexOf(event.currentTarget);
+  if (index < 0) return;
+  const next =
+    event.key === "Home"
+      ? 0
+      : event.key === "End"
+        ? rows.length - 1
+        : event.key === "ArrowDown"
+          ? Math.min(rows.length - 1, index + 1)
+          : Math.max(0, index - 1);
+  event.preventDefault();
+  rows[next]?.focus();
+}
+
+/** A `<ul>` of rows; the last row drops its divider. */
+export const LIST_CLASSES = "m-0 list-none p-0 [&>li:last-child>*]:border-b-0";
+
+/** Row classes shared by every list, after the reference's `.cfa-row`. */
+export const ROW_CLASSES =
+  "flex w-full min-w-0 items-center gap-2.5 border-b border-kumo-hairline px-4 py-2.5 text-left text-sm text-kumo-default no-underline";
+
+/** Hover and focus for rows that are links or buttons. */
+export const INTERACTIVE_ROW_CLASSES =
+  "cursor-pointer hover:bg-kumo-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-brand";
+
+/**
+ * A row in a phone sheet: 48px at least, so a thumb hits it. Put it on
+ * full-width links and buttons inside `LayerDialog.Body` (`-mx-4` undoes its
+ * padding).
+ */
+export const SHEET_ROW_CLASSES =
+  "-mx-4 flex min-h-12 w-[calc(100%+2rem)] min-w-0 cursor-pointer items-center gap-3 px-4 py-1.5 text-left text-base text-kumo-default no-underline hover:bg-kumo-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-brand data-current:bg-kumo-tint data-current:font-medium data-shown:bg-kumo-tint data-shown:font-medium";
+
+/**
+ * Around a phone sheet's search and list: the sheet opens at its full
+ * height, so it doesn't jump as results change or a folder opens.
+ * LayerDialog caps a sheet at 85dvh; 8.5rem is its handle, title and
+ * description.
+ */
+export const SHEET_BODY_CLASSES =
+  "min-h-[calc(85dvh-8.5rem-env(safe-area-inset-bottom,0px))] text-pretty";
+
+/** A titled group of rows in a phone sheet; renders nothing when empty. */
+export function ArtifactsSheetGroup({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode[];
+}) {
+  if (children.length === 0) return null;
+  return (
+    <>
+      <p className="m-0 pt-3 pb-1 text-xs font-medium text-kumo-subtle">
+        {title}
+      </p>
+      <ul className="m-0 list-none p-0">{children}</ul>
+    </>
+  );
+}
+
+/** The search field on top of a phone sheet: it stays put as the list scrolls under it. */
+export function ArtifactsSheetSearch({
+  value,
+  onValueChange,
+  label,
+  placeholder,
+  onKeyDown,
+}: {
+  value: string;
+  onValueChange: (value: string) => void;
+  label: string;
+  placeholder: string;
+  onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
+}) {
+  return (
+    <div className="sticky top-0 z-10 -mx-4 bg-kumo-base px-4 pb-2">
+      <InputGroup size="lg">
+        <InputGroup.Addon>
+          <MagnifyingGlassIcon />
+        </InputGroup.Addon>
+        <InputGroup.Input
+          type="search"
+          aria-label={label}
+          placeholder={placeholder}
+          spellCheck={false}
+          autoCapitalize="none"
+          autoCorrect="off"
+          enterKeyHint="go"
+          value={value}
+          onChange={(event) => onValueChange(event.target.value)}
+          onKeyDown={onKeyDown}
+        />
+      </InputGroup>
+    </div>
+  );
+}
+
+/** The explorer's morph: 200 ms on its emphasized curve, none with reduced motion. */
+export const ARTIFACTS_MORPH_CLASSES =
+  "transition-[width,background-color,box-shadow] duration-200 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none";
+
+/**
+ * A search that starts as a ghost icon button and grows into a field, after
+ * the Artifacts explorer's file search. Escape or the X closes it and clears
+ * the text, putting focus back on the button.
+ */
+export function ArtifactsSearchMorph({
+  busy = false,
+  open,
+  onOpenChange,
+  value,
+  onValueChange,
+  label,
+  placeholder,
+  cancelLabel,
+  openClassName,
+  className,
+  disabled,
+  onKeyDown,
+  triggerProps,
+  inputProps,
+}: {
+  busy?: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  value: string;
+  onValueChange: (value: string) => void;
+  /** Names the button and the field. */
+  label: string;
+  placeholder?: string;
+  cancelLabel: string;
+  /** Its width when open; it is a square when closed. */
+  openClassName: string;
+  className?: string | undefined;
+  disabled?: boolean;
+  /** Keys in the field other than Escape. */
+  onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
+  triggerProps?: Record<`data-${string}`, string>;
+  inputProps?: Record<`data-${string}`, string>;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (open && !wasOpen.current) input.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
+  const close = () => {
+    onValueChange("");
+    onOpenChange(false);
+    trigger.current?.focus();
+  };
+
+  return (
+    <div
+      data-artifacts-search=""
+      data-open={open ? "" : undefined}
+      className={cn(
+        "flex h-6.5 shrink-0 items-center overflow-hidden rounded-md ring",
+        ARTIFACTS_MORPH_CLASSES,
+        open
+          ? cn(
+              "bg-kumo-base pr-0.5 pl-2 ring-kumo-line focus-within:ring-kumo-brand",
+              openClassName,
+            )
+          : "w-6.5 justify-center ring-transparent hover:bg-kumo-tint has-[:focus-visible]:ring-kumo-brand",
+        disabled && "pointer-events-none opacity-50",
+        className,
+      )}
+    >
+      <button
+        {...triggerProps}
+        ref={trigger}
+        type="button"
+        disabled={disabled}
+        aria-label={label}
+        title={label}
+        aria-expanded={open}
+        // Open, it is the field's icon; the field takes the focus.
+        tabIndex={open ? -1 : undefined}
+        onClick={() => (open ? input.current?.focus() : onOpenChange(true))}
+        className={cn(
+          "flex shrink-0 items-center justify-center text-kumo-default outline-none",
+          open
+            ? "size-4 cursor-default text-kumo-subtle"
+            : "size-6.5 cursor-pointer",
+        )}
+      >
+        {busy ? (
+          <Loader size={14} />
+        ) : (
+          <MagnifyingGlassIcon className="size-3.5" />
+        )}
+      </button>
+      <input
+        {...inputProps}
+        aria-busy={busy}
+        ref={input}
+        type="search"
+        spellCheck={false}
+        value={value}
+        tabIndex={open ? undefined : -1}
+        aria-hidden={open ? undefined : true}
+        aria-label={label}
+        placeholder={placeholder}
+        onChange={(event) => onValueChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            close();
+          } else {
+            onKeyDown?.(event);
+          }
+        }}
+        className={cn(
+          "min-w-0 bg-transparent text-xs text-kumo-default transition-opacity duration-150 outline-none placeholder:text-kumo-subtle motion-reduce:transition-none [&::-webkit-search-cancel-button]:appearance-none",
+          open
+            ? "ml-1.5 flex-1 opacity-100"
+            : "pointer-events-none w-0 flex-none opacity-0",
+        )}
+      />
+      <button
+        type="button"
+        tabIndex={open ? undefined : -1}
+        aria-hidden={open ? undefined : true}
+        aria-label={cancelLabel}
+        title={cancelLabel}
+        onClick={close}
+        className={cn(
+          "flex shrink-0 items-center justify-center rounded text-kumo-subtle transition-[opacity,transform,width] duration-150 ease-out hover:bg-kumo-tint hover:text-kumo-default focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none motion-reduce:transition-none",
+          open
+            ? "ml-0.5 size-5 scale-100 opacity-100"
+            : "pointer-events-none w-0 scale-75 opacity-0",
+        )}
+      >
+        <XIcon className="size-3" />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Kumo's Badge rings itself when a link around it is hovered. Rows here are
+ * links, and their badges are labels, not controls: they stay still.
+ */
+export const STATIC_BADGE_CLASSES = "[a:hover_&]:ring-0";
+
+/** Both pickers page through the same ranking, including matches past the first 50. */
+export function ArtifactsMatches({
+  paths,
+  query,
+  row,
+  listRef,
+}: {
+  paths: readonly string[] | undefined;
+  query: string;
+  row: (path: string) => ReactNode;
+  listRef?: Ref<HTMLUListElement>;
+}) {
+  const labels = useLabels();
+  const matches = useMemo(() => findPaths(paths ?? [], query), [paths, query]);
+  const [limit, setLimit] = useState(50);
+  if (!matches.length)
+    return (
+      <ArtifactsEmpty
+        icon={<MagnifyingGlassIcon size={32} />}
+        title={labels.noFileMatches(query.trim())}
+      />
+    );
+  const visible = matches.slice(0, limit);
+  return (
+    <>
+      <ul ref={listRef} className={LIST_CLASSES} data-artifacts-rows="">
+        {visible.map(row)}
+      </ul>
+      <div className={cn(FOOTER_CLASSES, "flex-wrap gap-3")}>
+        <span role="status" className="text-xs text-kumo-subtle">
+          {labels.matchCount(visible.length, matches.length)}
+        </span>
+        {visible.length < matches.length && (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setLimit(limit + 50)}
+          >
+            {labels.showMore}
+          </Button>
+        )}
+      </div>
+    </>
+  );
+}

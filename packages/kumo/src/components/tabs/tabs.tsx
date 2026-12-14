@@ -113,6 +113,8 @@ export type TabsItem = {
  * ```
  */
 export type TabsProps = KumoTabsVariantsProps & {
+  /** Accessible name for the tab list. */
+  "aria-label"?: string;
   /** Array of tab items to render. */
   tabs?: TabsItem[];
   /** Controlled value. When set, component becomes controlled. */
@@ -151,6 +153,7 @@ export type TabsProps = KumoTabsVariantsProps & {
  * ```
  */
 export function Tabs({
+  "aria-label": ariaLabel,
   tabs,
   value,
   selectedValue,
@@ -213,6 +216,7 @@ export function Tabs({
         />
       )}
       <TabsPrimitive.List
+        aria-label={ariaLabel}
         ref={listRef}
         activateOnFocus={activateOnFocus}
         data-overflowing={isOverflowing ? "" : undefined}
