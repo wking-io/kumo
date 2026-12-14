@@ -825,7 +825,7 @@ test("author photos and initials use rounded squares and the agent role survives
   ).toBeGreaterThan(photo()!.getBoundingClientRect().bottom);
 });
 
-test("the error toast stays below the scrolling file tree and retries in place", async () => {
+test("an unavailable file index stays quiet in the sidebar and retries inline from Find", async () => {
   await page.viewport(1100, 780);
   const paths = vi
     .fn()
@@ -850,36 +850,33 @@ test("the error toast stays below the scrolling file tree and retries in place",
     />,
   );
   const sidebar = screen.getByRole("navigation", { name: "Files" });
-  const message = sidebar.getByRole("heading", {
-    name: "Full file tree unavailable",
-  });
-  const retry = sidebar.getByRole("button", { name: "Try again" });
   const heading = screen.getByRole("heading", { name: "Build notes" });
-  await expect.element(message).toBeVisible();
   await expect.element(sidebar.getByText("src")).toBeVisible();
   await expect.element(heading).toBeVisible();
+  expect(
+    sidebar.element().querySelector("[data-artifacts-part=tree-toast]"),
+  ).toBeNull();
   const before = heading.element().getBoundingClientRect();
-  expect(retry.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
-    message.element().getBoundingClientRect().bottom,
-  );
   const rows = sidebar.element().querySelector("[data-artifacts-rows]")!;
-  const toast = message.element().closest("[data-artifacts-part=tree-toast]")!;
-  await expect.poll(() => toast.getAnimations().length).toBe(0);
-  const top = toast.getBoundingClientRect().top;
-  expect(top).toBeGreaterThanOrEqual(rows.getBoundingClientRect().bottom);
-  expect(toast.querySelector("svg")).toBeNull();
   rows.scrollTop = rows.scrollHeight;
   expect(rows.scrollTop).toBeGreaterThan(0);
-  expect(toast.getBoundingClientRect().top).toBe(top);
   expect(sidebar.element().scrollWidth).toBe(sidebar.element().clientWidth);
-  await retry.click();
-  await expect.element(message).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Find a file by name" }).click();
+  await expect
+    .element(screen.getByText("Couldn’t read the file list."))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Try again" }).click();
+  await expect
+    .element(screen.getByText("Couldn’t read the file list."))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Cancel search" }).click();
+  await expect.element(heading).toBeVisible();
   await expect.element(sidebar.getByText("src")).toBeVisible();
   const after = heading.element().getBoundingClientRect();
   expect([after.x, after.y]).toEqual([before.x, before.y]);
 });
 
-test("dismissing the mobile file toast leaves the folder list usable", async () => {
+test("an unavailable file index stays quiet in the mobile sheet and leaves the folder list usable", async () => {
   await page.viewport(390, 844);
   const screen = await render(
     <Artifacts
@@ -891,37 +888,30 @@ test("dismissing the mobile file toast leaves the folder list usable", async () 
         }))
       }
       paths={async () => {
-        throw new Error("Index offline");
+        throw Object.assign(new Error("Too many folders"), { status: 413 });
       }}
     />,
   );
   await screen.getByRole("button", { name: "Files: docs" }).click();
   const sheet = page.getByRole("dialog", { name: "Files", exact: true });
-  const message = sheet.getByRole("heading", { name: "Full tree unavailable" });
-  await expect.element(message).toBeVisible();
   await expect
     .element(sheet.getByText("file-1.txt", { exact: true }))
     .toBeVisible();
+  expect(
+    sheet.element().querySelector("[data-artifacts-part=tree-toast]"),
+  ).toBeNull();
   const rows = sheet
     .element()
     .querySelector("[data-artifacts-rows]")!.parentElement!;
-  const toast = message.element().closest("[data-artifacts-part=tree-toast]")!;
   await expect
     .poll(() => sheet.element().getAnimations({ subtree: true }).length)
     .toBe(0);
-  const top = toast.getBoundingClientRect().top;
   rows.scrollTop = rows.scrollHeight;
   expect(rows.scrollTop).toBeGreaterThan(0);
-  expect(top).toBeGreaterThanOrEqual(rows.getBoundingClientRect().bottom);
-  expect(toast.getBoundingClientRect().top).toBe(top);
-  const height = rows.clientHeight;
-  await sheet.getByRole("button", { name: "Dismiss" }).click();
-  await expect.poll(() => rows.clientHeight).toBeGreaterThan(height);
-  await expect.element(message).not.toBeInTheDocument();
   await expect.element(sheet.getByText("file-39.txt")).toBeVisible();
 });
 
-test("a folder failure offers its own retry in the same sidebar slot", async () => {
+test("a folder failure offers its own retry in the sidebar toast slot", async () => {
   await page.viewport(1100, 780);
   const paths = vi.fn().mockRejectedValue(new Error("Index offline"));
   const src = vi
@@ -938,15 +928,25 @@ test("a folder failure offers its own retry in the same sidebar slot", async () 
     />,
   );
   const sidebar = screen.getByRole("navigation", { name: "Files" });
-  const indexError = sidebar.getByRole("heading", {
-    name: "Full file tree unavailable",
-  });
-  await expect.element(indexError).toBeVisible();
+  await expect
+    .element(sidebar.getByRole("button", { name: "src" }))
+    .toBeVisible();
+  expect(
+    sidebar.element().querySelector("[data-artifacts-part=tree-toast]"),
+  ).toBeNull();
   await sidebar.getByRole("button", { name: "src" }).click();
   const folderError = sidebar.getByRole("heading", {
     name: "Couldn’t open src",
   });
   await expect.element(folderError).toBeVisible();
+  const toast = folderError
+    .element()
+    .closest("[data-artifacts-part=tree-toast]")!;
+  await expect.poll(() => toast.getAnimations().length).toBe(0);
+  const rows = sidebar.element().querySelector("[data-artifacts-rows]")!;
+  expect(toast.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    rows.getBoundingClientRect().bottom,
+  );
   await sidebar.getByRole("button", { name: "Try again" }).click();
   await expect.element(sidebar.getByText("index.ts")).toBeVisible();
   await expect.element(folderError).not.toBeInTheDocument();

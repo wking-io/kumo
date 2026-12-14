@@ -114,7 +114,7 @@ type Commit = {
   parents?: readonly string[];
   authoredAt?: string | number;
 };
-type Change = {
+type ChangedFile = {
   path: string;
   oldPath?: string;
   status: "added" | "modified" | "deleted" | "renamed";
@@ -122,7 +122,7 @@ type Change = {
 type Detail = {
   commit: Commit;
   parent: { hash: string } | null;
-  files: readonly Change[];
+  readonly files?: readonly ChangedFile[];
   parentMissing?: boolean;
 };
 
@@ -161,7 +161,7 @@ export declare const ArtifactsProvider: import("react").ComponentType<{
 - **Folders and search.** `tree` returns immediate children. `paths` supplies every repository-relative file path at the selected revision. Reject incomplete indexes (413) so a partial traversal can never produce a false “No matches”. If the index fails, Kumo walks folders incrementally in batches and the finder must not claim no matches until the full tree has been read.
 - **Files.** The same `file` loader serves READMEs. Return the requested path, complete decoded UTF-8 text or an empty string with `isBinary: true`, the resolved commit hash in `ref`, and a same-origin raw URL for previews and downloads when available. Pin the URL to the resolved commit hash and recheck access on every read.
 - **Pages.** Return one page per call. First call uses `offset: 0` and no cursor. Prefer the returned cursor for repository pages. For commit history honor the supplied offset and ref, including the first page's head hash on later calls. Return newest first. Set `hasMore` accurately, even for a full final page. Omit absent optional result fields for strict TypeScript callers.
-- **Commits.** Use ISO 8601 strings or Unix seconds. Compare against the first parent, including for merges. Include `oldPath` for detected renames. A root commit adds every file. Set `parentMissing` if a shallow import lacks the parent. Return every changed file in `files`. Use `files: []` only when no files changed. The browser needs no patches or blob contents for this view.
+- **Commits.** Use ISO 8601 strings or Unix seconds. Compare against the first parent, including for merges. Include `oldPath` for detected renames. A root commit adds every file. Set `parentMissing` if a shallow import lacks the parent. Changed files are all-or-nothing: return every changed file in `files`, use `files: []` only when no files changed, and omit `files` (`undefined`) when a commit exceeds the enumeration limit (such as a 413 overflow) so the UI shows a browse-files fallback instead of a truncated list. The browser needs no patches or blob contents for this view.
 - **Errors.** SDK errors extend `ArtifactsError` with `error.name`, HTTP `error.status`, and an optional numeric Cloudflare envelope `error.code`. Kumo's `toError` normalizes SDK errors by `error.name` and HTTP `status` while preserving plain string `error.code` values for custom loaders and leaving numeric envelope codes untouched on other statuses:
 
 | SDK error (`error.name` / `error.status`)       | Normalized Kumo `code` | Block behavior                                                         |

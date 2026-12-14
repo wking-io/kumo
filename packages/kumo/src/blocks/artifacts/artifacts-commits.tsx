@@ -495,7 +495,10 @@ export function ArtifactsCommitView({ className }: ArtifactsCommitViewProps) {
   });
   if (!body && detail) {
     const { commit, files, parentMissing } = detail;
-    const fileCount = labels.filesChanged(files.length);
+    const fileCount =
+      files === undefined
+        ? labels.tooManyFilesChanged
+        : labels.filesChanged(files.length);
     const text = messageBody(commit.message);
     const parent = detail.parent?.hash ?? commit.parents?.[0];
     const committed = toMillis(commit.committedAt);
@@ -545,28 +548,45 @@ export function ArtifactsCommitView({ className }: ArtifactsCommitViewProps) {
             </span>
           </span>
         </div>
-        <section aria-label={fileCount}>
-          <div className="flex min-h-10 items-center border-b border-kumo-hairline bg-kumo-elevated px-4 text-xs font-semibold text-kumo-default">
-            {fileCount}
-          </div>
-          {files.length === 0 ? (
-            <p className="m-0 px-4 py-6 text-center text-sm text-kumo-subtle">
-              {labels.noFilesChanged}
-            </p>
-          ) : (
-            <ul className={LIST_CLASSES} data-artifacts-rows="">
-              {files.map((file) => (
-                <li key={file.path}>
-                  <ChangedFileRow
-                    file={file}
-                    hash={commit.hash}
-                    parent={parent}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        {files === undefined ? (
+          <section aria-label={labels.tooManyFilesChanged}>
+            <ArtifactsEmpty
+              icon={<GitCommitIcon size={32} aria-hidden />}
+              title={labels.tooManyFilesChanged}
+              contents={
+                <ArtifactsLink
+                  to={{ repo: location.repo, ref: commit.hash }}
+                  button={{ size: "sm", variant: "secondary" }}
+                >
+                  {labels.browseFilesAt(shortHash(commit.hash))}
+                </ArtifactsLink>
+              }
+            />
+          </section>
+        ) : (
+          <section aria-label={fileCount}>
+            <div className="flex min-h-10 items-center border-b border-kumo-hairline bg-kumo-elevated px-4 text-xs font-semibold text-kumo-default">
+              {fileCount}
+            </div>
+            {files.length === 0 ? (
+              <p className="m-0 px-4 py-6 text-center text-sm text-kumo-subtle">
+                {labels.noFilesChanged}
+              </p>
+            ) : (
+              <ul className={LIST_CLASSES} data-artifacts-rows="">
+                {files.map((file) => (
+                  <li key={file.path}>
+                    <ChangedFileRow
+                      file={file}
+                      hash={commit.hash}
+                      parent={parent}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
       </>
     );
   }

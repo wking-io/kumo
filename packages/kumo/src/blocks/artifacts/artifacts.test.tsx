@@ -25,6 +25,10 @@ import { ArtifactsFileIcon, fileKind } from "./artifacts-file-icon";
 import { fileExtensions, fileGlyphs, fileNames } from "./artifacts-file-glyphs";
 import { Artifacts, defaults } from "./tests/fixture";
 type ArtifactsProps = Partial<BrowserProps>;
+
+function namedError(name: string, message: string, extra?: object) {
+  return Object.assign(new Error(message), { name, ...extra });
+}
 import {
   deriveRepoState,
   resolveCurrentRef,
@@ -1317,12 +1321,9 @@ describe("Artifacts", () => {
   });
 
   it("normalizes SDK error names and HTTP 403 status in toError while preserving custom and numeric codes", () => {
-    const named = (name: string, message: string, extra?: object) =>
-      Object.assign(new Error(message), { name, ...extra });
-
     expect(
       toError(
-        named("ArtifactsRefNotFoundError", 'Ref "gone" not found', {
+        namedError("ArtifactsRefNotFoundError", 'Ref "gone" not found', {
           status: 404,
           code: 10200,
         }),
@@ -1330,14 +1331,14 @@ describe("Artifacts", () => {
     ).toEqual({ message: 'Ref "gone" not found', code: "REF_NOT_FOUND" });
     expect(
       toError(
-        named("ArtifactsIsDirectoryError", '"docs" is a folder', {
+        namedError("ArtifactsIsDirectoryError", '"docs" is a folder', {
           status: 404,
         }),
       ),
     ).toEqual({ message: '"docs" is a folder', code: "IS_DIRECTORY" });
     expect(
       toError(
-        named("ArtifactsNotFoundError", "Not found", {
+        namedError("ArtifactsNotFoundError", "Not found", {
           status: 404,
           code: 10200,
         }),
@@ -1345,7 +1346,7 @@ describe("Artifacts", () => {
     ).toEqual({ message: "Not found", code: "NOT_FOUND" });
     expect(
       toError(
-        named("ArtifactsUnauthorizedError", "Forbidden", {
+        namedError("ArtifactsUnauthorizedError", "Forbidden", {
           status: 403,
           code: 10000,
         }),
@@ -1353,7 +1354,7 @@ describe("Artifacts", () => {
     ).toEqual({ message: "Forbidden", code: "FORBIDDEN" });
     expect(
       toError(
-        named("ArtifactsUnauthorizedError", "Unauthorized", {
+        namedError("ArtifactsUnauthorizedError", "Unauthorized", {
           status: 401,
           code: 10000,
         }),
@@ -1361,7 +1362,7 @@ describe("Artifacts", () => {
     ).toEqual({ message: "Unauthorized", code: 10000 });
     expect(
       toError(
-        named("ArtifactsError", "Service unavailable", {
+        namedError("ArtifactsError", "Service unavailable", {
           status: 503,
           code: 10503,
         }),
@@ -1375,7 +1376,7 @@ describe("Artifacts", () => {
     ).toEqual({ message: "Denied", code: "FORBIDDEN" });
     expect(
       toError(
-        named("ArtifactsError", "Too many folders", {
+        namedError("ArtifactsError", "Too many folders", {
           status: 413,
         }),
       ),
@@ -1404,7 +1405,7 @@ describe("Artifacts", () => {
 
   it("opens the folder when a file load rejects with ArtifactsIsDirectoryError", async () => {
     const onLocationChange = vi.fn();
-    const file = vi.fn().mockRejectedValue(
+    const loadFile = vi.fn().mockRejectedValue(
       Object.assign(new Error('"docs" is a folder, not a file'), {
         name: "ArtifactsIsDirectoryError",
         status: 404,
@@ -1412,7 +1413,7 @@ describe("Artifacts", () => {
     );
     await renderBlock({
       defaultLocation: { repo: "site", file: "docs" },
-      file,
+      file: loadFile,
       onLocationChange,
     });
     await waitFor(() =>
@@ -2670,6 +2671,37 @@ describe("Artifacts", () => {
       }
     },
   );
+
+  it("shows a browse-files fallback when commit.files is omitted", async () => {
+    const target = commit("a");
+    const onLocationChange = vi.fn();
+    await renderBlock({
+      location: { repo: "site", tab: "commits", commit: target.hash },
+      commit: async () => ({ commit: target }),
+      onLocationChange,
+    });
+    const section = within(
+      screen.getByRole("region", {
+        name: ARTIFACTS_DEFAULT_LABELS.tooManyFilesChanged,
+      }),
+    );
+    expect(
+      section.getByText(ARTIFACTS_DEFAULT_LABELS.tooManyFilesChanged),
+    ).toBeTruthy();
+    expect(screen.queryByText("0 files changed")).toBeNull();
+    expect(
+      screen.queryByText(ARTIFACTS_DEFAULT_LABELS.noFilesChanged),
+    ).toBeNull();
+    fireEvent.click(
+      section.getByRole("button", {
+        name: ARTIFACTS_DEFAULT_LABELS.browseFilesAt(target.hash.slice(0, 7)),
+      }),
+    );
+    expect(onLocationChange).toHaveBeenCalledWith(
+      expect.objectContaining({ repo: "site", ref: target.hash }),
+      { replace: false },
+    );
+  });
 
   it("focuses the repository heading when entering from the list", async () => {
     await renderBlock();

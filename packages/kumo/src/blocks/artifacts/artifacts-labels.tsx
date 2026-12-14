@@ -227,6 +227,7 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   filesChanged: (count: number) =>
     `${count.toLocaleString()} file${count === 1 ? "" : "s"} changed`,
   noFilesChanged: "This commit changed no files.",
+  tooManyFilesChanged: "Too many changed files to list here",
   fileStatus: {
     added: "Added",
     modified: "Modified",
