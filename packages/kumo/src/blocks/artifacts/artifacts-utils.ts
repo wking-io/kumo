@@ -2,11 +2,16 @@ import type {
   ArtifactsCloneCommands,
   ArtifactsCloneInput,
   ArtifactsFile,
+  ArtifactsError,
   ArtifactsLocation,
   ArtifactsRepoLocation,
   ArtifactsTab,
   ArtifactsTreeEntry,
 } from "./artifacts-types";
+
+export function isAccessDenied(error?: ArtifactsError | null) {
+  return error?.code === "FORBIDDEN" || String(error?.code) === "403";
+}
 
 /** A location with every field filled in, as the parts read it. */
 export interface ArtifactsResolvedLocation {
@@ -226,7 +231,9 @@ const FULL_HASH = /^[0-9a-f]{40}$/i;
 
 /** A ref for display: commit hashes shortened, names as they are. */
 export const refLabel = (ref: string) =>
-  FULL_HASH.test(ref) ? shortHash(ref) : ref;
+  FULL_HASH.test(ref)
+    ? shortHash(ref)
+    : ref.replace(/^refs\/(heads|tags)\//, "");
 
 /** The first line of a commit message; `fallback` when it is empty. */
 export const subject = (message: string, fallback = "(no message)") =>

@@ -17,6 +17,7 @@ export function fileKind(path: string) {
     const kind = fileExtensions.get(name.slice(dot + 1));
     if (kind) return kind;
   }
+  return undefined;
 }
 
 export function ArtifactsFileIcon({

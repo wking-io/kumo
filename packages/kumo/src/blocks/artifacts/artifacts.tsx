@@ -16,7 +16,8 @@ export function Artifacts(props: ArtifactsProps) {
 
 /** Edit the repository layout here without losing the list and create routes. */
 export function ArtifactsLayout({ repository }: { repository?: ReactNode }) {
-  const { props, location, creating, namespace } = useArtifactsView();
+  const { props, location, creating, namespace, hasFileSidebar } =
+    useArtifactsView();
   return (
     <div
       data-artifacts-root=""
@@ -24,6 +25,7 @@ export function ArtifactsLayout({ repository }: { repository?: ReactNode }) {
       data-tab={location?.tab}
       className={cn(
         "@container/artifacts w-full min-w-0 text-sm text-kumo-default",
+        !repository && hasFileSidebar && "h-full",
         props.className,
       )}
     >

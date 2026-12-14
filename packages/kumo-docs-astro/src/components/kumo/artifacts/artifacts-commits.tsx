@@ -1,4 +1,9 @@
-import { CodeIcon, GitCommitIcon } from "@phosphor-icons/react";
+import {
+  ArrowClockwiseIcon,
+  ArrowLeftIcon,
+  CodeIcon,
+  GitCommitIcon,
+} from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Badge, buttonVariants, Link, cn } from "@cloudflare/kumo";
 import { useAuthor, type ArtifactsShownAuthor } from "./artifacts-authors";
@@ -271,6 +276,8 @@ export function ArtifactsCommits({ className }: ArtifactsCommitsProps) {
           <ArtifactsListFooter
             list={commits}
             title={labels.loadMoreCommitsFailed}
+            retryLabel={labels.retryCommits}
+            retryIcon={<ArrowClockwiseIcon aria-hidden />}
           />
         </>
       )))
@@ -461,8 +468,9 @@ export function ArtifactsCommitView({ className }: ArtifactsCommitViewProps) {
     <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
       <ArtifactsLink
         to={back}
-        className="text-sm text-kumo-link hover:underline"
+        className="inline-flex min-h-7 items-center gap-1.5 text-sm text-kumo-link hover:underline"
       >
+        <ArrowLeftIcon size={14} aria-hidden />
         {labels.allCommits}
       </ArtifactsLink>
       <span className="flex-1" />

@@ -21,7 +21,7 @@ import { Input } from "../../components/input";
 import { InputGroup } from "../../components/input-group";
 import { LayerDialog } from "../../components/layer-dialog";
 import { Loader, SkeletonLine } from "../../components/loader";
-import { findPaths } from "./artifacts-utils";
+import { findPaths, isAccessDenied } from "./artifacts-utils";
 import { cn } from "../../utils/cn";
 import type { ArtifactsLoadedList, ArtifactsResource } from "./artifacts-data";
 import { useLabels } from "./artifacts-labels";
@@ -391,7 +391,7 @@ export function ArtifactsErrorState({
 }: ArtifactsErrorProps) {
   const labels = useLabels();
   const code = String(error?.code);
-  const denied = code === "FORBIDDEN" || code === "403";
+  const denied = isAccessDenied(error);
   const description = denied
     ? labels.accessDenied
     : code === "SEARCH_LIMIT"
@@ -577,10 +577,14 @@ export function ArtifactsListFooter<T>({
   list,
   title,
   disabled = false,
+  retryLabel,
+  retryIcon,
 }: {
   list: ArtifactsLoadedList<T> | undefined;
   title: string;
   disabled?: boolean;
+  retryLabel?: string;
+  retryIcon?: ReactNode;
 }) {
   const labels = useLabels();
   if (!list?.data?.hasMore) return null;
@@ -597,6 +601,7 @@ export function ArtifactsListFooter<T>({
         size="sm"
         variant="secondary"
         disabled={disabled}
+        icon={error && !list.isFetching ? retryIcon : undefined}
         aria-busy={list.isFetching}
         className="shrink-0"
         loading={Boolean(list.isFetching)}
@@ -605,7 +610,7 @@ export function ArtifactsListFooter<T>({
         {list.isFetching
           ? labels.loading
           : error
-            ? labels.retryPage
+            ? (retryLabel ?? labels.retryPage)
             : labels.loadMore}
       </Button>
     </div>

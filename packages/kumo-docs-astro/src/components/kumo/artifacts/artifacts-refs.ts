@@ -54,7 +54,9 @@ export interface RefChoicesModel {
 
 /** Maps a chosen ref to `location.ref` (`""` represents the default branch). */
 export function refForLocation(next: string, defaultBranch: string): string {
-  return next === defaultBranch ? "" : next;
+  return next === defaultBranch || next === `refs/heads/${defaultBranch}`
+    ? ""
+    : next;
 }
 
 /**
@@ -69,16 +71,27 @@ export function buildRefChoices({
   labels,
 }: RefChoicesInput): RefChoicesModel {
   const defaultBranch = resolveDefaultBranch(refs, repo);
-  const current = resolveCurrentRef(ref, refs, repo);
+  const requested = resolveCurrentRef(ref, refs, repo);
   const branches: readonly ArtifactsRef[] = refs?.branches.length
     ? refs.branches
     : defaultBranch
       ? [{ name: defaultBranch, hash: "" }]
       : [];
   const tags: readonly ArtifactsRef[] = refs?.tags ?? [];
-  const known = new Set<string>(
-    [...branches, ...tags].map((item) => item.name),
-  );
+  // Keep ordinary URLs short. A colliding branch and tag need their full
+  // Git ref names in routes, loader keys and picker selection.
+  const heads = new Set(branches.map((item) => item.name));
+  const tagNames = new Set(tags.map((item) => item.name));
+  const branchRef = (name: string) =>
+    tagNames.has(name) ? `refs/heads/${name}` : name;
+  const tagRef = (name: string) =>
+    heads.has(name) ? `refs/tags/${name}` : name;
+  const current = heads.has(requested) ? branchRef(requested) : requested;
+  const kind = branches.some(({ name }) => branchRef(name) === current)
+    ? "branch"
+    : tags.some(({ name }) => tagRef(name) === current)
+      ? "tag"
+      : "commit";
 
   const lower = query.trim().toLowerCase();
   const matches = (name: string) =>
@@ -88,21 +101,21 @@ export function buildRefChoices({
     .filter((item) => matches(item.name))
     .map((item) => ({
       key: `branch:${item.name}`,
-      ref: item.name,
+      ref: branchRef(item.name),
       label: refLabel(item.name),
       hint: item.name === defaultBranch ? labels.defaultBranch : undefined,
       kind: "branch",
-      current: item.name === current,
+      current: branchRef(item.name) === current,
     }));
 
   const tagItems: RefChoice[] = tags
     .filter((item) => matches(item.name))
     .map((item) => ({
       key: `tag:${item.name}`,
-      ref: item.name,
+      ref: tagRef(item.name),
       label: refLabel(item.name),
       kind: "tag",
-      current: item.name === current,
+      current: tagRef(item.name) === current,
     }));
 
   const groups: RefChoiceGroup[] = [];
@@ -120,7 +133,7 @@ export function buildRefChoices({
       items: tagItems,
     });
   }
-  if (current && !known.has(current) && matches(current)) {
+  if (current && kind === "commit" && matches(current)) {
     groups.push({
       kind: "commit",
       value: labels.commitRef,
@@ -140,7 +153,7 @@ export function buildRefChoices({
     key: `current:${current}`,
     ref: current,
     label: refLabel(current),
-    kind: known.has(current) ? "branch" : "commit",
+    kind,
     current: true,
   };
 

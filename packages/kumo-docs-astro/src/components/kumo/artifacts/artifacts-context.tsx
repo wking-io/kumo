@@ -25,8 +25,7 @@ import {
 import { Authors } from "./artifacts-authors";
 import { useArtifactsData, useLoader } from "./artifacts-data";
 import { useLabels } from "./artifacts-labels";
-import { WarningIcon } from "@phosphor-icons/react";
-import { ArtifactsEmpty } from "./artifacts-shared";
+import { ArtifactsErrorState } from "./artifacts-shared";
 import type {
   ArtifactsLocation,
   ArtifactsProps,
@@ -34,8 +33,10 @@ import type {
 } from "./artifacts-types";
 import {
   fileByteSize,
+  httpsRemote,
   formatLocation,
   isCreateLocation,
+  isAccessDenied,
   resolveLocation,
 } from "./artifacts-utils";
 
@@ -123,14 +124,17 @@ function useArtifactsState(props: ArtifactsProps) {
   const active: string | null = several
     ? (current?.namespace ??
       (current && !isCreateLocation(current) ? (namespaces[0] ?? null) : null))
-    : (namespaces[0] ?? null);
+    : (namespaces[0] ?? current?.namespace ?? null);
   /** A link inside the current namespace keeps it, with several. */
   const withNamespace = useCallback(
     (next: ArtifactsLocation | null): ArtifactsLocation | null =>
-      several && next && !next.namespace && active
+      (several || namespaces.length === 0) &&
+      next &&
+      next.namespace === undefined &&
+      active
         ? { ...next, namespace: active }
         : next,
-    [several, active],
+    [several, namespaces.length, active],
   );
   const place = formatLocation(withNamespace(current));
   const finderOpen = finderAt !== null && finderAt === place;
@@ -235,6 +239,9 @@ function useArtifactsState(props: ArtifactsProps) {
     props,
     queries,
     fileSize,
+    canClone: Boolean(
+      props.onCreateToken && httpsRemote(queries.repo?.data?.remote),
+    ),
     folders,
     index,
     generation,
@@ -280,31 +287,31 @@ export function ArtifactsProvider({
   children: ReactNode;
 }) {
   const value = useArtifactsState(props);
-  const { unavailable, current, labels, scopeKey } = value;
+  const { unavailable, current, labels, scopeKey, queries } = value;
+  const denied = isAccessDenied(queries.repo?.error);
   return (
     <Authors>
       <ArtifactsContext.Provider key={scopeKey} value={value}>
         <FinderDraft open={value.finderOpen}>
-          {unavailable ? (
+          {unavailable || denied ? (
             <LayerCard className="overflow-clip">
-              <div role="alert">
-                <ArtifactsEmpty
-                  className="text-center"
-                  icon={<WarningIcon size={32} aria-hidden />}
-                  description={labels.namespaceHint}
-                  title={labels.namespaceUnavailable}
-                  contents={
-                    current && (
-                      <ArtifactsLink
-                        to={null}
-                        button={{ variant: "secondary", size: "sm" }}
-                      >
-                        {labels.backToRepositories}
-                      </ArtifactsLink>
-                    )
-                  }
-                />
-              </div>
+              <ArtifactsErrorState
+                error={
+                  unavailable
+                    ? { code: "FORBIDDEN", message: labels.permissionDenied }
+                    : queries.repo?.error
+                }
+                actions={
+                  current && (
+                    <ArtifactsLink
+                      to={null}
+                      button={{ variant: "secondary", size: "sm" }}
+                    >
+                      {labels.backToRepositories}
+                    </ArtifactsLink>
+                  )
+                }
+              />
             </LayerCard>
           ) : (
             children

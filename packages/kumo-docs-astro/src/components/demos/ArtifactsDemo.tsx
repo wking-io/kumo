@@ -127,7 +127,7 @@ export function ArtifactsHashDemo() {
   const [location, setLocation] = useState<ArtifactsLocation | null>(null);
   const [message, setMessage] = useState("");
   const [repos, setRepos] = useState([
-    { namespace: "alpha", name: "docs" },
+    { namespace: "alpha", name: "guides" },
     { namespace: "beta", name: "docs" },
   ]);
   useEffect(() => {
@@ -143,17 +143,13 @@ export function ArtifactsHashDemo() {
         {...starterLoaders()}
         namespace={["alpha", "beta"]}
         repos={async ({ query }) => ({
-          items: repos.filter(({ name, namespace }) =>
-            [name, namespace].some((value) =>
-              value.toLowerCase().includes(query.toLowerCase()),
-            ),
+          items: repos.filter(({ name }) =>
+            name.toLowerCase().includes(query.toLowerCase()),
           ),
         })}
         repo={async ({ namespace, repo }) => ({ name: repo, namespace })}
         onForkRepo={async (name, source) => {
-          setMessage(
-            `Forked ${source.namespace}/${source.repo} into ${source.namespace}/${name}`,
-          );
+          setMessage(`Forked ${source.repo} into ${name}`);
           setRepos((rows) => [...rows, { name, namespace: source.namespace }]);
           return { name };
         }}
@@ -576,7 +572,7 @@ const FRENCH: Partial<ArtifactsLabels> = {
   loadMore: "Charger plus",
   browseFiles: "Parcourir les fichiers",
   browseFilesAt: (hash) => `Parcourir les fichiers à ${hash}`,
-  allCommits: "Tous les commits",
+  allCommits: "Retour",
   agent: "agent",
   noCommits: "Aucun commit",
   filesChanged: (count, more) =>

@@ -123,16 +123,22 @@ export function ArtifactsRepoContent() {
   const asReadme = Boolean(!location.file && (readme || listing));
   // Search replaces only the file pane so the sidebar remains usable.
   return (
-    <div className="@min-[640px]/artifacts:grid @min-[640px]/artifacts:grid-cols-[auto_minmax(0,1fr)]">
+    <div className="min-h-36 flex-1 @min-[640px]/artifacts:grid @min-[640px]/artifacts:grid-cols-[auto_minmax(0,1fr)] @min-[640px]/artifacts:grid-rows-[minmax(0,1fr)]">
       <TreeColumn current={readme} />
-      <div className="min-w-0">
-        {finderOpen && <ArtifactsFinder />}
+      <div className="h-full min-h-0 min-w-0">
+        {finderOpen && (
+          <ArtifactsFinder className="h-full overflow-auto overscroll-contain" />
+        )}
         {/* Keep media and scroll position when the user cancels search. */}
-        <div hidden={finderOpen}>
+        <div hidden={finderOpen} className="h-full">
           {location.file || asReadme ? (
-            <ArtifactsFileView readme={!location.file} toolbar={false} />
+            <ArtifactsFileView
+              readme={!location.file}
+              toolbar={false}
+              className="h-full"
+            />
           ) : (
-            <ArtifactsFiles />
+            <ArtifactsFiles className="h-full overflow-auto overscroll-contain" />
           )}
         </div>
       </div>
@@ -156,19 +162,14 @@ function TreeColumn({ current }: { current: string | undefined }) {
     return () => observer.disconnect();
   }, []);
   return (
-    <div ref={column} className="@max-[640px]/artifacts:hidden">
+    <div ref={column} className="min-h-0 @max-[640px]/artifacts:hidden">
       {/* Keep the tree mounted so reopening restores expanded folders and scroll. */}
       <div
         id={sidebarId}
         hidden={!sidebarOpen}
         className="h-full w-64 border-r border-kumo-hairline"
       >
-        {visible && (
-          <ArtifactsFileTree
-            current={current}
-            className="sticky top-0 max-h-svh"
-          />
-        )}
+        {visible && <ArtifactsFileTree current={current} className="h-full" />}
       </div>
     </div>
   );
@@ -182,7 +183,8 @@ export function ArtifactsRepoBrowser({
   back = true,
   className,
 }: ArtifactsRepoBrowserProps) {
-  const { queries, location, labels, repoState } = useArtifactsView();
+  const { queries, location, labels, repoState, hasFileSidebar } =
+    useArtifactsView();
   if (!location) return null;
   const beforePush = repoState.isEmptyRepo && location.tab === "files";
   const { repo } = queries;
@@ -190,7 +192,14 @@ export function ArtifactsRepoBrowser({
     <LayerCard
       data-artifacts-part="repo-browser"
       data-tab={location.tab}
-      className={cn("overflow-clip", className)}
+      className={cn(
+        "overflow-clip",
+        // Bound the Files tab even when its host has no explicit height.
+        hasFileSidebar &&
+          !(repo?.error && !repo.data) &&
+          "flex h-[calc(100dvh-1.5rem)] max-h-full flex-col overflow-y-auto @min-[640px]/artifacts:h-[calc(100dvh-3rem)]",
+        className,
+      )}
     >
       {repo?.error && !repo.data ? (
         <ArtifactsErrorState
@@ -280,18 +289,25 @@ function RepoSwitcherItems({
   current: string;
   repos: ReturnType<typeof useRepositories>;
 }) {
-  const { labels, navigate, namespace, namespaces } = useArtifactsView();
+  const { labels, navigate, namespace } = useArtifactsView();
   const items = repos?.data?.items;
   if (!items && !repos?.error) {
     return <DropdownMenu.Item disabled>{labels.loading}</DropdownMenu.Item>;
   }
-  const several = namespaces.length > 1;
   // The open repository is where you are, so it isn't offered.
   const others = (items ?? []).filter(
     (repo) =>
-      repo.name !== current || (several && repo.namespace !== namespace),
+      repo.name !== current ||
+      (repo.namespace !== undefined && repo.namespace !== namespace),
   );
   const shown = others.slice(0, SWITCHER_LIMIT);
+  // Use the same description as the list to distinguish duplicate names.
+  const names = new Set([current]);
+  const duplicates = new Set<string>();
+  for (const { name } of shown) {
+    if (names.has(name)) duplicates.add(name);
+    names.add(name);
+  }
   const more =
     !!repos?.error || others.length > shown.length || repos?.data?.hasMore;
   return (
@@ -303,12 +319,11 @@ function RepoSwitcherItems({
             navigate({ namespace: repo.namespace, repo: repo.name })
           }
         >
-          {/* Name left, namespace right; the name truncates first. */}
-          <span className="flex w-full max-w-80 min-w-0 flex-1 items-baseline justify-between gap-4">
-            <span className="min-w-0 truncate">{repo.name}</span>
-            {several && repo.namespace && (
-              <span className="shrink-0 whitespace-nowrap text-kumo-subtle">
-                {repo.namespace}
+          <span className="grid max-w-80 min-w-0 gap-0.5">
+            <span className="truncate">{repo.name}</span>
+            {duplicates.has(repo.name) && repo.description && (
+              <span className="truncate text-xs text-kumo-subtle">
+                {repo.description}
               </span>
             )}
           </span>
@@ -383,9 +398,13 @@ function RepoDescription({
       <p
         ref={ref}
         id={id}
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- expanded descriptions scroll inside height-constrained panels
+        tabIndex={expanded ? 0 : undefined}
         className={cn(
           "m-0 min-w-0 text-sm text-pretty wrap-anywhere text-kumo-subtle",
-          !expanded && "line-clamp-2",
+          expanded
+            ? "max-h-36 overflow-y-auto focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset"
+            : "line-clamp-2",
           visibility,
         )}
       >
@@ -413,8 +432,7 @@ function RepoDescription({
 
 /**
  * `Repositories / repo` crumbs with the ⋮ menu and Clone on their row, then
- * the name and the description. Below 640px the header omits the namespace
- * and puts actions in a sheet. Folders and
+ * the name and the description. Below 640px the header puts actions in a sheet. Folders and
  * commit views keep the repository description.
  */
 export function ArtifactsRepoHeader({
@@ -880,7 +898,7 @@ export function ArtifactsRefPicker({
           if (next) pick(next.ref);
           setQuery("");
         }}
-        itemToStringLabel={(value: RefChoice) => refLabel(value.ref)}
+        itemToStringLabel={(value: RefChoice) => value.label}
         itemToStringValue={(value: RefChoice) => value.key}
       >
         {compact ? (

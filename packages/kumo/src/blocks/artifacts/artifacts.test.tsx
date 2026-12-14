@@ -201,6 +201,17 @@ const commit = (id: string) => ({
   committedAt: "2026-01-01T00:00:00Z",
 });
 
+const tokenMetadata = (id: string, state: "active" | "revoked") => ({
+  id,
+  state,
+  scope: "read" as const,
+  created_at: "2026-01-01",
+  expires_at: "2027-01-01",
+});
+
+const shownTokenIds = () =>
+  screen.getAllByText(/-token$/).map((el) => el.textContent);
+
 describe("Artifacts", () => {
   it("keeps list and create routes when the repository layout is replaced", async () => {
     await mount(
@@ -457,22 +468,15 @@ describe("Artifacts", () => {
   });
 
   it("collects token pages before sorting and keeps revocation separate", async () => {
-    const make = (id: string, state: "active" | "revoked") => ({
-      id,
-      state,
-      scope: "read" as const,
-      created_at: "2026-01-01",
-      expires_at: "2027-01-01",
-    });
     const load = vi
       .fn()
       .mockResolvedValueOnce({
-        items: [make("old-token", "revoked")],
+        items: [tokenMetadata("old-token", "revoked")],
         hasMore: true,
         cursor: "next",
       })
       .mockResolvedValueOnce({
-        items: [make("active-token", "active")],
+        items: [tokenMetadata("active-token", "active")],
         hasMore: false,
       });
     await mount(
@@ -484,10 +488,7 @@ describe("Artifacts", () => {
       expect.objectContaining({ cursor: "next", offset: 1 }),
       expect.anything(),
     );
-    expect(screen.getAllByText(/-token$/).map((el) => el.textContent)).toEqual([
-      "active-token",
-      "old-token",
-    ]);
+    expect(shownTokenIds()).toEqual(["active-token", "old-token"]);
     expect(screen.queryByRole("button", { name: /Revoke/ })).toBeNull();
   });
   it("stops on a repeated token cursor instead of displaying incomplete results", async () => {
@@ -654,7 +655,9 @@ describe("Artifacts", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Files: src/main.ts" }));
     const sheet = await screen.findByRole("dialog");
-    await within(sheet).findByText(ARTIFACTS_DEFAULT_LABELS.readFileListFailed);
+    await within(sheet).findByRole("heading", {
+      name: ARTIFACTS_DEFAULT_LABELS.readMobileTreeFailed,
+    });
     fireEvent.click(await within(sheet).findByText("other.ts"));
     expect(open).toHaveBeenCalledWith(
       expect.objectContaining({ file: "src/other.ts" }),
@@ -736,7 +739,7 @@ describe("Artifacts", () => {
       screen.getByRole("dialog", { name: "Import repository" }),
     ).toBeTruthy();
     expect(screen.queryByRole("tab", { name: "Empty" })).toBeNull();
-    expect(screen.getByText("beta")).toBeTruthy();
+    expect(screen.queryByText("beta")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(change).toHaveBeenCalledWith(null, { replace: false });
     await rerender(<Artifacts {...props} location={destination} />);
@@ -767,7 +770,9 @@ describe("Artifacts", () => {
       .mockReturnValueOnce(retry);
     await renderBlock({ location: { repo: "site" }, paths, file: read });
     const sidebar = within(screen.getByRole("navigation", { name: "Files" }));
-    await sidebar.findByText(ARTIFACTS_DEFAULT_LABELS.readFileListFailed);
+    await sidebar.findByRole("heading", {
+      name: ARTIFACTS_DEFAULT_LABELS.readFileListFailed,
+    });
     expect(sidebar.getByRole("button", { name: "src" })).toBeTruthy();
     expect(sidebar.getByText("README.md")).toBeTruthy();
     expect(screen.getAllByText("src")).toHaveLength(1);
@@ -777,9 +782,13 @@ describe("Artifacts", () => {
     expect(sidebar.getByRole("button", { name: "src" })).toBeTruthy();
     await act(async () => finish(["README.md", "recovered.txt"]));
     await sidebar.findByText("recovered.txt");
-    expect(
-      sidebar.queryByText(ARTIFACTS_DEFAULT_LABELS.readFileListFailed),
-    ).toBeNull();
+    await waitFor(() =>
+      expect(
+        sidebar.queryByRole("heading", {
+          name: ARTIFACTS_DEFAULT_LABELS.readFileListFailed,
+        }),
+      ).toBeNull(),
+    );
     expect(screen.getByRole("heading", { name: "Site" })).toBe(heading);
     expect(read).toHaveBeenCalledTimes(1);
   });
@@ -800,7 +809,9 @@ describe("Artifacts", () => {
     fireEvent.click(await sidebar.findByRole("button", { name: "notes.txt" }));
     await screen.findByText("Notes");
     expect(
-      sidebar.getByText(ARTIFACTS_DEFAULT_LABELS.readFileListFailed),
+      sidebar.getByRole("heading", {
+        name: ARTIFACTS_DEFAULT_LABELS.readFileListFailed,
+      }),
     ).toBeTruthy();
     expect(sidebar.getByRole("button", { name: "notes.txt" })).toBeTruthy();
   });
@@ -1057,7 +1068,7 @@ describe("Artifacts", () => {
       <Artifacts {...props} namespace="alpha" />,
     );
     expect(load).not.toHaveBeenCalled();
-    expect(screen.getByText("Namespace unavailable")).toBeTruthy();
+    expect(screen.getByText("Permission denied")).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Repository actions" }),
     ).toBeNull();
@@ -1067,7 +1078,7 @@ describe("Artifacts", () => {
       expect.anything(),
     );
     await rerender(<Artifacts {...props} namespace="alpha" />);
-    expect(screen.getByText("Namespace unavailable")).toBeTruthy();
+    expect(screen.getByText("Permission denied")).toBeTruthy();
   });
 
   it("invalidates a composed delete confirmation when the namespace changes", async () => {
@@ -1092,23 +1103,23 @@ describe("Artifacts", () => {
     fireEvent.click(screen.getByText("Remove"));
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.change(within(dialog).getByRole("textbox"), {
-      target: { value: "docs" },
+      target: { value: "wrong" },
     });
-    expect(dialog.textContent).toContain("alpha/docs");
+    expect(dialog.textContent).not.toContain("alpha/");
     expect(dialog.textContent).toContain("Confirmer le nom");
     const button = within(dialog).getByRole("button", {
       name: "Delete repository",
     }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     fireEvent.change(within(dialog).getByRole("textbox"), {
-      target: { value: "alpha/docs" },
+      target: { value: "docs" },
     });
     expect(button.disabled).toBe(false);
     await rerender(view("beta"));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     fireEvent.click(screen.getByText("Remove"));
     const next = await screen.findByRole("alertdialog");
-    expect(next.textContent).toContain("beta/docs");
+    expect(next.textContent).not.toContain("beta/");
     expect((within(next).getByRole("textbox") as HTMLInputElement).value).toBe(
       "",
     );
@@ -1241,6 +1252,58 @@ describe("Artifacts", () => {
       expect(repo).toHaveBeenCalledTimes(1);
     },
   );
+
+  it("keeps stale content on temporary failures but clears it when access is revoked", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const repo = vi
+      .fn()
+      .mockResolvedValueOnce({
+        name: "docs",
+        remote: "https://example.test/docs.git",
+      })
+      .mockRejectedValueOnce(Object.assign(new Error("offline"), { code: 503 }))
+      .mockRejectedValueOnce(
+        Object.assign(new Error("restricted"), { code: 403 }),
+      )
+      .mockRejectedValueOnce(Object.assign(new Error("offline"), { code: 503 }))
+      .mockResolvedValue({ name: "docs" });
+    const readFile = vi.fn(async () => ({
+      path: "README.md",
+      file: { contents: "# Internal notes" },
+    }));
+    await mount(
+      <Artifacts
+        defaultLocation={{ repo: "docs" }}
+        repo={repo}
+        tree={async () => tree}
+        file={readFile}
+        onCreateToken={vi.fn()}
+        refreshInterval={100}
+      />,
+    );
+    expect(screen.getByText("Internal notes")).toBeTruthy();
+    await advance(100);
+    expect(screen.getByText("Internal notes")).toBeTruthy();
+    await advance(100);
+    expect(screen.getByText("Permission denied")).toBeTruthy();
+    expect(screen.queryByText("Internal notes")).toBeNull();
+    expect(screen.queryByText("Clone")).toBeNull();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(
+      screen.getByRole("button", { name: "Back to repositories" }),
+    ).toBeTruthy();
+    const reads = readFile.mock.calls.length;
+    await advance(100);
+    expect(screen.getByText("Permission denied")).toBeTruthy();
+    expect(readFile).toHaveBeenCalledTimes(reads);
+    await advance(100);
+    expect(screen.queryByText("Permission denied")).toBeNull();
+    expect(screen.getByText("Internal notes")).toBeTruthy();
+    expect(readFile.mock.calls.length).toBeGreaterThan(reads);
+  });
 
   it("still retries a temporary error when opening a repository", async () => {
     const repo = vi
@@ -1886,7 +1949,104 @@ describe("Artifacts", () => {
     ).toBeTruthy();
   });
 
-  it("lists several namespaces together, filters by namespace, and switches repo across them", async () => {
+  it("keeps same-name repositories distinct without displaying scope in rows or actions", async () => {
+    const repo = vi.fn(async ({ repo: name }: { repo: string }) => ({ name }));
+    const remove = vi.fn(async () => {});
+    await mount(
+      <Artifacts
+        namespace={["team-a", "team-b"]}
+        repo={repo}
+        onDeleteRepo={remove}
+        repos={async () => ({
+          items: [
+            {
+              namespace: "team-a",
+              name: "docs",
+              description: "Product guides",
+            },
+            { namespace: "team-b", name: "docs", description: "API reference" },
+          ],
+        })}
+      />,
+    );
+    expect(document.body.textContent).not.toMatch(/team-a|team-b|namespace/i);
+    fireEvent.click(screen.getByText("Product guides"));
+    await waitFor(() =>
+      expect(repo).toHaveBeenCalledWith(
+        { namespace: "team-a", repo: "docs" },
+        expect.anything(),
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "docs" }));
+    const otherRepo = await screen.findByRole("menuitem", {
+      name: "docs API reference",
+    });
+    expect(document.body.textContent).not.toMatch(/team-a|team-b|namespace/i);
+    fireEvent.click(otherRepo);
+    await waitFor(() =>
+      expect(repo).toHaveBeenCalledWith(
+        { namespace: "team-b", repo: "docs" },
+        expect.anything(),
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Repository actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Delete/ }));
+    const dialog = within(await screen.findByRole("alertdialog"));
+    expect(document.body.textContent).not.toMatch(/team-a|team-b|namespace/i);
+    fireEvent.change(dialog.getByRole("textbox"), {
+      target: { value: "docs" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Delete repository" }));
+    await waitFor(() =>
+      expect(remove).toHaveBeenCalledWith("docs", {
+        namespace: "team-b",
+        repo: "docs",
+      }),
+    );
+  });
+
+  it.each(["empty", "import"] as const)(
+    "uses the route's hidden scope to %s",
+    async (mode) => {
+      const create = vi.fn(async () => ({ name: "new-site" }));
+      const change = vi.fn();
+      await mount(
+        <Artifacts
+          namespace={["team-a", "team-b"]}
+          onCreateRepo={create}
+          onImportRepo={create}
+          defaultLocation={{ view: "create", mode, namespace: "team-b" }}
+          onLocationChange={change}
+        />,
+      );
+      const form = within(screen.getByRole("dialog"));
+      expect(form.queryByRole("combobox")).toBeNull();
+      expect(document.body.textContent).not.toMatch(/team-a|team-b|namespace/i);
+      if (mode === "import")
+        fireEvent.change(form.getByRole("textbox", { name: /URL/ }), {
+          target: { value: "https://example.test/demo.git" },
+        });
+      fireEvent.change(form.getByRole("textbox", { name: /^Name/ }), {
+        target: { value: "new-site" },
+      });
+      fireEvent.click(
+        form.getByRole("button", {
+          name: mode === "import" ? "Import repository" : "Create repository",
+        }),
+      );
+      await waitFor(() =>
+        expect(create).toHaveBeenCalledWith(
+          expect.objectContaining({ namespace: "team-b", mode }),
+        ),
+      );
+      expect(change).toHaveBeenCalledWith(
+        { repo: "new-site", namespace: "team-b" },
+        { replace: false },
+      );
+    },
+  );
+
+  it("searches repository names across the configured namespaces and switches between them", async () => {
     const loadRepos = vi.fn(
       async ({
         namespaces,
@@ -1896,12 +2056,12 @@ describe("Artifacts", () => {
         query: string;
       }) => ({
         items: namespaces
-          .filter((ns) => ns.includes(query))
           .map((namespace) => ({
             name: `${namespace}-site`,
             namespace,
             last_push_at: null,
-          })),
+          }))
+          .filter(({ name }) => name.includes(query)),
         hasMore: false,
       }),
     );
@@ -1917,13 +2077,13 @@ describe("Artifacts", () => {
       { namespaces: ["acme", "beta"], query: "", offset: 0 },
       expect.anything(),
     );
-    // Each row names its namespace after the repo name.
+    // Only the repository name and its metadata are displayed.
     expect(
       (await screen.findByText("acme-site")).closest("[data-artifacts-row]")
         ?.textContent,
-    ).toMatch(/^acme-siteNamespace acme/);
+    ).toMatch(/^acme-siteNo pushes yet/);
 
-    // The filter matches namespaces as well as names.
+    // Filtering still passes the complete scope to the host loader.
     fireEvent.click(
       screen.getByRole("button", { name: "Search repositories" }),
     );
@@ -2806,9 +2966,7 @@ describe("Artifacts", () => {
           onRevokeToken={vi.fn()}
         />,
       );
-      const ids = () =>
-        screen.getAllByText(/-token$/).map((el) => el.textContent);
-      expect(ids()).toEqual([
+      expect(shownTokenIds()).toEqual([
         "new-token",
         "alpha-token",
         "revoked-token",
@@ -2822,7 +2980,7 @@ describe("Artifacts", () => {
       await waitFor(() =>
         expect(screen.getAllByText("Revoke")).toHaveLength(1),
       );
-      expect(ids()).toEqual([
+      expect(shownTokenIds()).toEqual([
         "alpha-token",
         "revoked-token",
         "new-token",
@@ -3085,10 +3243,10 @@ describe("Artifacts", () => {
       fireEvent.click(more);
       expect(more.getAttribute("aria-busy")).toBe("true");
       const retry = await screen.findByRole("button", {
-        name: "Failed to load. Try again",
+        name: "Failed...try again?",
       });
       expect(retry).toBe(more);
-      expect(retry.querySelector("svg")).toBeNull();
+      expect(retry.querySelector("svg")).not.toBeNull();
       expect(screen.queryByText("History down")).toBeNull();
       expect(screen.getByRole("alert").textContent).toBe(
         "Couldn’t load older commits",
@@ -3109,7 +3267,7 @@ describe("Artifacts", () => {
       );
       await screen.findByText("Commit b");
       expect(screen.getByText("Commit a")).toBeTruthy();
-      expect(screen.queryByText("Failed to load. Try again")).toBeNull();
+      expect(screen.queryByText("Failed...try again?")).toBeNull();
     });
 
     it("loads what the place and mounted parts ask for, with what that requires, and aborts stale calls", async () => {
@@ -3247,7 +3405,7 @@ describe("Artifacts", () => {
         },
         {
           key: "branch:v1",
-          ref: "v1",
+          ref: "refs/heads/v1",
           label: "v1",
           hint: undefined,
           kind: "branch",
@@ -3264,7 +3422,7 @@ describe("Artifacts", () => {
       ]);
       expect(base.groups[1].items.map((item) => [item.ref, item.hint])).toEqual(
         [
-          ["v1", undefined],
+          ["refs/tags/v1", undefined],
           ["v2.0.0", undefined],
         ],
       );
@@ -3308,6 +3466,37 @@ describe("Artifacts", () => {
         label: "abcdef1",
         current: true,
       });
+    });
+
+    it("selects exactly one same-name branch or tag, including when the branch is default", () => {
+      for (const [ref, expected] of [
+        ["", "branch"],
+        ["v1", "branch"],
+        ["refs/heads/v1", "branch"],
+        ["refs/tags/v1", "tag"],
+      ] as const) {
+        const model = buildRefChoices({
+          refs: { ...sampleRefs, defaultBranch: "v1" },
+          ref,
+          query: "v1",
+          labels: ARTIFACTS_DEFAULT_LABELS,
+        });
+        const selected = model.groups
+          .flatMap((group) => group.items)
+          .filter((item) => item.current);
+        expect(selected).toHaveLength(1);
+        expect(selected[0]).toMatchObject({
+          kind: expected,
+          label: "v1",
+          ref: model.currentChoice.ref,
+        });
+        expect(model.currentChoice).toMatchObject({
+          kind: expected,
+          label: "v1",
+        });
+      }
+      expect(refForLocation("refs/heads/v1", "v1")).toBe("");
+      expect(refForLocation("refs/tags/v1", "v1")).toBe("refs/tags/v1");
     });
 
     it("normalizes the default branch and only opens matching options on Enter", async () => {

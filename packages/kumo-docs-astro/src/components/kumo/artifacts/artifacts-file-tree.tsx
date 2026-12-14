@@ -5,12 +5,19 @@ import {
 } from "@phosphor-icons/react";
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
 } from "react";
-import { Button, LayerDialog, cn } from "@cloudflare/kumo";
+import {
+  Button,
+  LayerDialog,
+  Toast,
+  useKumoToastManager,
+  cn,
+} from "@cloudflare/kumo";
 import { ArtifactsFileIcon } from "./artifacts-file-icon";
 import {
   ArtifactsLink,
@@ -25,13 +32,11 @@ import { useCurrentRef } from "./artifacts-refs";
 import {
   ArtifactsFileLabel,
   ArtifactsMatches,
-  ArtifactsErrorState,
   ArtifactsSheetGroup,
   ArtifactsSheetSearch,
   ArtifactsSkeletonText,
   onRowKeyDown,
   resourceState,
-  SHEET_BODY_CLASSES,
   SHEET_ROW_CLASSES,
   SKELETON_WIDTHS,
 } from "./artifacts-shared";
@@ -76,6 +81,8 @@ function folderEntries(
 const TREE_ROW_CLASSES =
   "flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md py-1 pr-2 text-left text-sm text-kumo-default no-underline hover:bg-kumo-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-brand data-current:bg-kumo-tint data-current:font-medium data-shown:bg-kumo-tint data-shown:font-medium";
 
+// A failed index and any failed folders share a single local viewport.
+// Register once per failure so dismissing it survives unrelated tree updates.
 function FileListError({
   title,
   resource,
@@ -83,13 +90,119 @@ function FileListError({
   title: string;
   resource: ArtifactsResource<unknown>;
 }) {
+  const id = useId();
+  const { add, close, update } =
+    Toast.useToastManager<ArtifactsResource<unknown>>();
+  useEffect(() => {
+    const notification = {
+      id,
+      title,
+      variant: "error",
+    } as const;
+    add(notification);
+    return () => close(id);
+  }, [add, close, id, title]);
+  useEffect(() => {
+    update(id, { data: resource });
+  }, [id, resource, update]);
+  return null;
+}
+
+// Toasty's global viewport floats over the page. Compose Kumo's Toast parts
+// here so the actions stay below the scrollable rows, even inside the sheet.
+function FileTreeToasts({
+  sheet = false,
+  hidden = false,
+}: {
+  sheet?: boolean;
+  hidden?: boolean;
+}) {
+  const { labels } = useArtifactsView();
+  const { toasts } = useKumoToastManager();
   return (
-    <ArtifactsErrorState
-      title={title}
-      error={resource.error}
-      onRetry={resource.refetch}
-      retrying={resource.isFetching}
-    />
+    <Toast.Viewport
+      aria-label={labels.fileNotifications}
+      hidden={hidden || !toasts.length}
+      className={cn(
+        "relative isolate shrink-0 outline-none",
+        sheet ? "-mx-1 -mb-1 pt-2" : "px-2.5 pt-2 pb-2.5",
+      )}
+    >
+      {toasts.map((toast) => {
+        const resource: ArtifactsResource<unknown> | undefined = toast.data;
+        const busy = resource?.isFetching;
+        return (
+          <Toast.Root
+            key={toast.id}
+            toast={toast}
+            swipeDirection={["right", "left"]}
+            data-artifacts-part="tree-toast"
+            className={cn(
+              "relative rounded-xl bg-kumo-base bg-clip-padding p-3 shadow-lg ring-[0.3px] outline-none select-none",
+              "[transform:translate3d(var(--toast-swipe-movement-x,0px),0,0)] [transition:opacity_170ms_ease-out,transform_230ms_cubic-bezier(.22,1,.36,1)] data-[ending-style]:[transform:translateY(12px)] data-[ending-style]:opacity-0 data-[starting-style]:[transform:translateY(12px)] data-[starting-style]:opacity-0 data-[swiping]:transition-none motion-reduce:transition-none",
+              "data-[ending-style]:data-[swipe-direction=left]:[transform:translateX(-105%)] data-[ending-style]:data-[swipe-direction=right]:[transform:translateX(105%)]",
+              toast.limited && "hidden",
+              toast.variant === "error" && "ring-kumo-danger",
+              sheet &&
+                "min-[375px]:py-[9px] min-[375px]:pr-2.5 min-[375px]:pl-[13px]",
+            )}
+          >
+            <div className="absolute inset-0 rounded-xl bg-kumo-danger-tint/50" />
+            <Toast.Content
+              className={cn(
+                "isolate flex flex-col gap-2.5",
+                sheet &&
+                  "gap-2 min-[375px]:flex-row min-[375px]:items-center min-[375px]:justify-between min-[375px]:gap-1",
+              )}
+            >
+              <Toast.Title
+                className={cn(
+                  "min-w-0 text-base leading-[19px] font-[520] tracking-[-0.012em] wrap-anywhere text-kumo-danger",
+                  sheet &&
+                    "text-[15px] leading-[21px] min-[375px]:text-base min-[375px]:leading-[18px]",
+                )}
+              />
+              <div
+                className={cn(
+                  "flex shrink-0 items-center justify-end gap-1.5",
+                  sheet && "min-[375px]:gap-1",
+                )}
+              >
+                <Toast.Close
+                  aria-hidden={false}
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className={cn(
+                        "pb-px text-kumo-subtle",
+                        sheet && "min-h-[34px] text-base leading-[1.33333]",
+                      )}
+                    />
+                  }
+                >
+                  {labels.dismiss}
+                </Toast.Close>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className={cn(
+                    "min-w-[74px] justify-center fill-kumo-danger pb-px text-kumo-danger ring-kumo-danger/50 hover:bg-kumo-danger/10 hover:text-kumo-danger! hover:ring-kumo-danger/50! disabled:opacity-70",
+                    sheet &&
+                      "min-h-[34px] min-w-[84px] text-base leading-[1.33333]",
+                  )}
+                  onClick={() => void resource?.refetch?.()}
+                  aria-busy={busy || undefined}
+                  disabled={busy || !resource?.refetch}
+                >
+                  {busy ? labels.retrying : labels.tryAgain}
+                </Button>
+              </div>
+            </Toast.Content>
+          </Toast.Root>
+        );
+      })}
+    </Toast.Viewport>
   );
 }
 
@@ -142,29 +255,41 @@ export function ArtifactsFileTree({
     <nav
       aria-label={labels.files}
       data-artifacts-part="file-tree"
-      aria-busy={Boolean(!paths && !pathIndex?.error) || undefined}
-      className={cn("overflow-y-auto p-1.5", className)}
-    >
-      {pathIndex?.error && (
-        <FileListError title={labels.readFileListFailed} resource={pathIndex} />
+      aria-busy={(!paths && !pathIndex?.error) || undefined}
+      className={cn(
+        "relative flex min-h-0 flex-col overflow-hidden",
+        className,
       )}
-      <ul className="relative m-0 list-none p-0" data-artifacts-rows="">
-        <TreeLevel
-          base=""
-          depth={0}
-          open={open}
-          toggle={toggle}
-          current={current}
-          step={step}
-        />
-      </ul>
+    >
+      <Toast.Provider timeout={0} limit={1}>
+        {pathIndex?.error && (
+          <FileListError
+            title={labels.readFileListFailed}
+            resource={pathIndex}
+          />
+        )}
+        <ul
+          className="relative m-0 min-h-0 flex-1 [scrollbar-width:thin] list-none overflow-auto overscroll-contain p-1.5"
+          data-artifacts-rows=""
+        >
+          <TreeLevel
+            base=""
+            depth={0}
+            open={open}
+            toggle={toggle}
+            current={current}
+            step={step}
+          />
+        </ul>
+        <FileTreeToasts />
+      </Toast.Provider>
     </nav>
   );
 }
 
 /** A deep selection may mount after several independent directory requests. */
 function revealRow(row: HTMLLIElement | null) {
-  const box = row?.closest("nav");
+  const box = row?.closest("[data-artifacts-rows]");
   if (!row || !box) return;
   if (
     row.offsetTop < box.scrollTop ||
@@ -192,14 +317,10 @@ function TreeLevel(state: {
     if (folder?.error) {
       if (folder === queries.tree) return null;
       return (
-        <li>
-          <FileListError
-            title={
-              base ? labels.openFolderFailed(base) : labels.listFilesFailed
-            }
-            resource={folder}
-          />
-        </li>
+        <FileListError
+          title={base ? labels.openFolderFailed(base) : labels.listFilesFailed}
+          resource={folder}
+        />
       );
     }
     if (queries.paths?.error && !folder) return null;
@@ -521,7 +642,7 @@ function FileSheetBody({
   );
 
   return (
-    <div className={SHEET_BODY_CLASSES}>
+    <div className="flex h-[calc(85dvh-8.5rem-env(safe-area-inset-bottom,0px))] min-h-0 flex-col text-pretty [&>*:first-child]:shrink-0">
       <ArtifactsSheetSearch
         value={query}
         onValueChange={setQuery}
@@ -535,66 +656,74 @@ function FileSheetBody({
           }
         }}
       />
-      {pathIndex?.error && !searching && (
-        <FileListError title={labels.readFileListFailed} resource={pathIndex} />
-      )}
-      {!searching && pending && <SheetPath base={base} go={go} />}
-      {pending ?? (
-        <div ref={rows} data-artifacts-rows="">
-          {searching ? (
-            <ArtifactsMatches
-              key={query}
-              query={query}
-              paths={paths}
-              row={(path) => fileRow(path, parentPath(path))}
-            />
-          ) : (
-            <>
-              <ArtifactsSheetGroup title={labels.recentFiles}>
-                {recent.map((path) => fileRow(path, parentPath(path)))}
-              </ArtifactsSheetGroup>
-              <SheetPath base={base} go={go} />
-              {folder?.data?.length === 0 && (
-                <p className="m-0 py-6 text-center text-sm text-kumo-subtle">
-                  {labels.emptyFolder}
-                </p>
-              )}
-              <ul className="m-0 list-none p-0">
-                {folders.map((entry) => (
-                  <li key={`d:${entry}`}>
-                    <button
-                      type="button"
-                      data-artifacts-row=""
-                      onKeyDown={onRowKeyDown}
-                      className={SHEET_ROW_CLASSES}
-                      onClick={() => go(joinPath(base, entry))}
+      <div className="-mx-4 min-h-0 flex-1 [scrollbar-width:none] overflow-auto overscroll-contain px-4">
+        {!searching && pending && <SheetPath base={base} go={go} />}
+        {pending ?? (
+          <div ref={rows} data-artifacts-rows="">
+            {searching ? (
+              <ArtifactsMatches
+                key={query}
+                query={query}
+                paths={paths}
+                row={(path) => fileRow(path, parentPath(path))}
+              />
+            ) : (
+              <>
+                <ArtifactsSheetGroup title={labels.recentFiles}>
+                  {recent.map((path) => fileRow(path, parentPath(path)))}
+                </ArtifactsSheetGroup>
+                <SheetPath base={base} go={go} />
+                {folder?.data?.length === 0 && (
+                  <p className="m-0 py-6 text-center text-sm text-kumo-subtle">
+                    {labels.emptyFolder}
+                  </p>
+                )}
+                <ul className="m-0 list-none p-0">
+                  {folders.map((entry) => (
+                    <li key={`d:${entry}`}>
+                      <button
+                        type="button"
+                        data-artifacts-row=""
+                        onKeyDown={onRowKeyDown}
+                        className={SHEET_ROW_CLASSES}
+                        onClick={() => go(joinPath(base, entry))}
+                      >
+                        <FolderIcon
+                          weight="fill"
+                          className="size-5 shrink-0 text-kumo-brand"
+                        />
+                        <span className="min-w-0 flex-1 truncate">{entry}</span>
+                        <CaretRightIcon className="size-4 shrink-0 text-kumo-subtle" />
+                      </button>
+                    </li>
+                  ))}
+                  {files.map((entry) => fileRow(joinPath(base, entry)))}
+                </ul>
+                {extra > 0 && (
+                  <p className="m-0 py-2 text-xs text-kumo-subtle">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setExpandedFolder(base)}
                     >
-                      <FolderIcon
-                        weight="fill"
-                        className="size-5 shrink-0 text-kumo-brand"
-                      />
-                      <span className="min-w-0 flex-1 truncate">{entry}</span>
-                      <CaretRightIcon className="size-4 shrink-0 text-kumo-subtle" />
-                    </button>
-                  </li>
-                ))}
-                {files.map((entry) => fileRow(joinPath(base, entry)))}
-              </ul>
-              {extra > 0 && (
-                <p className="m-0 py-2 text-xs text-kumo-subtle">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => setExpandedFolder(base)}
-                  >
-                    {labels.showAllEntries(total)}
-                  </Button>
-                </p>
-              )}
-            </>
-          )}
-        </div>
-      )}
+                      {labels.showAllEntries(total)}
+                    </Button>
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      <Toast.Provider timeout={0} limit={1}>
+        {pathIndex?.error && (
+          <FileListError
+            title={labels.readMobileTreeFailed}
+            resource={pathIndex}
+          />
+        )}
+        <FileTreeToasts sheet hidden={searching} />
+      </Toast.Provider>
     </div>
   );
 }

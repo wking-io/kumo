@@ -16,6 +16,7 @@ import type {
 } from "./artifacts-types";
 import {
   findReadme,
+  isAccessDenied,
   joinPath,
   type ArtifactsResolvedLocation,
 } from "./artifacts-utils";
@@ -111,7 +112,7 @@ export function useRepositorySearch(
   useEffect(() => {
     if (!query) {
       setSettled("");
-      return;
+      return undefined;
     }
     const timer = setTimeout(() => setSettled(query), 100);
     return () => clearTimeout(timer);
@@ -255,14 +256,17 @@ function createFolderReader(load: NonNullable<ArtifactsLoaders["tree"]>) {
 /** Share the current revision across the header, tabs and file views. */
 export function useArtifactsData(
   loaders: ArtifactsProps,
-  target: ArtifactsRepoTarget | null,
+  requested: ArtifactsRepoTarget | null,
   location: ArtifactsResolvedLocation | null,
   showIndex: boolean,
   generation: number,
 ) {
+  const repo = useLoader(loaders.repo, requested, generation);
+  // Losing repository access invalidates every dependent request, including
+  // paused tabs. Null keys abort pending reads and discard the folder cache.
+  const target = isAccessDenied(repo?.error) ? null : requested;
   const revision = target && location && { ...target, ref: location.ref };
   const files = location?.tab === "files";
-  const repo = useLoader(loaders.repo, target, generation);
   const refs = useLoader(loaders.refs, target, generation);
   const commits = usePage(
     loaders.commits,
@@ -600,7 +604,7 @@ function useRequest<T>(
       // transition. Keep the previous error and controls mounted on retry.
       if (previous.key === key) {
         setState(
-          previous.failed === mode
+          previous.failed === mode || isAccessDenied(previous.error)
             ? { ...previous, fetching: mode }
             : { key, data, fetching: mode },
         );
@@ -609,8 +613,22 @@ function useRequest<T>(
         const next = await run(controller.signal, mode, data);
         if (!controller.signal.aborted) setState({ key, data: next });
       } catch (cause) {
-        if (!controller.signal.aborted)
-          setState({ key, data, failed: mode, error: toError(cause) });
+        if (!controller.signal.aborted) {
+          // A transient failure after denial cannot confirm restored access.
+          // Keep dependent reads paused until this key succeeds or changes.
+          const error =
+            previous.key === key &&
+            previous.error &&
+            isAccessDenied(previous.error)
+              ? previous.error
+              : toError(cause);
+          setState({
+            key,
+            data: isAccessDenied(error) ? undefined : data,
+            failed: mode,
+            error,
+          });
+        }
       } finally {
         if (pending.current === controller) pending.current = null;
       }

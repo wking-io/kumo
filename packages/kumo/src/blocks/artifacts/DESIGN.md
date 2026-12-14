@@ -23,8 +23,11 @@ authorization again on the server. Open create or import directly when only
 one is available. When both are allowed the header offers a menu and the empty
 state offers two buttons. A stale create link can return to the list.
 
-Use a centered error with a secondary action when there is no content. If a
-refresh fails, keep the rows and show a compact banner. If a continuation fails,
+Use a centered error with a secondary action when there is no content. On a
+temporary refresh failure, keep the rows and show a compact banner. On repository
+access denial, clear cached content and actions and offer only Back to repositories.
+Wait for a successful repository read before resuming dependent reads.
+If a continuation fails,
 retry that page from the pagination button. Translate known error codes to
 user-facing messages and keep raw diagnostics out of the UI.
 
@@ -35,7 +38,12 @@ user-facing messages and keep raw diagnostics out of the UI.
   neither the SDK nor a specific data fetching library.
 - Omit the namespace to use the server default. For a combined list, return a
   namespace on each row. An explicit list of allowed namespaces also limits
-  which routes the browser opens. The server is responsible for authorization.
+  which routes the browser opens. Keep this scope in code. The list, switcher,
+  search field, forms and confirmations show no namespace labels or controls.
+  Supply distinct descriptions for repositories with identical names. The
+  switcher shows these descriptions beside matching names.
+  Create and import use the route's namespace or the first configured one.
+  The server is responsible for authorization.
 - Provide action callbacks according to the current permissions. Creation and
   import are separate capabilities. The optional tokens loader enables the
   Tokens tab. Clone requires a token callback and defaults to read-only scope.
@@ -82,6 +90,9 @@ selected folder's README once for Preview and Code.
 Folder entries supply metadata for the open directory. The sidebar, sheet
 and finder share the complete path index. If the index fails, the user can
 retry while continuing to browse and search using folder requests.
+A persistent Kumo error toast sits below the scrolling tree or phone file
+list. Dismiss leaves the folder links in place. Try again retries the
+failed request and clears the toast on success.
 
 With folder requests alone, expand just the folders on the selected path
 or those the user opens. The first nonempty query reads the remaining
@@ -93,7 +104,8 @@ available. Only complete results can produce a no-match message. Supply
 `paths` for repositories above this limit.
 
 The branch picker filters the available branches, tags and current revision.
-Show names for branches and tags. Only a pinned commit needs a short hash.
+Show names for branches and tags. When names collide, qualify the Git refs in
+the route and loader arguments. Only a pinned commit needs a short hash.
 Enter opens the first result. With no matches the picker stays open and the
 current revision stays selected. Open other commits from the history.
 
@@ -158,15 +170,14 @@ prevent dismissal during submission. Delete uses `LayerDialog.Alert` so
 an outside tap leaves the confirmation open.
 
 Repository and history rows hide dates at these widths. The commit detail
-still shows the date. The list keeps namespace tags visible. The repository
-header omits the namespace on phones. Token rows put the public ID beside the status badge and show
+still shows the date. Token rows put the public ID beside the status badge and show
 access and expiration underneath. To use a friendly name in the future,
 change the label in `TokenSummary` and keep the ID for confirmation and
 revocation. The three-dot button opens a sheet with details
-and a separate confirmation before revocation. The namespace and repository
-stay visible throughout. The Clone description identifies the requested scope.
-Deletion requires the full name shown in the copy control, including the
-namespace when one is configured.
+and a separate confirmation before revocation. The repository name
+stays visible throughout. The Clone description identifies the requested scope.
+Deletion requires the repository name shown in the copy control. The callback
+receives the full scoped target.
 
 Filename labels measure the rendered text and shorten it in the middle
 only when necessary. They reserve space for the extension first, including
@@ -190,6 +201,16 @@ shows up to two folders inline. Deeper paths keep the repository and the
 current file or folder visible. The three-dot ghost button opens a popover
 of parent folders in path order. Each desktop layout remembers its own
 sidebar setting while the browser is mounted.
+
+## File scrolling
+
+The Files tab fits the viewport with room for page padding. A shorter parent
+with a set height bounds the browser. The repository header, tabs and path
+stay visible while the file and the sidebar scroll independently. Source
+lines scroll above the line count and actions. Show all keeps the current
+position and returns keyboard focus to the code. Preview panes accept keyboard
+focus for scrolling. Long expanded descriptions scroll inside the header so
+the collapse button and file pane remain reachable.
 
 ## Limits
 

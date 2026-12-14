@@ -67,7 +67,6 @@ import type { ArtifactsFile, ArtifactsTreeEntry } from "./artifacts-types";
 import {
   baseName,
   countLines,
-  httpsRemote,
   formatBytes,
   joinPath,
   parentPath,
@@ -98,7 +97,8 @@ export function ArtifactsFiles({
   emptyActions,
   className,
 }: ArtifactsFilesProps) {
-  const { queries, location, props, labels, repoState } = useArtifactsView();
+  const { queries, location, props, labels, repoState, canClone } =
+    useArtifactsView();
   const { tree } = queries;
   const [showAll, setShowAll] = useState<string | null>(null);
   const focus = useArrivalFocus(statusOf(tree) !== "loading" || !tree);
@@ -116,7 +116,7 @@ export function ArtifactsFiles({
         icon={<TerminalIcon size={32} />}
         title={labels.emptyRepository}
         description={
-          props.onCreateToken && httpsRemote(queries.repo?.data?.remote)
+          canClone
             ? props.allowWriteTokens
               ? labels.emptyRepositoryHint
               : labels.cloneHint
@@ -790,6 +790,7 @@ function FileViewInner({
   className,
 }: ArtifactsFileViewProps) {
   const { queries, location, labels, navigate, repoState } = useArtifactsView();
+  const codeRef = useRef<HTMLElement>(null);
   const [showAllLines, setShowAllLines] = useState(false);
   const file = asReadme ? repoState.readmePath : location?.file;
   const resource = queries.file;
@@ -905,35 +906,13 @@ function FileViewInner({
           />
         ) : (
           <>
-            {truncated && (
-              <div
-                className={cn(
-                  FOOTER_CLASSES,
-                  "flex-wrap items-center gap-2 text-xs",
-                )}
-              >
-                <span>{labels.showingLines(MAX_LINES, lines.length)}</span>
-                <Button size="sm" onClick={() => setShowAllLines(true)}>
-                  {labels.showAllLines(lines.length)}
-                </Button>
-                {canDownload(data) && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    icon={<DownloadSimpleIcon />}
-                    onClick={() => downloadFile(data)}
-                  >
-                    {labels.download}
-                  </Button>
-                )}
-              </div>
-            )}
             <section
+              ref={codeRef}
               // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
               tabIndex={0}
               data-artifacts-focus=""
               aria-label={labels.contentsOf(name)}
-              className="overflow-auto py-2.5 focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset"
+              className="min-h-0 flex-1 overflow-auto overscroll-contain py-2.5 focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset"
             >
               <FileCode
                 path={path}
@@ -942,6 +921,39 @@ function FileViewInner({
                 truncated={truncated}
               />
             </section>
+            {truncated && (
+              <div
+                className={cn(
+                  FOOTER_CLASSES,
+                  "shrink-0 flex-wrap items-center gap-x-2 gap-y-1 text-center text-xs",
+                )}
+              >
+                <span className="text-kumo-subtle">
+                  {labels.showingLines(MAX_LINES, lines.length)}
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      codeRef.current?.focus({ preventScroll: true });
+                      setShowAllLines(true);
+                    }}
+                  >
+                    {labels.showAllLines(lines.length)}
+                  </Button>
+                  {canDownload(data) && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      icon={<DownloadSimpleIcon />}
+                      onClick={() => downloadFile(data)}
+                    >
+                      {labels.download}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
           </>
         )}
       </>
@@ -950,12 +962,21 @@ function FileViewInner({
   return (
     <div
       {...focus}
+      {...(view === "preview" && {
+        role: "region",
+        "aria-label": labels.contentsOf(name),
+        tabIndex: 0,
+      })}
       data-artifacts-part="file-view"
       data-status={status}
       data-kind={kind}
       data-preview={preview?.id}
       data-view={view}
-      className={cn("outline-none", className)}
+      className={cn(
+        "overflow-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:ring-inset",
+        view === "code" && !largeText && "flex flex-col",
+        className,
+      )}
     >
       {body}
     </div>

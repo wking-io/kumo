@@ -152,8 +152,16 @@ type RepoDialog = "actions" | "clone" | "fork" | "delete";
  * alternate view, Copy path and Download, then Delete.
  */
 export function ArtifactsRepoMenu({ className }: { className?: string }) {
-  const { location, props, labels, queries, toolbarMode, repoState, navigate } =
-    useArtifactsView();
+  const {
+    location,
+    props,
+    labels,
+    queries,
+    toolbarMode,
+    repoState,
+    navigate,
+    canClone,
+  } = useArtifactsView();
   const path = useDisplayedFilePath();
   const [menuOpen, setMenuOpen] = useState(false);
   const [dialog, setDialog] = useState<RepoDialog | null>(null);
@@ -165,9 +173,7 @@ export function ArtifactsRepoMenu({ className }: { className?: string }) {
     else setDialog((current) => (current === "actions" ? null : current));
   }, [mobile]);
   if (!location) return null;
-  const hasClone =
-    !repoState.isEmptyRepo &&
-    Boolean(props.onCreateToken && httpsRemote(queries.repo?.data?.remote));
+  const hasClone = !repoState.isEmptyRepo && canClone;
   const hasDesktopActions = Boolean(
     props.onForkRepo ||
     props.onDeleteRepo ||
@@ -252,7 +258,7 @@ export function ArtifactsRepoMenu({ className }: { className?: string }) {
           </LayerDialog.Body>
         </LayerDialog.Content>
       </LayerDialog>
-      {props.onCreateToken && (
+      {hasClone && (
         <CloneSheet
           open={dialog === "clone"}
           onOpenChange={onOpenChange}
@@ -339,15 +345,14 @@ function RepoActionRows({
     labels,
     navigate,
     repoState: { isEmptyRepo: emptyRepo },
+    canClone: cloneAllowed,
   } = useArtifactsView();
   const path = useDisplayedFilePath();
   const { data: file, alternate } = useFileView(path);
   const { copy, copied, fallback } = useCopyText(path ?? "");
   if (!location) return null;
   const groups: ReactNode[] = [];
-  const canClone =
-    !emptyRepo &&
-    Boolean(props.onCreateToken && httpsRemote(queries.repo?.data?.remote));
+  const canClone = !emptyRepo && cloneAllowed;
   if (canClone || props.onForkRepo || Boolean(props.tokens)) {
     groups.push(
       <ul key="repo" className="m-0 list-none p-0">
@@ -571,7 +576,7 @@ function ForkDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
   );
 }
 
-/** Confirm the full repository identity. Outside clicks cannot dismiss the alert. */
+/** Confirm the name while retaining the full target for deletion. Outside clicks cannot dismiss the alert. */
 function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
   const { location, props, labels, navigate, target } = useArtifactsView();
   const active = useActionLifetime();
@@ -580,9 +585,8 @@ function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const name = location?.repo ?? "";
-  const identity = target?.namespace ? target.namespace + "/" + name : name;
-  const { copy, copied, resetCopy, fallback } = useCopyText(identity);
-  const isConfirmed = confirmationInput === identity && name.length > 0;
+  const { copy, copied, resetCopy, fallback } = useCopyText(name);
+  const isConfirmed = confirmationInput === name && name.length > 0;
 
   const reset = () => {
     setConfirmationInput("");
@@ -642,9 +646,9 @@ function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
               className="flex w-full min-w-0 cursor-pointer items-start gap-2 rounded-md bg-kumo-tint p-2 text-left font-mono text-sm hover:bg-kumo-fill"
               onClick={copy}
               disabled={pending}
-              aria-label={labels.copyToClipboard(identity)}
+              aria-label={labels.copyToClipboard(name)}
             >
-              <span className="min-w-0 flex-1 break-all">{identity}</span>
+              <span className="min-w-0 flex-1 break-all">{name}</span>
               {copied ? (
                 <CheckIcon
                   size={16}
@@ -889,14 +893,14 @@ export function ArtifactsCloneButton({
   label,
   compactOnPhone = false,
 }: ArtifactsCloneButtonProps) {
-  const { queries, location, props, labels, repoState } = useArtifactsView();
+  const { queries, location, props, canClone, labels, repoState } =
+    useArtifactsView();
   const [popover, setPopover] = useState(false);
   const [sheet, setSheet] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  if (!location || !props.onCreateToken) return null;
+  if (!location || !canClone) return null;
   const repo = queries.repo;
   const text = label ?? labels.clone;
-  if (!httpsRemote(repo?.data?.remote)) return null;
   if (repoState.isEmptyRepo)
     return (
       <>

@@ -6,8 +6,6 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   // Shared
   loading: "Loading…",
   somethingWentWrong: "Something went wrong.",
-  namespaceUnavailable: "Namespace unavailable",
-  namespaceHint: "Choose a repository in another namespace.",
   actionUnavailable: "Action unavailable",
   permissionDenied: "Permission denied",
   searchUnavailable: "File search unavailable",
@@ -19,6 +17,7 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   refreshFailed: "Refresh failed",
   searchFailed: "Couldn’t search repositories",
   retryPage: "Failed to load. Try again",
+  retryCommits: "Failed...try again?",
   createFromScratch: "Create from scratch",
   importFromExisting: "Import from existing",
   importExisting: "Import existing",
@@ -33,13 +32,11 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   // Repository list
   repositories: "Repositories",
   newRepository: "New repository",
-  filterByNameOrNamespace: "Search by name or namespace",
   loadRepositoriesFailed: "Couldn’t load repositories",
   loadMoreRepositoriesFailed: "Couldn’t load more repositories",
   noRepositories: "No repositories yet",
   noRepositoriesCanCreate: "Create one or import an existing Git repository.",
-  noRepositoriesHint:
-    "Repositories created in this namespace will show up here.",
+  noRepositoriesHint: "Repositories you can access will appear here.",
   noRepositoryMatches: (query: string) => `No repositories match “${query}”`,
   pushed: (ago: string) => `Pushed ${ago}`,
   noPushes: "No pushes yet",
@@ -65,7 +62,6 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   // Repository header and actions
   switchRepository: "Switch repository",
   allRepositories: "All repositories",
-  namespace: "Namespace",
   repositoryCrumbs: "Repository",
   backToRepositories: "Back to repositories",
   openFailed: (repo: string) => `Couldn’t open ${repo}`,
@@ -188,6 +184,10 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   findFileByName: "Find a file by name",
   cancelSearch: "Cancel search",
   readFileListFailed: "Full file tree unavailable",
+  readMobileTreeFailed: "Full tree unavailable",
+  fileNotifications: "File notifications",
+  dismiss: "Dismiss",
+  retrying: "Retrying…",
   searchTooLarge:
     "This repository is too large to search by folder. Browse files using the file tree.",
   readingFileList: "Reading the file list…",
@@ -206,7 +206,7 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   agent: "Agent",
 
   // One commit
-  allCommits: "All commits",
+  allCommits: "Back",
   loadCommitFailed: "Couldn’t load this commit",
   parentMissing: "parent not stored (shallow import)",
   omittedFiles: (count: number) =>

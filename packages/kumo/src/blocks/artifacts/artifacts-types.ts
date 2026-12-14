@@ -204,7 +204,7 @@ export interface ArtifactsRepoLocation {
 export interface ArtifactsCreateRepoInput {
   /** `"import"` copies an existing HTTPS git remote. */
   mode: "empty" | "import";
-  /** Where to create it: the root's namespace, or the one picked in the form. */
+  /** The host's creation scope. Defaults to the first configured namespace. */
   namespace: string;
   name: string;
   description?: string | undefined;
@@ -401,7 +401,7 @@ export interface ArtifactsRenderCodeInput {
 
 /** Supply the complete read path. Token visibility and writes depend on permissions. */
 export interface ArtifactsLoaders {
-  /** Search names, descriptions and visible namespaces before paginating. */
+  /** Search names and descriptions within the requested namespaces before paginating. */
   repos: ArtifactsListLoader<ArtifactsRepo, ArtifactsReposArgs>;
   /** The open repository. */
   repo: ArtifactsLoader<ArtifactsRepo, ArtifactsRepoTarget>;

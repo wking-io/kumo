@@ -131,7 +131,7 @@ export type ArtifactsTokensProps = { className?: string };
  * Reads `tokens`. The block never shows a token's secret here.
  */
 export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
-  const { queries, props, labels, location, namespace } = useArtifactsView();
+  const { queries, props, labels, location } = useArtifactsView();
   const { onRevokeToken } = props;
   const { tokens } = queries;
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -297,7 +297,7 @@ export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
           </LayerDialog.Title>
           <LayerDialog.Description>
             <span className="block text-pretty wrap-anywhere">
-              {[namespace, location?.repo].filter(Boolean).join("/")}
+              {location?.repo}
             </span>
           </LayerDialog.Description>
           <LayerDialog.Body>

@@ -23,7 +23,6 @@ import {
   Button,
   Input,
   LayerCard,
-  Select,
   LayerDialog,
   DropdownMenu,
   cn,
@@ -50,7 +49,6 @@ import {
   onRowKeyDown,
   ROW_CLASSES,
   SKELETON_WIDTHS,
-  STATIC_BADGE_CLASSES,
   statusOf,
   TITLE_CLASSES,
 } from "./artifacts-shared";
@@ -81,7 +79,6 @@ export function ArtifactsRepoList() {
     ? (createLocation?.mode ?? (props.onCreateRepo ? "empty" : "import"))
     : null;
   const trigger = useRef<HTMLButtonElement>(null);
-  const several = namespaces.length > 1;
   const canCreate = Boolean(props.onCreateRepo || props.onImportRepo);
   const importOnly = !props.onCreateRepo && Boolean(props.onImportRepo);
   const [filter, setFilter] = useState("");
@@ -121,10 +118,10 @@ export function ArtifactsRepoList() {
     () =>
       items?.map((repo) => (
         <li key={JSON.stringify([repo.namespace, repo.name])}>
-          <RepoRow repo={repo} showNamespace={several} />
+          <RepoRow repo={repo} />
         </li>
       )),
-    [items, several],
+    [items],
   );
   const unavailable = !!repos?.error && !items?.length;
   const status = statusOf(repos, () => visible.length === 0);
@@ -255,11 +252,7 @@ export function ArtifactsRepoList() {
               value={filter}
               onValueChange={setFilter}
               label={labels.searchRepositories}
-              placeholder={
-                several
-                  ? labels.filterByNameOrNamespace
-                  : labels.searchRepositories
-              }
+              placeholder={labels.searchRepositories}
               cancelLabel={labels.cancelSearch}
             />
           )}
@@ -354,42 +347,19 @@ function RepoRowSkeleton(index: number) {
   );
 }
 
-/** A repository's namespace as a grey Badge, after its name in a row. */
-function ArtifactsNamespaceBadge({ namespace }: { namespace: string }) {
-  const { labels } = useArtifactsView();
-  return (
-    <Badge variant="secondary" className={`${STATIC_BADGE_CLASSES} shrink-0`}>
-      <span className="sr-only">{labels.namespace} </span>
-      <span className="whitespace-nowrap">{namespace}</span>
-    </Badge>
-  );
-}
-
-function RepoRow({
-  repo,
-  showNamespace,
-}: {
-  repo: ArtifactsRepo;
-  showNamespace: boolean;
-}) {
+function RepoRow({ repo }: { repo: ArtifactsRepo }) {
   const { labels } = useArtifactsView();
   return (
     <ArtifactsLink
       to={{ namespace: repo.namespace, repo: repo.name }}
       data-artifacts-row=""
       onKeyDown={onRowKeyDown}
-      className={`${ROW_CLASSES} ${INTERACTIVE_ROW_CLASSES}`}
+      className={cn(ROW_CLASSES, INTERACTIVE_ROW_CLASSES)}
     >
       {/* Extra room before "Pushed …", so a long name or description never runs into it. */}
       <span className="mr-4 grid min-w-0 flex-1 gap-0.5 @min-[640px]/artifacts:mr-10">
-        {/* One line tall, so a row with a badge is as tall as one without.
-          Name and description stop at a readable width, however wide the row. */}
-        <span className="flex h-lh max-w-xl min-w-0 items-center gap-2">
-          {/* Both truncate when crowded; the badge gives way five times slower. */}
-          <span className="min-w-0 truncate font-medium">{repo.name}</span>
-          {showNamespace && repo.namespace && (
-            <ArtifactsNamespaceBadge namespace={repo.namespace} />
-          )}
+        <span className="max-w-xl min-w-0 truncate font-medium">
+          {repo.name}
         </span>
         {repo.description && (
           <span className="max-w-xl truncate text-xs text-kumo-subtle">
@@ -427,9 +397,7 @@ function ArtifactsCreateRepo({
     useArtifactsView();
   const { onCreateRepo, onImportRepo } = props;
   const submission = useRef<symbol | null>(null);
-  const [namespace, setNamespace] = useState(
-    createLocation?.namespace ?? namespaces[0] ?? "",
-  );
+  const namespace = createLocation?.namespace ?? namespaces[0] ?? "";
   const submitRepo = mode === "import" ? onImportRepo : onCreateRepo;
   const formId = useId();
   const [name, setName] = useState("");
@@ -482,7 +450,8 @@ function ArtifactsCreateRepo({
       });
       if (submission.current !== request) return;
       navigate({
-        ...(namespaces.length > 1 && { namespace }),
+        ...((namespaces.length > 1 ||
+          createLocation?.namespace !== undefined) && { namespace }),
         repo: created.name,
       });
     } catch {
@@ -515,18 +484,6 @@ function ArtifactsCreateRepo({
             onSubmit={submit}
             noValidate
           >
-            {namespaces.length > 1 && (
-              <Select
-                label={labels.namespace}
-                className="w-full"
-                value={namespace}
-                disabled={pending}
-                onValueChange={(value) => {
-                  if (value != null) setNamespace(value);
-                }}
-                items={namespaces.map((ns) => ({ label: ns, value: ns }))}
-              />
-            )}
             {mode === "import" && (
               <>
                 <Input

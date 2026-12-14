@@ -820,9 +820,7 @@ export function createDemoApi({
           (repo) =>
             !term ||
             repo.name.toLowerCase().includes(term) ||
-            repo.description?.toLowerCase().includes(term) ||
-            (namespaces.length > 1 &&
-              repo.namespace?.toLowerCase().includes(term)),
+            repo.description?.toLowerCase().includes(term),
         );
       // Across namespaces, newest push first, as a merged list would come back.
       if (namespaces.length > 1) {
