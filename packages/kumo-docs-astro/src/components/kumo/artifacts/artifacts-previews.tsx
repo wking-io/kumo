@@ -26,7 +26,12 @@ import type {
   ArtifactsPreviewInput,
   ArtifactsPreviewMatch,
 } from "./artifacts-types";
-import { baseName, formatBytes, parentPath } from "./artifacts-utils";
+import {
+  baseName,
+  fileByteSize,
+  formatBytes,
+  parentPath,
+} from "./artifacts-utils";
 
 export type { ArtifactsPreview, ArtifactsPreviewInput, ArtifactsPreviewMatch };
 
@@ -34,12 +39,8 @@ export type { ArtifactsPreview, ArtifactsPreviewInput, ArtifactsPreviewMatch };
 // Size limits and matching
 // =============================================================================
 
-/** Bigger files ask before rendering at all, as the reference did. */
+/** The inline source limit and the default limit for text previews. */
 export const MAX_PREVIEW_BYTES = 1024 * 1024;
-
-export function fileByteSize(file: ArtifactsFile): number {
-  return file.size ?? new Blob([file.file.contents]).size;
-}
 
 export function previewByteLimit(
   preview: ArtifactsPreview | undefined,
@@ -50,15 +51,11 @@ export function previewByteLimit(
   );
 }
 
-export function TooLargeToPreview({
+function TooLargeToPreview({
   size,
   onShowAnyway,
-  actionLabel,
-  onDownload,
 }: {
   size: number;
-  actionLabel?: string;
-  onDownload?: (() => void) | undefined;
   onShowAnyway: () => void;
 }) {
   const labels = useLabels();
@@ -67,16 +64,9 @@ export function TooLargeToPreview({
       icon={<FileIcon size={32} />}
       title={labels.tooLargeToPreview(formatBytes(size))}
       contents={
-        <div className="flex flex-wrap justify-center gap-2">
-          <Button size="sm" onClick={onShowAnyway}>
-            {actionLabel ?? labels.showAnyway}
-          </Button>
-          {onDownload && (
-            <Button size="sm" onClick={onDownload}>
-              {labels.download}
-            </Button>
-          )}
-        </div>
+        <Button size="sm" onClick={onShowAnyway}>
+          {labels.showAnyway}
+        </Button>
       }
     />
   );
@@ -93,13 +83,16 @@ interface PreviewRule {
  * The preview for a file: a name match beats the longest extension match,
  * which beats `test` alone; on a tie the later preview wins. A preview
  * that needs text skips binary files, and one that needs a URL skips files
- * without `url`.
+ * without `url`. While loading, a path alone can predict the text tabs
+ * from a name or extension without calling a consumer's file predicate.
  */
 export function findPreview<P extends PreviewRule>(
   previews: readonly P[],
-  file: ArtifactsFile,
+  file: ArtifactsFile | string,
 ): P | undefined {
-  const name = baseName(file.path).toLowerCase();
+  const name = baseName(
+    typeof file === "string" ? file : file.path,
+  ).toLowerCase();
   // "app.test.ts" → ["test.ts", "ts"], longest first, as Pierre Trees does.
   const segments = name.split(".");
   const extensions = segments
@@ -121,8 +114,12 @@ export function findPreview<P extends PreviewRule>(
       }
     } else if (!test) continue;
     if (score < bestScore) continue;
-    if (preview.needs === "url" ? !file.url : file.isBinary) continue;
-    if (test && !test(file)) continue;
+    if (typeof file === "string") {
+      if (preview.needs === "url" || test) continue;
+    } else {
+      if (preview.needs === "url" ? !file.url : file.isBinary) continue;
+      if (test && !test(file)) continue;
+    }
     best = preview;
     bestScore = score;
   }
@@ -209,7 +206,7 @@ const MarkdownContent = memo(function MarkdownContent({
     return (
       <pre
         className={cn(
-          "m-0 px-4 py-3.5 font-sans text-sm break-words whitespace-pre-wrap text-kumo-default",
+          "m-0 px-4 py-3.5 font-sans text-sm text-pretty break-words whitespace-pre-wrap text-kumo-default",
           className,
         )}
       >
@@ -220,7 +217,7 @@ const MarkdownContent = memo(function MarkdownContent({
   return (
     <article
       className={cn(
-        "min-w-0 px-6 py-5 text-sm leading-relaxed wrap-anywhere text-kumo-default",
+        "min-w-0 px-6 py-5 text-sm leading-relaxed text-pretty wrap-anywhere text-kumo-default",
         className,
       )}
     >
@@ -755,7 +752,7 @@ function JsonNode({
   const shown = entries.slice(0, MAX_JSON_ENTRIES);
   return (
     <details open={depth < 2}>
-      <summary className="cursor-pointer">
+      <summary className="cursor-pointer marker:text-kumo-subtle">
         {label}
         {list ? "[" : "{"}
         <span className="text-kumo-subtle">

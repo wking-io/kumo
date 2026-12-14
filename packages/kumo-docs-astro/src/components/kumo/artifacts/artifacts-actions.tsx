@@ -9,10 +9,10 @@ import {
   TerminalIcon,
   TrashIcon,
   WarningCircleIcon,
-  XIcon,
 } from "@phosphor-icons/react";
 import {
   useEffect,
+  useId,
   useRef,
   useState,
   type FormEvent,
@@ -23,7 +23,6 @@ import {
   Banner,
   Button,
   ClipboardText,
-  Dialog,
   DropdownMenu,
   Input,
   LayerDialog,
@@ -441,10 +440,14 @@ function CloneSheet({ open, onOpenChange, finalFocus }: ActionDialogProps) {
           {labels.cloneTitle(location?.repo ?? "")}
         </LayerDialog.Title>
         <LayerDialog.Description>
-          {labels.cloneDescription(cloneScope(props.allowWriteTokens))}
+          <span className="block text-pretty">
+            {labels.cloneDescription(cloneScope(props.allowWriteTokens))}
+          </span>
         </LayerDialog.Description>
         <LayerDialog.Body>
-          <div className="grid gap-3.5">{open && <CloneBody size="lg" />}</div>
+          <div className="grid gap-3.5 text-pretty">
+            {open && <CloneBody size="lg" />}
+          </div>
         </LayerDialog.Body>
       </LayerDialog.Content>
     </LayerDialog>
@@ -458,46 +461,24 @@ interface ActionDialogProps {
   finalFocus?: RefObject<HTMLElement | null>;
 }
 
-const DIALOG_TITLE_CLASSES = "m-0 text-base font-semibold text-kumo-default";
-
-/** Asks for the fork's name. Its form mounts on open, so the name starts as `<repo>-fork` each time. */
+/** Ask for the new name and restore the suggestion when the dialog closes. */
 function ForkDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
-  const [pending, setPending] = useState(false);
-  return (
-    <Dialog.Root
-      open={open}
-      onOpenChange={(next) => !pending && onOpenChange(next)}
-    >
-      <Dialog className="p-6" finalFocus={finalFocus}>
-        <ForkForm
-          pending={pending}
-          setPending={setPending}
-          close={() => onOpenChange(false)}
-        />
-      </Dialog>
-    </Dialog.Root>
-  );
-}
-
-function ForkForm({
-  pending,
-  setPending,
-  close,
-}: {
-  pending: boolean;
-  setPending: (pending: boolean) => void;
-  close: () => void;
-}) {
   const { location, props, labels, navigate, target } = useArtifactsView();
   const active = useActionLifetime();
+  const formId = useId();
   const source = location?.repo ?? "";
-  const [name, setName] = useState(
-    // Within the limit, still ending in `-fork`.
-    `${source.slice(0, NAME_MAX_LENGTH - "-fork".length)}-fork`,
-  );
+  const suggestion = `${source.slice(0, NAME_MAX_LENGTH - "-fork".length)}-fork`;
+  const [name, setName] = useState(suggestion);
+  const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const valid = NAME_PATTERN.test(name.trim());
   const nameError = name.trim() && !valid ? labels.nameRule : undefined;
+
+  const close = () => {
+    setName(suggestion);
+    setError(undefined);
+    onOpenChange(false);
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -517,46 +498,62 @@ function ForkForm({
   };
 
   return (
-    <form className="grid gap-4" onSubmit={submit}>
-      <Dialog.Title className={DIALOG_TITLE_CLASSES}>
-        {labels.forkTitle(source)}
-      </Dialog.Title>
-      <Input
-        label={labels.forkName}
-        maxLength={NAME_MAX_LENGTH}
-        required
-        spellCheck={false}
-        value={name}
-        {...(nameError && { error: nameError })}
-        onChange={(event) => setName(event.target.value)}
-      />
-      {error && (
-        <Banner variant="error" title={labels.forkFailed} description={error} />
-      )}
-      <div className="flex justify-end gap-2">
-        <Dialog.Close render={<Button disabled={pending} />}>
-          {labels.cancel}
-        </Dialog.Close>
-        <Button
-          type="submit"
-          variant="primary"
-          loading={pending}
-          disabled={!valid}
-        >
-          {labels.forkRepository}
-        </Button>
-      </div>
-    </form>
+    <LayerDialog
+      open={open}
+      dismissDisabled={pending}
+      onOpenChange={(next) => !next && close()}
+    >
+      <LayerDialog.Content size="sm" finalFocus={finalFocus}>
+        <LayerDialog.Title>
+          <span className="line-clamp-2 wrap-anywhere">
+            {labels.forkTitle(source)}
+          </span>
+        </LayerDialog.Title>
+        <LayerDialog.Body>
+          <form
+            id={formId}
+            className="grid gap-4 text-pretty"
+            onSubmit={submit}
+          >
+            <Input
+              label={labels.forkName}
+              maxLength={NAME_MAX_LENGTH}
+              required
+              spellCheck={false}
+              disabled={pending}
+              value={name}
+              {...(nameError && { error: nameError })}
+              onChange={(event) => setName(event.target.value)}
+            />
+            {error && (
+              <Banner
+                variant="error"
+                title={labels.forkFailed}
+                description={error}
+              />
+            )}
+          </form>
+        </LayerDialog.Body>
+        <LayerDialog.Actions dismissLabel={labels.cancel}>
+          <LayerDialog.Action
+            type="submit"
+            form={formId}
+            loading={pending}
+            disabled={!valid || pending}
+          >
+            {labels.forkRepository}
+          </LayerDialog.Action>
+        </LayerDialog.Actions>
+      </LayerDialog.Content>
+    </LayerDialog>
   );
 }
 
-/**
- * Asks to confirm by typing the repository name, aligned with Kumo's
- * DeleteResource block; uses `alertdialog` so an outside click does not close it.
- */
+/** Confirm the full repository identity. Outside clicks cannot dismiss the alert. */
 function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
   const { location, props, labels, navigate, target } = useArtifactsView();
   const active = useActionLifetime();
+  const formId = useId();
   const [confirmationInput, setConfirmationInput] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -590,119 +587,81 @@ function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
   };
 
   return (
-    <Dialog.Root
-      role="alertdialog"
+    <LayerDialog.Alert
       open={open}
+      dismissDisabled={pending}
       onOpenChange={(next) => {
-        if (pending) return;
         if (!next) reset();
         onOpenChange(next);
       }}
     >
-      <Dialog className="p-0" finalFocus={finalFocus}>
-        <div className="flex items-center justify-between gap-2 border-b border-kumo-line px-4 py-3 sm:px-6 sm:py-4">
-          <Dialog.Title className="m-0 min-w-0 truncate text-lg font-semibold text-kumo-default">
-            {labels.deleteRepository}
-          </Dialog.Title>
-          <Dialog.Close
-            render={({
-              "aria-labelledby": _labelledBy,
-              title: _title,
-              ...closeProps
-            }) => (
-              <Button
-                {...closeProps}
-                className={cn(closeProps.className)}
-                variant="ghost"
-                shape="square"
-                size="sm"
-                aria-label={labels.close}
-                disabled={pending}
-              >
-                <XIcon size={18} />
-              </Button>
+      <LayerDialog.Content size="sm" finalFocus={finalFocus}>
+        <LayerDialog.Title>{labels.deleteRepository}</LayerDialog.Title>
+        <LayerDialog.Description>
+          <span className="block text-pretty">{labels.deleteDescription}</span>
+        </LayerDialog.Description>
+        <LayerDialog.Body>
+          {fallback}
+          <form
+            id={formId}
+            onSubmit={remove}
+            className="grid min-w-0 gap-3 text-pretty"
+          >
+            {error && (
+              <Banner
+                icon={<WarningCircleIcon />}
+                variant="error"
+                title={labels.deleteFailed}
+                description={error}
+              />
             )}
-          />
-        </div>
-
-        {fallback}
-        <form onSubmit={remove}>
-          <div className="flex flex-col gap-3 p-4 sm:gap-4 sm:p-6">
-            <div className="flex flex-col gap-2">
-              {error && (
-                <Banner
-                  icon={<WarningCircleIcon />}
-                  variant="error"
-                  title={labels.deleteFailed}
-                  description={error}
+            <button
+              type="button"
+              className="flex w-full min-w-0 cursor-pointer items-start gap-2 rounded-md bg-kumo-tint p-2 text-left font-mono text-sm hover:bg-kumo-fill"
+              onClick={copy}
+              disabled={pending}
+              aria-label={labels.copyToClipboard(identity)}
+            >
+              <span className="min-w-0 flex-1 break-all">{identity}</span>
+              {copied ? (
+                <CheckIcon
+                  size={16}
+                  weight="bold"
+                  className="mt-0.5 shrink-0"
+                />
+              ) : (
+                <CopyIcon
+                  size={16}
+                  className="mt-0.5 shrink-0 text-kumo-subtle group-hover:text-kumo-default"
                 />
               )}
-              <Dialog.Description className="m-0 max-w-prose text-base text-pretty text-kumo-subtle">
-                {labels.deleteDescription}
-              </Dialog.Description>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                className="flex w-full cursor-pointer items-start gap-2 rounded-md bg-kumo-tint p-2 text-left font-mono text-sm hover:bg-kumo-fill"
-                onClick={copy}
-                aria-label={labels.copyToClipboard(identity)}
-              >
-                <span className="min-w-0 flex-1 break-all">{identity}</span>
-                {copied ? (
-                  <CheckIcon
-                    size={16}
-                    weight="bold"
-                    className="mt-0.5 shrink-0"
-                  />
-                ) : (
-                  <CopyIcon
-                    size={16}
-                    weight="bold"
-                    className="mt-0.5 shrink-0 text-kumo-subtle group-hover:text-kumo-default"
-                  />
-                )}
-              </button>
-              <Input
-                label={labels.deleteConfirmLabel}
-                value={confirmationInput}
-                onChange={(event) => setConfirmationInput(event.target.value)}
-                disabled={pending}
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="off"
-                spellCheck={false}
-                className="w-full"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap justify-end gap-2 border-t border-kumo-line px-4 py-3 sm:px-6 sm:py-4">
-            <Dialog.Close
-              render={(closeProps) => (
-                <Button
-                  {...closeProps}
-                  className={cn(closeProps.className)}
-                  variant="secondary"
-                  disabled={pending}
-                >
-                  {labels.cancel}
-                </Button>
-              )}
+            </button>
+            <Input
+              label={labels.deleteConfirmLabel}
+              value={confirmationInput}
+              onChange={(event) => setConfirmationInput(event.target.value)}
+              disabled={pending}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              className="w-full"
             />
-            <Button
-              type="submit"
-              variant="destructive"
-              disabled={!isConfirmed || pending}
-              loading={pending}
-            >
-              {labels.deleteRepository}
-            </Button>
-          </div>
-        </form>
-      </Dialog>
-    </Dialog.Root>
+          </form>
+        </LayerDialog.Body>
+        <LayerDialog.Actions dismissLabel={labels.cancel}>
+          <LayerDialog.Action
+            type="submit"
+            form={formId}
+            variant="destructive"
+            disabled={!isConfirmed || pending}
+            loading={pending}
+          >
+            {labels.deleteRepository}
+          </LayerDialog.Action>
+        </LayerDialog.Actions>
+      </LayerDialog.Content>
+    </LayerDialog.Alert>
   );
 }
 
@@ -962,7 +921,7 @@ export function ArtifactsCloneButton({
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Positioner side="bottom" align="end" sideOffset={6}>
-            <Popover.Popup className="grid w-[min(22rem,calc(100vw-2rem))] gap-3 p-4">
+            <Popover.Popup className="grid w-[min(22rem,calc(100vw-2rem))] gap-3 p-4 text-pretty">
               <div className="grid gap-0.5">
                 <Popover.Title className="m-0 text-sm leading-5 font-semibold text-kumo-default">
                   {labels.cloneTitle(location.repo)}

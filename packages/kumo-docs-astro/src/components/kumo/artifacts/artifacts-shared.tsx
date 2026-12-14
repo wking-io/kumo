@@ -1,4 +1,5 @@
 import {
+  ArrowClockwiseIcon,
   MagnifyingGlassIcon,
   WarningCircleIcon,
   XIcon,
@@ -14,9 +15,10 @@ import {
 import {
   Banner,
   Button,
-  Dialog,
   Empty,
+  Input,
   InputGroup,
+  LayerDialog,
   Loader,
   SkeletonLine,
   cn,
@@ -190,27 +192,29 @@ export function useCopyText(text: string) {
     copy,
     copied: result === "copied",
     resetCopy: () => setResult(undefined),
-    fallback: result === "manual" && (
-      <Dialog.Root open onOpenChange={(open) => !open && setResult(undefined)}>
-        <Dialog className="grid gap-4 p-6" initialFocus={input}>
-          <Dialog.Title className="text-base font-medium">
-            {labels.copyFailed}
-          </Dialog.Title>
-          <input
-            ref={input}
-            aria-label={labels.copyFailed}
-            readOnly
-            value={text}
-            onFocus={(event) => event.currentTarget.select()}
-            className="w-full min-w-0 rounded-md bg-kumo-recessed p-2 font-mono text-sm text-kumo-default"
-          />
-          <Dialog.Close
-            render={<Button type="button" className="justify-self-end" />}
-          >
-            {labels.close}
-          </Dialog.Close>
-        </Dialog>
-      </Dialog.Root>
+    fallback: (
+      <LayerDialog
+        open={result === "manual"}
+        onOpenChange={(open) => !open && setResult(undefined)}
+      >
+        <LayerDialog.Content
+          size="sm"
+          initialFocus={input}
+          closeLabel={labels.close}
+        >
+          <LayerDialog.Title>{labels.copyFailed}</LayerDialog.Title>
+          <LayerDialog.Body>
+            <Input
+              ref={input}
+              aria-label={labels.copyFailed}
+              readOnly
+              value={text}
+              onFocus={(event) => event.currentTarget.select()}
+              className="w-full font-mono"
+            />
+          </LayerDialog.Body>
+        </LayerDialog.Content>
+      </LayerDialog>
     ),
   };
 }
@@ -246,7 +250,7 @@ export function ArtifactsLoading({
   return (
     <output
       className={cn(
-        "flex flex-col items-center gap-2 px-5 py-9 text-sm text-kumo-subtle",
+        "flex flex-col items-center gap-2 px-5 py-9 text-sm text-pretty text-kumo-subtle",
         className,
       )}
     >
@@ -394,7 +398,7 @@ export function ArtifactsErrorBanner({
         icon={<WarningCircleIcon weight="fill" />}
         title={title ?? labels.somethingWentWrong}
         role="alert"
-        className="min-w-0 wrap-anywhere"
+        className="min-w-0 text-pretty wrap-anywhere"
         description={
           <div className="grid min-w-0 gap-2">
             <span>{error?.message || labels.somethingWentWrong}</span>
@@ -428,20 +432,23 @@ export interface ArtifactsEmptyProps {
   className?: string | undefined;
 }
 
-/** An empty state, as a Kumo `Empty`. */
+/** Render empty states directly on the surrounding Artifacts surface. */
 export function ArtifactsEmpty({
   className,
   description,
   ...props
 }: ArtifactsEmptyProps) {
   return (
-    <div className={cn("px-5 py-9", className)}>
-      <Empty
-        size="sm"
-        {...props}
-        {...(description !== undefined && { description })}
-      />
-    </div>
+    <Empty
+      size="sm"
+      className={cn(
+        // Empty balances its description by default.
+        "rounded-none border-0 bg-transparent py-16 text-pretty [&_p]:text-pretty",
+        className,
+      )}
+      {...props}
+      {...(description !== undefined && { description })}
+    />
   );
 }
 
@@ -537,19 +544,31 @@ export function staleListError<T>(
 export function ArtifactsListFooter<T>({
   list,
   title,
+  inlineRetryLabel,
 }: {
   list: ArtifactsLoadedList<T> | undefined;
   title: string;
+  /** Put the failure and retry action in the button instead of a separate message. */
+  inlineRetryLabel?: string;
 }) {
   const labels = useLabels();
   if (!list?.data?.hasMore) return null;
   const error = list.failed === "more" && list.error;
+  const inline = inlineRetryLabel !== undefined;
+  const action = error
+    ? (inlineRetryLabel ?? labels.tryAgain)
+    : labels.loadMore;
   return (
     <div className={cn(FOOTER_CLASSES, "items-start gap-2")}>
-      {error && (
+      {error && inline && !list.isFetching && (
+        <span role="alert" className="sr-only">
+          {title}
+        </span>
+      )}
+      {error && !inline && (
         <div
           role="alert"
-          className="min-w-0 text-sm wrap-anywhere text-kumo-danger"
+          className="min-w-0 text-sm text-pretty wrap-anywhere text-kumo-danger"
         >
           <span className="block font-medium">{title}</span>
           <span>{error.message}</span>
@@ -558,11 +577,13 @@ export function ArtifactsListFooter<T>({
       <Button
         type="button"
         size="sm"
+        variant="secondary"
+        icon={error && inline ? <ArrowClockwiseIcon aria-hidden /> : undefined}
         className="shrink-0"
         loading={Boolean(list.isFetching)}
         onClick={error ? list.retry : list.loadMore}
       >
-        {error ? labels.tryAgain : labels.loadMore}
+        {inline && list.isFetching ? labels.loading : action}
       </Button>
     </div>
   );
@@ -623,7 +644,7 @@ export const SHEET_ROW_CLASSES =
  * description.
  */
 export const SHEET_BODY_CLASSES =
-  "min-h-[calc(85dvh-8.5rem-env(safe-area-inset-bottom,0px))]";
+  "min-h-[calc(85dvh-8.5rem-env(safe-area-inset-bottom,0px))] text-pretty";
 
 /** A titled group of rows in a phone sheet; renders nothing when empty. */
 export function ArtifactsSheetGroup({

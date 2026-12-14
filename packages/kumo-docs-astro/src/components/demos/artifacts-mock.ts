@@ -34,13 +34,20 @@ const PEOPLE = {
   deps: { name: "deps[bot]", email: "deps-bot@example.com" },
 } satisfies Record<string, ArtifactsPerson>;
 
+// A local example logo so the demo shows both agent photos and initials.
+const agentLogo = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="#f97716"/><path d="m9 16 7 17 8-17 8 17 7-17" stroke="white" stroke-linejoin="round" stroke-linecap="round" stroke-width="5" fill="none"/></svg>`;
+
 const AUTHORS: Record<string, ArtifactsAuthor> = {
-  "agent@example.com": { name: "Workers AI agent", agent: true },
+  "agent@example.com": {
+    name: "Workers AI",
+    agent: true,
+    avatarUrl: `data:image/svg+xml;utf8,${encodeURIComponent(agentLogo)}`,
+  },
   "artifacts-ci@example.com": { name: "Artifacts CI", agent: true },
-  "deps-bot@example.com": { name: "Dependency bot", agent: true },
+  "deps-bot@example.com": { name: "Dependency sync", agent: true },
 };
 
-/** `getAuthor` for the demos: agents get a robot and a badge, people their initials. */
+/** Mark known agents locally and leave people for the optional lookup. */
 export const demoGetAuthor = (person: ArtifactsPerson) => AUTHORS[person.email];
 
 /** A made-up photo as an inline SVG, so the demo never fetches an image. */
@@ -445,8 +452,8 @@ interface DemoRepo {
   tags?: string[];
   commits: ArtifactsCommit[];
   tokens: ArtifactsToken[];
-  /** Opening it fails with this message. */
-  fails?: string;
+  /** Visible in the list, but the current token cannot open it. */
+  forbidden?: boolean;
 }
 
 const NOW = Date.now();
@@ -661,7 +668,7 @@ function seedRepos(): Record<string, Record<string, DemoRepo>> {
         "You can see it in the list, but not open it",
         { "README.md": "secret" },
       ),
-      fails: "403 Forbidden: your token can't read locked-repo.",
+      forbidden: true,
     },
   };
   const sites: Record<string, DemoRepo> = {
@@ -786,33 +793,48 @@ export function createDemoApi({
     const repo = ns(namespace)[name];
     if (!repo)
       throw new Error(`404 Not Found: there is no repository named ${name}.`);
-    if (repo.fails) throw new Error(repo.fails);
+    if (repo.forbidden) {
+      throw Object.assign(
+        new Error(`403 Forbidden: your token can't read ${name}.`),
+        { code: "FORBIDDEN" },
+      );
+    }
     return repo;
   };
   return {
     repos: async ({
       namespaces,
       offset,
+      query = "",
     }: {
       namespaces: readonly string[];
       offset: number;
+      query?: string;
     }): Promise<ArtifactsPage<ArtifactsRepo>> => {
       await wait();
       outage();
-      const all = (namespaces.length ? namespaces : [fallback]).flatMap(
-        (name) => Object.values(ns(name)).map((r) => r.info),
-      );
+      const term = query.trim().toLowerCase();
+      const matches = (namespaces.length ? namespaces : [fallback])
+        .flatMap((name) => Object.values(ns(name)).map((r) => r.info))
+        .filter(
+          (repo) =>
+            !term ||
+            repo.name.toLowerCase().includes(term) ||
+            repo.description?.toLowerCase().includes(term) ||
+            (namespaces.length > 1 &&
+              repo.namespace?.toLowerCase().includes(term)),
+        );
       // Across namespaces, newest push first, as a merged list would come back.
       if (namespaces.length > 1) {
-        all.sort((a, b) =>
+        matches.sort((a, b) =>
           (b.last_push_at ?? "").localeCompare(a.last_push_at ?? ""),
         );
       }
-      const page = all.slice(offset, offset + 4);
+      const page = matches.slice(offset, offset + 4);
       return {
         items: page,
-        hasMore: offset + 4 < all.length,
-        totalCount: all.length,
+        hasMore: offset + page.length < matches.length,
+        totalCount: matches.length,
       };
     },
     repo: async ({

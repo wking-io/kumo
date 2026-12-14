@@ -17,7 +17,6 @@ import {
   ArtifactsSkeletonRows,
   ArtifactsSkeletonShape,
   ArtifactsSkeletonText,
-  FOOTER_CLASSES,
   LIST_CLASSES,
   resourceState,
   ROW_CLASSES,
@@ -41,7 +40,7 @@ function tokenTime(value: string) {
 
 const STATE_BADGE = {
   active: "success",
-  expired: "neutral",
+  expired: "warning",
   revoked: "error",
 } as const;
 
@@ -95,10 +94,6 @@ function TokenRowSkeleton(index: number) {
   const delay = index * 0.08;
   return (
     <div className={TOKEN_ROW}>
-      <ArtifactsSkeletonShape
-        className="size-4 rounded-sm @max-[640px]/artifacts:hidden"
-        delay={delay}
-      />
       <span className="grid min-w-0 flex-1 gap-0.5">
         <span className="flex items-center gap-2">
           <ArtifactsSkeletonText
@@ -134,8 +129,8 @@ function TokenRowSkeleton(index: number) {
 export type ArtifactsTokensProps = { className?: string };
 
 /**
- * The repository's tokens, newest first, with Revoke on active ones when the
- * root has `onRevokeToken`. Revoked and expired tokens start hidden.
+ * All repository tokens, active first and newest first within each group.
+ * Only active tokens offer Revoke when the root has `onRevokeToken`.
  * Reads `tokens`. The block never shows a token's secret here.
  */
 export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
@@ -154,13 +149,17 @@ export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
   const pending = Boolean(tokens?.revoking);
   const confirmation = tokens?.revoking ?? confirming;
   const [failure, setFailure] = useState<string>();
-  const [showInactive, setShowInactive] = useState(false);
   const status = statusOf(tokens, (list) => list.length === 0);
   const focus = useArrivalFocus(status !== "loading" || !props.tokens);
 
-  const newestFirst = useMemo(() => {
+  const sortedTokens = useMemo(() => {
     const rows = [...(tokens?.data ?? [])];
-    rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    rows.sort((a, b) => {
+      const aActive = a.state === "active";
+      const bActive = b.state === "active";
+      if (aActive !== bActive) return aActive ? -1 : 1;
+      return Date.parse(b.created_at) - Date.parse(a.created_at);
+    });
     return rows;
   }, [tokens?.data]);
 
@@ -187,24 +186,6 @@ export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
     configured: Boolean(props.tokens),
   });
   if (!body && tokens?.data) {
-    const inactive = newestFirst.filter((t) => t.state !== "active").length;
-    const visible = showInactive
-      ? newestFirst
-      : newestFirst.filter((t) => t.state === "active");
-    const toggle = inactive > 0 && (
-      <div className={FOOTER_CLASSES}>
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-expanded={showInactive}
-          onClick={() => setShowInactive((shown) => !shown)}
-        >
-          {showInactive
-            ? labels.hideInactive(inactive)
-            : labels.showInactive(inactive)}
-        </Button>
-      </div>
-    );
     body = (
       <>
         {staleError(tokens, labels.loadTokensFailed)}
@@ -214,18 +195,17 @@ export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
             error={{ message: failure }}
           />
         )}
-        {visible.length === 0 ? (
+        {sortedTokens.length === 0 ? (
           <ArtifactsEmpty
             icon={<LockSimpleIcon size={32} />}
-            title={inactive ? labels.noActiveTokens : labels.noTokens}
+            title={labels.noTokens}
             description={labels.noTokensHint}
           />
         ) : (
           <ul className={LIST_CLASSES}>
-            {visible.map((token) => (
+            {sortedTokens.map((token) => (
               <li key={token.id}>
                 <div className={TOKEN_ROW} data-state={token.state}>
-                  <LockSimpleIcon className="size-4 shrink-0 text-kumo-subtle @max-[640px]/artifacts:hidden" />
                   <TokenSummary token={token} />
                   {token.state === "active" && onRevokeToken && (
                     <>
@@ -292,7 +272,6 @@ export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
             ))}
           </ul>
         )}
-        {toggle}
       </>
     );
   }
@@ -324,14 +303,14 @@ export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
             {confirmation ? labels.revokeTokenTitle : labels.tokenActions}
           </LayerDialog.Title>
           <LayerDialog.Description>
-            <span className="wrap-anywhere">
+            <span className="block text-pretty wrap-anywhere">
               {[namespace, location?.repo].filter(Boolean).join("/")}
             </span>
           </LayerDialog.Description>
           <LayerDialog.Body>
             {selected && (
               <>
-                <div className="grid gap-1 text-sm text-kumo-subtle">
+                <div className="grid gap-1 text-sm text-pretty text-kumo-subtle">
                   <span className="font-mono wrap-anywhere text-kumo-default">
                     {selected.id}
                   </span>
@@ -343,7 +322,10 @@ export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
                   <span>{labels.expires(tokenTime(selected.expires_at))}</span>
                 </div>
                 {confirmation ? (
-                  <p aria-live="polite" className="mt-3 mb-0 text-sm">
+                  <p
+                    aria-live="polite"
+                    className="mt-3 mb-0 text-sm text-pretty"
+                  >
                     {labels.revokeTokenHint}
                   </p>
                 ) : (

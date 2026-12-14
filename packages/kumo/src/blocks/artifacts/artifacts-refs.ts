@@ -8,14 +8,14 @@ import type {
 } from "./artifacts-types";
 import { refLabel, shortHash } from "./artifacts-utils";
 
-export type RefChoiceKind = "branch" | "tag" | "commit" | "goTo";
+export type RefChoiceKind = "branch" | "tag" | "commit";
 
 export interface RefChoice {
   /** Unique key within the picker list (e.g. `branch:main`, `tag:v1.0.0`). */
   key: string;
   /** Branch name, tag name, or commit hash to navigate to. */
   ref: string;
-  /** Display text (shortened commit hash, ref name, or `Go to "…"`). */
+  /** Display text (shortened commit hash or ref name). */
   label: string;
   /** Secondary hint (e.g. `Default · abc1234`, `abc1234`). */
   hint?: string | undefined;
@@ -25,7 +25,7 @@ export interface RefChoice {
 }
 
 export interface RefChoiceGroup {
-  kind: "branches" | "tags" | "commit" | "goTo";
+  kind: "branches" | "tags" | "commit";
   /** Group heading shown in both desktop `Combobox` and phone `LayerDialog`. */
   value: string;
   items: RefChoice[];
@@ -33,7 +33,7 @@ export interface RefChoiceGroup {
 
 export type RefChoiceLabels = Pick<
   ArtifactsLabels,
-  "branches" | "tags" | "commitRef" | "goTo" | "goToRef" | "defaultBranch"
+  "branches" | "tags" | "commitRef" | "defaultBranch"
 >;
 
 export interface RefChoicesInput {
@@ -70,9 +70,8 @@ function hintForRef(
 }
 
 /**
- * Turns `refs`, `repo`, the current `location.ref`, and the typed `query` into
- * filtered groups, per-item commit-hash hints, and an arbitrary-ref `goTo`
- * choice. Shared by desktop `ArtifactsRefPicker` and phone `ArtifactsBranchSheet`.
+ * Filter the available branches, tags and current revision for both pickers.
+ * The query itself is never a navigation target.
  */
 export function buildRefChoices({
   refs,
@@ -91,8 +90,7 @@ export function buildRefChoices({
     [...branches, ...tags].map((item) => item.name),
   );
 
-  const typed = query.trim();
-  const lower = typed.toLowerCase();
+  const lower = query.trim().toLowerCase();
   const matches = (name: string) =>
     !lower || name.toLowerCase().includes(lower);
 
@@ -144,22 +142,6 @@ export function buildRefChoices({
           label: refLabel(current),
           kind: "commit",
           current: true,
-        },
-      ],
-    });
-  }
-  // Anything typed can be opened: a commit hash, or a ref not listed.
-  if (typed && !known.has(typed) && typed !== current) {
-    groups.push({
-      kind: "goTo",
-      value: labels.goTo,
-      items: [
-        {
-          key: `goTo:${typed}`,
-          ref: typed,
-          label: labels.goToRef(refLabel(typed)),
-          kind: "goTo",
-          current: false,
         },
       ],
     });

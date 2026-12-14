@@ -279,7 +279,7 @@ describe("Artifacts", () => {
     );
   });
 
-  it("qualifies a miss until the last page of repositories", async () => {
+  it("never offers unfiltered pages while filtering loaded repositories", async () => {
     await mount(
       <Artifacts
         repos={async ({ offset }) => ({
@@ -291,13 +291,143 @@ describe("Artifacts", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Filter repositories" }),
     );
-    fireEvent.change(screen.getByRole("searchbox"), {
-      target: { value: "missing" },
-    });
-    expect(screen.getByText(/in loaded repositories/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
-    await screen.findByText(/No repositories match/);
+    const field = screen.getByRole("searchbox");
+    fireEvent.change(field, { target: { value: "a" } });
+    expect(screen.getByText("a")).toBeTruthy();
     expect(screen.queryByText("Load more")).toBeNull();
+    fireEvent.change(field, { target: { value: "missing" } });
+    expect(screen.getByText(/in loaded repositories/)).toBeTruthy();
+    expect(screen.queryByText("Load more")).toBeNull();
+    fireEvent.change(field, { target: { value: " " } });
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText("b");
+    fireEvent.change(field, { target: { value: "missing" } });
+    expect(screen.getByText(/No repositories match/)).toBeTruthy();
+    expect(screen.queryByText("Load more")).toBeNull();
+  });
+
+  it("pages only matching repositories and restores the list cursor after clearing search", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce({
+        items: [{ name: "home" }],
+        hasMore: true,
+        cursor: "all",
+      })
+      .mockResolvedValueOnce({ items: [{ name: "other" }], hasMore: false });
+    const search = vi
+      .fn()
+      .mockResolvedValueOnce({
+        items: [{ name: "docs" }],
+        hasMore: true,
+        cursor: "matches",
+        totalCount: 2,
+      })
+      .mockResolvedValueOnce({
+        items: [{ name: "docs-site" }],
+        hasMore: false,
+        totalCount: 2,
+      })
+      .mockResolvedValueOnce({ items: [], hasMore: false, totalCount: 0 })
+      .mockResolvedValueOnce({
+        items: [{ name: "site" }],
+        hasMore: false,
+        totalCount: 1,
+      });
+    await mount(
+      <Artifacts namespace="team" repos={list} searchRepos={search} />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filter repositories" }),
+    );
+    const field = screen.getByRole("searchbox");
+    const type = (value: string) =>
+      fireEvent.change(field, { target: { value } });
+    type("doc");
+    type("  docs ");
+    expect(search).not.toHaveBeenCalled();
+    expect(screen.queryByText("Load more")).toBeNull();
+    await advance(250);
+    expect(search).toHaveBeenCalledOnce();
+    expect(search).toHaveBeenCalledWith(
+      { namespaces: ["team"], query: "docs", offset: 0, cursor: undefined },
+      expect.anything(),
+    );
+    expect(screen.queryByText("home")).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByText("Load more"));
+    });
+    expect(search).toHaveBeenLastCalledWith(
+      { namespaces: ["team"], query: "docs", offset: 1, cursor: "matches" },
+      expect.anything(),
+    );
+    expect(screen.getByText("docs")).toBeTruthy();
+    expect(screen.getByText("docs-site")).toBeTruthy();
+    expect(screen.queryByText("Load more")).toBeNull();
+    type("missing");
+    await advance(250);
+    expect(search).toHaveBeenLastCalledWith(
+      { namespaces: ["team"], query: "missing", offset: 0, cursor: undefined },
+      expect.anything(),
+    );
+    expect(screen.getByText("No repositories match “missing”")).toBeTruthy();
+    expect(screen.queryByText("No repositories yet")).toBeNull();
+    expect(screen.queryByText("Load more")).toBeNull();
+    expect(screen.getByRole("searchbox")).toBe(field);
+    type("site");
+    await advance(250);
+    expect(screen.getByText("site")).toBeTruthy();
+    expect(screen.queryByText("Load more")).toBeNull();
+    type("");
+    expect(screen.getByText("home")).toBeTruthy();
+    expect(list).toHaveBeenCalledOnce();
+    await act(async () => {
+      fireEvent.click(screen.getByText("Load more"));
+    });
+    expect(list).toHaveBeenLastCalledWith(
+      { namespaces: ["team"], offset: 1, cursor: "all" },
+      expect.anything(),
+    );
+  });
+
+  it("cancels stale repository searches before they can restore a footer over an empty result", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    let finish!: (page: typeof repos) => void;
+    const search = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<typeof repos>((resolve) => {
+            finish = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({ items: [], hasMore: true });
+    await mount(
+      <Artifacts
+        repos={async () => ({ ...repos, hasMore: true })}
+        searchRepos={search}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filter repositories" }),
+    );
+    const field = screen.getByRole("searchbox");
+    fireEvent.change(field, { target: { value: "site" } });
+    await advance(250);
+    fireEvent.change(field, { target: { value: "sites" } });
+    expect(search.mock.calls[0]![1].signal.aborted).toBe(true);
+    await advance(250);
+    await act(async () => finish(repos));
+    expect(screen.getByText("No repositories match “sites”")).toBeTruthy();
+    expect(screen.queryByText("Load more")).toBeNull();
+    expect(screen.queryByText("site")).toBeNull();
   });
 
   it("keeps revocation on its original row through the follow-up token load", async () => {
@@ -375,7 +505,7 @@ describe("Artifacts", () => {
         (within(dialog).getByRole("textbox") as HTMLInputElement).value,
       ).toBe("src/hello.txt");
       fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     },
   );
 
@@ -581,7 +711,7 @@ describe("Artifacts", () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
-  it("navigates with folder links when the full index is unavailable", async () => {
+  it("expands folders in place when the full index is unavailable", async () => {
     await renderBlock({
       defaultLocation: { repo: "site" },
       paths: async () => {
@@ -704,7 +834,11 @@ describe("Artifacts", () => {
     ).toBeTruthy();
     await rerender(view("beta"));
     expect(screen.queryByText("alpha data")).toBeNull();
-    expect(screen.queryByRole("button", { name: "File actions" })).toBeNull();
+    const trigger = screen.getByRole("button", { name: "File actions" });
+    expect(trigger.getAttribute("aria-disabled")).toBe("true");
+    expect(trigger.getAttribute("aria-busy")).toBe("true");
+    fireEvent.click(trigger);
+    expect(screen.queryByRole("menu")).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Download" })).toBeNull();
     await act(async () =>
       finish({ path: "notes.txt", file: { contents: "beta data" } }),
@@ -906,18 +1040,22 @@ describe("Artifacts", () => {
 
   it("shows only the controlled location", async () => {
     const onLocationChange = vi.fn();
-    const { rerender } = await renderBlock({
+    const { rerender, container } = await renderBlock({
+      tree: async ({ path }) => (path ? [] : tree),
       location: { repo: "site" },
       onLocationChange,
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /src/ }));
+    const sidebar = within(screen.getByRole("navigation", { name: "Files" }));
+    fireEvent.click(sidebar.getByRole("button", { name: "src" }));
+    expect(onLocationChange).not.toHaveBeenCalled();
+    fireEvent.click(sidebar.getByRole("button", { name: "README.md" }));
     expect(onLocationChange).toHaveBeenCalledWith(
-      { repo: "site", ref: "", path: "src" },
+      { repo: "site", ref: "", file: "README.md" },
       { replace: false },
     );
     // Still the root folder until the parent passes the new location.
-    expect(screen.getByRole("button", { name: /README\.md/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Site" })).toBeTruthy();
 
     await rerender(
       <Artifacts
@@ -927,7 +1065,7 @@ describe("Artifacts", () => {
         location={{ repo: "site", path: "src" }}
       />,
     );
-    expect(screen.getByText("This folder is empty")).toBeTruthy();
+    expect(within(container).getByText("This folder is empty")).toBeTruthy();
   });
 
   it("renders links through LinkProvider with getHref, and leaves modified clicks to the browser", async () => {
@@ -987,6 +1125,46 @@ describe("Artifacts", () => {
     expect(loadFile).toHaveBeenCalledTimes(2);
   });
 
+  it.each(["FORBIDDEN", 403, "403"])(
+    "offers only Back to repositories when opening a repo fails with %s",
+    async (code) => {
+      const repo = vi.fn().mockRejectedValue(
+        Object.assign(new Error("You cannot read this repository."), {
+          code,
+        }),
+      );
+      await renderBlock({
+        defaultLocation: { repo: "locked" },
+        repo,
+        getHref: (next) => "#" + formatLocation(next),
+      });
+      const banner = within(await screen.findByRole("alert"));
+      const back = banner.getByRole("link", { name: "Back to repositories" });
+      expect(banner.getAllByRole("link")).toHaveLength(1);
+      expect(banner.queryByRole("button")).toBeNull();
+      fireEvent.click(back);
+      await screen.findByRole("heading", { name: /Repositories/ });
+      expect(repo).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("still retries a temporary error when opening a repository", async () => {
+    const repo = vi
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(new Error("Service unavailable"), { code: 503 }),
+      )
+      .mockResolvedValue({ name: "site" });
+    await renderBlock({ defaultLocation: { repo: "site" }, repo });
+    const banner = within(await screen.findByRole("alert"));
+    expect(
+      banner.getByRole("button", { name: "Back to repositories" }),
+    ).toBeTruthy();
+    fireEvent.click(banner.getByRole("button", { name: "Try again" }));
+    await screen.findByRole("heading", { name: "Site" });
+    expect(repo).toHaveBeenCalledTimes(2);
+  });
+
   it("shows a loader error and an empty list after retry", async () => {
     const listRepos = vi
       .fn()
@@ -1018,6 +1196,168 @@ describe("Artifacts", () => {
       expect.anything(),
     );
     await screen.findByText("Commit b");
+  });
+
+  it.each(["folders", "paths", "both", "failed index"])(
+    "uses the same README, tree and search for %s",
+    async (source) => {
+      const list = vi.fn(async ({ path }: { path: string }) =>
+        path === "" ? tree : [{ name: "nested.ts", type: "blob" as const }],
+      );
+      const index = vi.fn(async () => {
+        if (source === "failed index") throw new Error("Unavailable");
+        return ["src/nested.ts", "README.md"];
+      });
+      await mount(
+        <Artifacts
+          defaultLocation={{ repo: "site" }}
+          tree={source === "paths" ? undefined : list}
+          paths={source === "folders" ? undefined : index}
+          file={async ({ path }) =>
+            path === "README.md"
+              ? file
+              : { path, file: { contents: "nested file" } }
+          }
+        />,
+      );
+      expect(screen.getByRole("heading", { name: "Site" })).toBeTruthy();
+      expect(screen.getByRole("tab", { name: "Code" })).toBeTruthy();
+      const sidebar = within(screen.getByRole("navigation", { name: "Files" }));
+      expect(
+        sidebar.getByText("README.md").closest("[data-shown]"),
+      ).toBeTruthy();
+      expect(
+        sidebar
+          .getByRole("button", { name: "src" })
+          .getAttribute("aria-expanded"),
+      ).toBe("false");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Find a file by name" }),
+      );
+      const search = screen.getByRole("searchbox");
+      expect(list).toHaveBeenCalledTimes(source === "paths" ? 0 : 1);
+      fireEvent.change(search, { target: { value: "nested" } });
+      await screen.findByText("nested.ts");
+      fireEvent.change(search, { target: { value: "src nest" } });
+      fireEvent.keyDown(search, { key: "Enter" });
+      await screen.findByRole("region", { name: "Contents of nested.ts" });
+      expect(await sidebar.findByText("nested.ts")).toBeTruthy();
+      expect(list).toHaveBeenCalledTimes(
+        source === "paths" ? 0 : source === "both" ? 1 : 2,
+      );
+    },
+  );
+
+  it("cancels a recursive search and discards results from a previous revision", async () => {
+    let signal: AbortSignal | undefined;
+    const view = (branch: string) => (
+      <Artifacts
+        location={{ repo: "site", ref: branch }}
+        tree={async ({ path, ref }, options) => {
+          if (!path) return tree;
+          if (ref === "old") {
+            signal = options.signal;
+            return new Promise<never>(() => {});
+          }
+          return [{ type: "blob", name: ref + ".ts" }];
+        }}
+        file={async () => file}
+      />
+    );
+    const { rerender, container } = await mount(view("old"));
+    const search = () => {
+      const browser = within(container);
+      fireEvent.click(
+        browser.getByRole("button", { name: "Find a file by name" }),
+      );
+      fireEvent.change(screen.getByRole("searchbox"), {
+        target: { value: ".ts" },
+      });
+    };
+    search();
+    await waitFor(() => expect(signal?.aborted).toBe(false));
+    await rerender(view("new"));
+    expect(signal?.aborted).toBe(true);
+    search();
+    await screen.findByText("new.ts");
+    await rerender(view("other"));
+    search();
+    await screen.findByText("other.ts");
+    expect(screen.queryByText("new.ts")).toBeNull();
+  });
+
+  it("shares a slow folder read and cancels only after both consumers leave", async () => {
+    let signal: AbortSignal | undefined;
+    const listing = vi.fn<NonNullable<ArtifactsProps["tree"]>>(
+      async ({ path }, options) => {
+        if (!path) return tree;
+        signal = options.signal;
+        return new Promise<never>(() => {});
+      },
+    );
+    await renderBlock({ location: { repo: "site" }, tree: listing });
+    const folder = screen.getByRole("button", { name: "src" });
+    fireEvent.click(folder);
+    await waitFor(() => expect(signal?.aborted).toBe(false));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Find a file by name" }),
+    );
+    await act(async () => {
+      fireEvent.change(screen.getByRole("searchbox"), {
+        target: { value: "nested" },
+      });
+    });
+    expect(listing).toHaveBeenCalledTimes(2);
+    fireEvent.click(folder);
+    expect(signal?.aborted).toBe(false);
+    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("does not start hundreds of requests or report no matches for an oversized folder search", async () => {
+    const root = [
+      ...tree,
+      ...Array.from({ length: 256 }, (_, i) => ({
+        type: "tree" as const,
+        name: "dir" + i,
+      })),
+    ];
+    const list = vi.fn(async () => root);
+    await renderBlock({ location: { repo: "site" }, tree: list });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Find a file by name" }),
+    );
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "nested" },
+    });
+    await screen.findByText(ARTIFACTS_DEFAULT_LABELS.searchTooLarge);
+    expect(screen.queryByText(/No file matches/)).toBeNull();
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports an incomplete search and retries failed folders without losing the preview", async () => {
+    let offline = true;
+    await renderBlock({
+      defaultLocation: { repo: "site" },
+      tree: async ({ path }) => {
+        if (!path) return tree;
+        if (offline) throw new Error("Could not read src");
+        return [{ type: "blob", name: "nested.ts" }];
+      },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Find a file by name" }),
+    );
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "nested" },
+    });
+    await screen.findByText("Could not read src");
+    expect(screen.queryByText(/No file matches/)).toBeNull();
+    offline = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("nested.ts");
+    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
+    expect(screen.getByRole("heading", { name: "Site" })).toBeTruthy();
   });
 
   it("finds a file by name and opens the best match on Enter", async () => {
@@ -1066,9 +1406,10 @@ describe("Artifacts", () => {
 
   it("moves focus down the list with Arrow Down", async () => {
     await renderBlock({ location: { repo: "site" } });
+    const sidebar = within(screen.getByRole("navigation", { name: "Files" }));
     const rows = [
-      screen.getByRole("button", { name: /src/ }),
-      screen.getByRole("button", { name: /README\.md/ }),
+      sidebar.getByRole("button", { name: "src" }),
+      sidebar.getByRole("button", { name: "README.md" }),
     ];
     rows[0].focus();
     fireEvent.keyDown(rows[0], { key: "ArrowDown" });
@@ -1122,7 +1463,7 @@ describe("Artifacts", () => {
         location={{ repo: "site", tab: "commits", commit: "a".repeat(40) }}
       />,
     );
-    // No `paths`: no Find a file. No `tokens`: no Tokens tab.
+    // The commit tab has no file search. No `tokens`: no Tokens tab.
     expect(screen.queryByRole("button", { name: "Find a file" })).toBeNull();
     expect(screen.queryByRole("tab", { name: /Tokens/ })).toBeNull();
     // No `commit`: the commit comes from the loaded history.
@@ -1260,7 +1601,9 @@ describe("Artifacts", () => {
     expect(fileViewAfter).toBe(fileViewBefore);
     expect(fileViewAfter?.getAttribute("data-view")).toBe("code");
     expect(fileViewAfter?.getAttribute("data-status")).toBe("ready");
-    expect(screen.getByText("# Hello")).toBeTruthy();
+    expect(fileViewAfter?.querySelector("code")?.textContent).toBe(
+      readmeData.file.contents,
+    );
   });
 
   it("on phones, changes file from a sheet that names the open file", async () => {
@@ -1512,9 +1855,9 @@ describe("Artifacts", () => {
     const paths = vi.fn(async ({ ref }: { ref: string }) => [
       ref === "next" ? "new.txt" : "old.txt",
     ]);
-    const view = (ref: string) => (
+    const view = (branch: string) => (
       <Artifacts
-        location={{ repo: "site", ref }}
+        location={{ repo: "site", ref: branch }}
         tree={async () => tree}
         paths={paths}
       />
@@ -1540,7 +1883,11 @@ describe("Artifacts", () => {
     await screen.findByRole("button", { name: "new.txt" });
     expect(paths).toHaveBeenCalledTimes(2);
     expect(screen.queryByText("old.txt")).toBeNull();
-    expect(screen.queryByRole("button", { name: /file sidebar/ })).toBeNull();
+    const toggle = screen.getByRole("button", { name: "Expand file sidebar" });
+    fireEvent.click(toggle);
+    expect(screen.getByRole("navigation", { name: "Files" })).toBeTruthy();
+    expect(screen.getByRole<HTMLInputElement>("searchbox").value).toBe("txt");
+    expect(paths).toHaveBeenCalledTimes(2);
   });
 
   it("switches files from the tree, keeping focus there", async () => {
@@ -1598,6 +1945,20 @@ describe("Artifacts", () => {
     expect(pick("logo.png")).toBe("sniff");
     expect(pick("logo.png", { url: "/raw/logo.png" })).toBe("png");
     expect(pick("data.json", { isBinary: true })).toBeUndefined();
+  });
+
+  it("only predicts text tabs from names and extensions while a file loads", () => {
+    const test = vi.fn(() => true);
+    const rules = [
+      { id: "json", match: { extensions: ["json"] } },
+      { id: "name", match: { names: ["package.json"] } },
+      { id: "image", match: { extensions: ["png"] }, needs: "url" as const },
+      { id: "custom", match: { names: ["package.json"], test } },
+    ];
+    expect(findPreview(rules, "app/Package.JSON")?.id).toBe("name");
+    expect(findPreview(rules, "app/data.json")?.id).toBe("json");
+    expect(findPreview(rules, "app/logo.png")).toBeUndefined();
+    expect(test).not.toHaveBeenCalled();
   });
 
   it("opens a previewed file on its Preview, with a switch to its Code", async () => {
@@ -1767,7 +2128,7 @@ describe("Artifacts", () => {
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(
       screen.getByText(
-        "Copying creates a temporary read-write token for this repository.",
+        "Copying creates a temporary read\u2011write token for this repository.",
       ),
     ).toBeTruthy();
     expect(screen.getByText("Git URL")).toBeTruthy();
@@ -1914,8 +2275,15 @@ describe("Artifacts", () => {
       }),
     });
     expect(screen.getByText("M")).toBeTruthy();
+    expect(
+      screen
+        .getByText("M")
+        .parentElement!.querySelector("[data-artifacts-agent]"),
+    ).toBeNull();
     const bot = screen.getByText("deps[bot]").parentElement!;
-    expect(within(bot).getByText("agent")).toBeTruthy();
+    expect(within(bot).getByText("D")).toBeTruthy();
+    expect(within(bot).getByText("Agent").textContent).toBe("·Agent");
+    expect(bot.querySelector("svg")).toBeNull();
   });
 
   it("asks loadAuthors once for the people getAuthor left open, and keeps the answers", async () => {
@@ -2008,7 +2376,9 @@ describe("Artifacts", () => {
         />
       </FilePreviews.Provider>,
     );
-    const readme = screen.getByRole("region", { name: "README.md" });
+    const readme = document.querySelector<HTMLElement>(
+      '[data-artifacts-part="file-view"]',
+    )!;
     expect(
       within(readme).queryByRole("heading", { name: "Large README" }),
     ).toBeNull();
@@ -2257,6 +2627,54 @@ describe("Artifacts", () => {
       created_at: "2026-01-01",
       expires_at: "2028-01-01",
     } as const;
+    it("shows all tokens with active ones first and reorders the list after revocation", async () => {
+      const tokens = [
+        {
+          ...activeToken,
+          id: "expired-token",
+          state: "expired",
+          created_at: "2026-01-02",
+        },
+        activeToken,
+        {
+          ...activeToken,
+          id: "revoked-token",
+          state: "revoked",
+          created_at: "2026-01-04",
+        },
+        { ...activeToken, id: "new-token", created_at: "2026-01-03" },
+      ] as const;
+      await mount(
+        <Artifacts
+          location={{ repo: "site", tab: "tokens" }}
+          tokens={async () => tokens}
+          onRevokeToken={vi.fn()}
+        />,
+      );
+      const ids = () =>
+        screen.getAllByText(/-token$/).map((el) => el.textContent);
+      expect(ids()).toEqual([
+        "new-token",
+        "alpha-token",
+        "revoked-token",
+        "expired-token",
+      ]);
+      expect(screen.getAllByText("Revoke")).toHaveLength(2);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Revoke token new-token" }),
+      );
+      fireEvent.click(screen.getByText("Revoke token"));
+      await waitFor(() =>
+        expect(screen.getAllByText("Revoke")).toHaveLength(1),
+      );
+      expect(ids()).toEqual([
+        "alpha-token",
+        "revoked-token",
+        "new-token",
+        "expired-token",
+      ]);
+    });
+
     it("does not offer to revoke an already revoked token if reloading fails", async () => {
       const load = vi
         .fn()
@@ -2277,7 +2695,8 @@ describe("Artifacts", () => {
       fireEvent.click(screen.getByText("Revoke token"));
       await screen.findByText("Reload unavailable");
       expect(screen.queryByText("Revoke")).toBeNull();
-      expect(screen.getByText("No active tokens")).toBeTruthy();
+      expect(screen.getByText("Revoked")).toBeTruthy();
+      expect(screen.getByText(activeToken.id)).toBeTruthy();
       fireEvent.click(screen.getByText("Try again"));
       await waitFor(() =>
         expect(screen.queryByText("Reload unavailable")).toBeNull(),
@@ -2331,7 +2750,8 @@ describe("Artifacts", () => {
         true,
       );
       await act(async () => finish());
-      expect(screen.getByText("No active tokens")).toBeTruthy();
+      expect(screen.getByText("Revoked")).toBeTruthy();
+      expect(screen.queryByText("Revoke")).toBeNull();
       await rerender(view("beta", "tokens"));
       expect(screen.getByText("Revoke").closest("button")!.disabled).toBe(
         false,
@@ -2492,7 +2912,7 @@ describe("Artifacts", () => {
       expect(screen.getByText("agent")).toBeTruthy();
     });
 
-    it("shows a failed Commits Load more below the list, and retries the same page", async () => {
+    it("turns Load more into a single retry button for the same page of commits", async () => {
       const loadCommits = vi
         .fn()
         .mockResolvedValueOnce({ items: [commit("a")], hasMore: true })
@@ -2506,22 +2926,35 @@ describe("Artifacts", () => {
       );
       await screen.findByText("Commit a");
 
-      fireEvent.click(screen.getByRole("button", { name: "Load more" }));
-      await screen.findByText("History down");
+      const more = screen.getByRole("button", { name: "Load more" });
+      fireEvent.click(more);
+      expect(more.getAttribute("aria-busy")).toBe("true");
+      const retry = await screen.findByRole("button", {
+        name: "Failed...try again?",
+      });
+      expect(retry).toBe(more);
+      expect(retry.querySelector("svg")).toBeTruthy();
+      expect(screen.queryByText("History down")).toBeNull();
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Couldn't load older commits",
+      );
       const list = document.querySelector(
         "[data-artifacts-part=commits] [data-artifacts-rows]",
       )!;
-      expect(isAbove(list, failedBanner("Couldn't load older commits"))).toBe(
-        true,
-      );
-      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(isAbove(list, retry)).toBe(true);
+      fireEvent.click(retry);
+      expect(retry.getAttribute("aria-busy")).toBe("true");
+      expect(retry.hasAttribute("disabled")).toBe(true);
+      expect(retry.textContent).toBe("Loading…");
+      expect(screen.queryByRole("alert")).toBeNull();
       // The next page, with `ref` pinned to the newest commit.
       expect(loadCommits).toHaveBeenLastCalledWith(
         expect.objectContaining({ offset: 1, ref: "a".repeat(40) }),
         expect.anything(),
       );
       await screen.findByText("Commit b");
-      expect(screen.queryByText("History down")).toBeNull();
+      expect(screen.getByText("Commit a")).toBeTruthy();
+      expect(screen.queryByText("Failed...try again?")).toBeNull();
     });
 
     it("loads what the place and mounted parts ask for, with what that requires, and aborts stale calls", async () => {
@@ -2634,7 +3067,7 @@ describe("Artifacts", () => {
       expect(refForLocation("v1", "trunk")).toBe("v1");
     });
 
-    it("builds filtered groups, per-entry hash hints, current commit, and typed custom ref", () => {
+    it("filters known refs, preserves hash hints and includes the current commit", () => {
       const base = buildRefChoices({
         refs: sampleRefs,
         ref: "",
@@ -2681,25 +3114,26 @@ describe("Artifacts", () => {
         ],
       );
 
-      // Filtering narrows branches/tags and adds a `goTo` option for an unlisted ref.
+      // A partial match offers only the actual tag.
       const filtered = buildRefChoices({
         refs: sampleRefs,
         ref: "abcdef1234567890abcdef1234567890abcdef12",
         query: " v2 ",
         labels: ARTIFACTS_DEFAULT_LABELS,
       });
-      expect(filtered.groups.map((group) => group.kind)).toEqual([
-        "tags",
-        "goTo",
-      ]);
+      expect(filtered.groups.map((group) => group.kind)).toEqual(["tags"]);
       expect(filtered.groups[0].items.map((item) => item.ref)).toEqual([
         "v2.0.0",
       ]);
-      expect(filtered.groups[1].items[0]).toMatchObject({
-        ref: "v2",
-        label: "Go to v2",
-        kind: "goTo",
-      });
+      for (const query of ["release/9", "deadbeef", "b".repeat(40)]) {
+        expect(
+          buildRefChoices({
+            refs: sampleRefs,
+            query,
+            labels: ARTIFACTS_DEFAULT_LABELS,
+          }).groups,
+        ).toEqual([]);
+      }
 
       // An unlisted current commit hash appears in the `commit` group when matched.
       const commitHash = "abcdef1234567890abcdef1234567890abcdef12";
@@ -2721,7 +3155,7 @@ describe("Artifacts", () => {
       });
     });
 
-    it("shares pick, default-branch normalization, and typed-ref navigation across desktop RefPicker and phone BranchSheet", async () => {
+    it("normalizes the default branch and only opens matching options on Enter", async () => {
       const onLocationChange = vi.fn();
       const { rerender } = await mount(
         <Fixture
@@ -2753,7 +3187,7 @@ describe("Artifacts", () => {
         { replace: false },
       );
 
-      // Phone BranchSheet: open on default branch (`""`), type a custom ref, and press Enter.
+      // Phone BranchSheet: an unmatched search leaves the picker open.
       onLocationChange.mockClear();
       await rerender(
         <Fixture
@@ -2773,16 +3207,18 @@ describe("Artifacts", () => {
       );
       const dialog = screen.getByRole("dialog", { name: "Switch branch" });
       expect(within(dialog).getByText("Default · 1111111")).toBeTruthy();
-      const search = within(dialog).getByLabelText(
-        "Find a branch, tag or commit",
-      );
+      const search = within(dialog).getByLabelText("Find a branch or tag");
       fireEvent.change(search, { target: { value: "release/9" } });
+      expect(within(dialog).getByText("No matches")).toBeTruthy();
+      fireEvent.keyDown(search, { key: "Enter" });
+      expect(onLocationChange).not.toHaveBeenCalled();
+      fireEvent.change(search, { target: { value: "feat/" } });
       fireEvent.keyDown(search, { key: "Enter" });
       expect(onLocationChange).toHaveBeenCalledWith(
         {
           repo: "site",
           tab: "files",
-          ref: "release/9",
+          ref: "feat/search",
         },
         { replace: false },
       );
@@ -2790,9 +3226,9 @@ describe("Artifacts", () => {
   });
 
   describe("repo description overflow", () => {
-    it("clamps overflowing descriptions to 3 lines, toggles Show more/less, and resets on repo change", async () => {
+    it("clamps overflowing descriptions to two lines, toggles Show more/less, and resets on repo change", async () => {
       const longDescription =
-        "A very long repository description that overflows three lines in the header.";
+        "A very long repository description that overflows two lines in the header.";
       const shortDescription = "Short description.";
 
       const scrollHeightSpy = vi
@@ -2806,7 +3242,7 @@ describe("Artifacts", () => {
         .spyOn(HTMLElement.prototype, "clientHeight", "get")
         .mockImplementation(function (this: HTMLElement) {
           return this.tagName === "P" && this.textContent === longDescription
-            ? 60
+            ? 40
             : 20;
         });
       onTestFinished(() => {
@@ -2820,13 +3256,13 @@ describe("Artifacts", () => {
       });
 
       const paragraph = screen.getByText(longDescription);
-      expect(paragraph.className).toContain("line-clamp-3");
+      expect(paragraph.className).toContain("line-clamp-2");
 
       const showMore = screen.getByRole("button", { name: "Show more" });
       expect(showMore.getAttribute("aria-expanded")).toBe("false");
 
       fireEvent.click(showMore);
-      expect(paragraph.className).not.toContain("line-clamp-3");
+      expect(paragraph.className).not.toContain("line-clamp-2");
       const showLess = screen.getByRole("button", { name: "Show less" });
       expect(showLess.getAttribute("aria-expanded")).toBe("true");
 
@@ -2863,7 +3299,7 @@ describe("Artifacts", () => {
     });
   });
 
-  it("distinguishes an empty token page from a list containing only inactive tokens", async () => {
+  it("shows the token empty state only when there are no tokens", async () => {
     const { rerender } = await mount(
       <Artifacts
         location={{ repo: "site", tab: "tokens" }}
@@ -2871,6 +3307,9 @@ describe("Artifacts", () => {
       />,
     );
     expect(screen.getByText("No tokens yet")).toBeTruthy();
+    expect(
+      screen.getByText("Tokens appear here when someone uses Clone."),
+    ).toBeTruthy();
     await rerender(
       <Artifacts
         location={{ repo: "agent", tab: "tokens" }}
@@ -2885,11 +3324,12 @@ describe("Artifacts", () => {
         ]}
       />,
     );
-    expect(screen.getByText("No active tokens")).toBeTruthy();
-    fireEvent.click(
-      screen.getByRole("button", { name: /Show 1 revoked or expired/ }),
-    );
+    expect(screen.queryByText("No tokens yet")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /revoked or expired/ }),
+    ).toBeNull();
     expect(screen.getByText("expired-token")).toBeTruthy();
+    expect(screen.getByText("Expired")).toBeTruthy();
   });
 
   describe("readonly arrays", () => {
@@ -2998,8 +3438,8 @@ describe("Artifacts", () => {
   });
 
   it("recognizes the empty repository before the first push without requesting history", async () => {
-    const history = vi.fn(async () => commits);
-    await renderBlock({
+    const history = vi.fn(async () => ({ items: [] }));
+    const { container } = await renderBlock({
       defaultLocation: { repo: "site" },
       refs: async () => ({
         defaultBranch: null,
@@ -3011,7 +3451,38 @@ describe("Artifacts", () => {
     });
     expect(screen.getByText("This repository is empty")).toBeTruthy();
     expect(history).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: "Files: site" })).toBeNull();
+    const toolbar = () =>
+      container.querySelector('[data-artifacts-part="path-bar"]');
+    expect(toolbar()).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Commits" }));
+    await screen.findByText("No commits yet");
+    expect(toolbar()).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+    await screen.findByText("This repository is empty");
+    expect(toolbar()).toBeNull();
+  });
+
+  it("closes file search when the root finishes loading empty", async () => {
+    let finish!: (entries: []) => void;
+    const listing = new Promise<[]>((resolve) => {
+      finish = resolve;
+    });
+    const { container } = await renderBlock({
+      defaultLocation: { repo: "site" },
+      tree: () => listing,
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Find a file by name" }),
+    );
+    expect(screen.getByRole("searchbox")).toBeTruthy();
+    await act(async () => finish([]));
+    expect(screen.getByText("This repository is empty")).toBeTruthy();
+    expect(
+      container.querySelector('[data-artifacts-part="path-bar"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-artifacts-part="finder"]'),
+    ).toBeNull();
   });
 
   it("defers history until the Commits tab, including while finding files", async () => {
@@ -3031,23 +3502,91 @@ describe("Artifacts", () => {
     expect(history).toHaveBeenCalledOnce();
   });
 
-  it("keeps large-file consent separate from showing every line", async () => {
-    const contents = "0123456789".repeat(20);
-    const text = Array.from({ length: 6000 }, (_, i) =>
-      i === 5999 ? "last line" : contents,
-    ).join("\n");
+  it("opens oversized source as inert, complete text and downloads the original file", async () => {
+    const contents = "<script>alert(1)</script>\r\n".repeat(50_000);
     await renderBlock({
-      location: { repo: "site", file: "big.txt" },
-      file: async () => ({ path: "big.txt", file: { contents: text } }),
+      location: { repo: "site", file: "src/page.html" },
+      file: async ({ path }) => ({
+        path,
+        file: { contents },
+        url: "/raw/page.html",
+      }),
     });
-    expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
-    fireEvent.click(
-      screen.getByRole("button", { name: /Show first 5,?000 lines/ }),
+    expect(
+      screen.getByRole("heading", { name: "Open as plain text" }),
+    ).toBeTruthy();
+    expect(screen.getByText("1.3 MB · 50,000 lines")).toBeTruthy();
+    expect(
+      screen.queryByRole("region", { name: "Contents of page.html" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Show first|Show all|Show anyway/ }),
+    ).toBeNull();
+
+    const objectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:plain");
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    onTestFinished(() => {
+      objectURL.mockRestore();
+      open.mockRestore();
+      click.mockRestore();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "View raw" }));
+    const blob = objectURL.mock.calls[0]![0] as Blob;
+    expect(blob.type).toBe("text/plain;charset=utf-8");
+    expect(await blob.text()).toBe(contents);
+    expect(open).toHaveBeenCalledWith(
+      "blob:plain",
+      "_blank",
+      "noopener,noreferrer",
     );
-    expect(screen.queryByText("last line")).toBeNull();
-    fireEvent.click(
-      screen.getByRole("button", { name: /Show all 6,?000 lines/ }),
-    );
-    expect(screen.getByText("last line")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    expect(click.mock.contexts[0]).toMatchObject({
+      pathname: "/raw/page.html",
+      download: "page.html",
+    });
+  });
+
+  it.each(["README.md", "config.json"])(
+    "skips an oversized %s preview and its redundant view switch",
+    async (path) => {
+      await renderBlock({
+        location:
+          path === "README.md"
+            ? { repo: "site" }
+            : { repo: "site", file: path },
+        file: async () => ({
+          path,
+          size: 2 * 1024 * 1024,
+          lineCount: 110_000,
+          file: { contents: "{}" },
+        }),
+      });
+      expect(screen.getByText("2.0 MB · 110,000 lines")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "View raw" })).toBeTruthy();
+      expect(screen.queryByRole("tab", { name: "Code" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Show anyway" })).toBeNull();
+    },
+  );
+
+  it("keeps the CSV preview within its own limit while oversized source opens as plain text", async () => {
+    await renderBlock({
+      defaultLocation: { repo: "site", file: "report.csv" },
+      file: async ({ path }) => ({
+        path,
+        size: 1024 * 1024 + 1,
+        file: { contents: "id,value\n1,2" },
+      }),
+    });
+    expect(screen.getByRole("table")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Code" }));
+    expect(screen.getByRole("button", { name: "View raw" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
+    expect(screen.getByRole("table")).toBeTruthy();
   });
 });

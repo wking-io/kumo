@@ -8,7 +8,7 @@ edit the installed file.
 ## Application boundary
 
 - Spread async loaders directly into the browser. The [SDK handoff](./SDK.md)
-  lists the eight read operations and their argument types. The block imports
+  lists the read operations and their argument types. The block imports
   neither the SDK nor a specific data fetching library.
 - Omit the namespace to use the server default. For a combined list, return a
   namespace on each row. An explicit list of allowed namespaces also limits
@@ -43,24 +43,54 @@ outdated requests. Change the React key when switching accounts or backends.
 The scope of mutation forms and dialogs includes the repository's namespace.
 
 The list loads when mounted. The switcher loads on first open and keeps its
-rows while closed. Selecting a repository focuses its heading before the
+rows while closed. Supply `searchRepos` to search across repository pages.
+The loader filters before paging and returns a cursor and count scoped to the
+query. Clearing the field restores the unfiltered list and its cursor.
+Without `searchRepos`, the filter only checks loaded rows and never offers
+unfiltered pages as more matches.
+
+Selecting a repository focuses its heading before the
 README loads. The header and content share the active repository's metadata
-and refs. History loads on the Commits tab. The tree identifies
-a folder's README and the file loader reads it. Opening its Code tab reuses that
-result. The full path index loads only for a visible tree, sheet or finder.
-If the index fails, the sidebar or file sheet shows the current folder's
-entries and a retry button below the error. The open file or README stays
-in place while the tree recovers.
+and refs. History loads on the Commits tab. Files always use the same
+sidebar, phone picker, finder and README viewer. The file loader reads the
+selected folder's README once for Preview and Code.
+
+The browser accepts either a complete list of file paths or a loader for
+immediate folder entries. When both are available, folder entries supply
+metadata for the open directory. The sidebar, sheet and finder share the
+path index and request it only as needed. If the index fails, the user can
+retry while continuing to browse and search using folder requests.
+
+With folder requests alone, expand just the folders on the selected path
+or those the user opens. The first nonempty query reads the remaining
+directories in batches of four, skipping submodules and never descending
+into symlinks. Cache successful reads by namespace, repository and ref until
+refresh. Cancel unused requests on navigation or when search closes. Beyond
+256 directories including the root, show a search error and keep browsing
+available. Only complete results can produce a no-match message. Supply
+`paths` for repositories above this limit.
+
+The branch picker filters the available branches, tags and current revision.
+Enter opens the first result. With no matches the picker stays open and the
+current revision stays selected. Open other commits from the history.
 
 The button beside the branch picker collapses or expands the file sidebar.
 Each mounted browser remembers the user's choice for each desktop layout. Hiding
 the tree pauses index requests. Reopening it on the same revision reuses
 the loaded index and keeps expanded folders open. The finder has its own
 query state. Searching hides the file without unmounting its preview.
+At 640 px and above, search expands over the path and view controls.
+The sidebar toggle and branch picker stay on the left. The file menu
+stays on the right and acts on the open file. Search results appear
+beside the tree, which can be toggled without clearing the query.
 
 Switching tabs pauses hidden resources. Each loader keeps one result keyed by
 its arguments. Returning to the same revision reuses the result and applies
 any missed refresh. Token lists reload on entry because actions can change them.
+The Tokens tab shows all tokens, with active tokens first. Each group is
+ordered by creation date, newest first. Revoking a token moves it into
+the group with expired and revoked tokens. Only an empty list shows
+“No tokens yet”.
 
 Polling skips busy requests. Failed refreshes leave the current rows visible.
 Failed continuation requests show the error and retry at the end of the list.
@@ -77,14 +107,32 @@ preview, the path bar shows Preview and Code immediately before search at
 sheet. The same rules apply when a folder opens its README beside the tree.
 Switching views preserves the ref and reuses the loaded file.
 
+When switching files, the menu button stays in place and is unavailable
+until the selected file loads. The path bar uses filename and extension
+matches to lay out Preview and Code immediately. Rules that need file
+contents or a URL wait for the response.
+
+## Commit authors
+
+Photos and initials use the same rounded square for people and agents.
+History and commit details show “· Agent” beside automated authors at all
+widths. Long names truncate first so the role stays visible. In history,
+the relative date follows a second separator on desktop. Below 640 px the
+commit detail places the date and parent on a line below the author.
+
 ## Compact layouts
 
 Below 640 px of container width the repository switches to compact controls.
 The action menu includes Clone and file actions. The file dropdown replaces
-the sidebar and breadcrumbs. It opens the full index on demand with `paths`
-or lists the current folder and its parents with `tree` alone. The button
-shows only the filename. Its accessible name includes the full path. Viewport width
-determines whether LayerDialog opens as a bottom sheet or a dialog.
+the sidebar and breadcrumbs. It opens a file picker with search, recent files,
+parent links and the current folder. Opening a folder keeps the picker open. The button
+shows only the filename. Its accessible name includes the full path.
+
+All Artifacts dialogs use Kumo `LayerDialog`. It opens as a bottom sheet
+below 640 px of viewport width and a centered dialog on larger screens.
+Fork and Delete keep their actions visible while the form scrolls and
+prevent dismissal during submission. Delete uses `LayerDialog.Alert` so
+an outside tap leaves the confirmation open.
 
 Repository and history rows hide dates at these widths. The commit detail
 still shows the date. The namespace appears above the repository name when
@@ -104,16 +152,17 @@ available to assistive technology. Deep file trees reduce indentation to
 leave enough room for the file type.
 
 Below 768 px, Files shows a branch icon with the selected ref in its
-accessible name. On Commits, the same button expands to show the ref
-and a caret. It fills the toolbar below 640 px. From 640 px up to 768 px
-it expands to 176 px. Returning to Files brings back the compact button.
-Both transitions respect reduced motion. The sidebar starts closed below
-768 px. The sidebar button and breadcrumbs are visible from 640 px up.
+accessible name. On Commits, the same button shows the ref and a caret.
+Below 640 px, the branch picker animates between the compact button and
+the full toolbar width, respecting reduced motion. From 640 px up to 768 px,
+it switches instantly between the icon beside the sidebar toggle on Files
+and a 176 px picker on Commits.
+The sidebar starts closed below 768 px. The sidebar button and breadcrumbs
+are visible from 640 px up.
 
 At 768 px and above, the picker shows the branch name beside the secondary
 sidebar button. Long names shorten in the middle in the picker and its options.
-Hover over the picker to read the full name. The sidebar starts open when
-an index is available. At both desktop widths the path
+Hover over the picker to read the full name. The file sidebar starts open. At both desktop widths the path
 shows up to two folders inline. Deeper paths keep the repository and the
 current file or folder visible. The three-dot ghost button opens a popover
 of parent folders in path order. Each desktop layout remembers its own
@@ -121,10 +170,19 @@ sidebar setting while the browser is mounted.
 
 ## Limits
 
-Large folders and long files show a capped result first. Allowing a file
-over 1 MiB to load still shows at most 5,000 lines. A second action displays
-the full line count and renders the remaining lines without virtualization.
+Source over 1 MiB shows the file size, line count, View raw and Download.
+View raw opens the complete text in a new tab as plain text. Download uses
+the loader's URL when available and falls back to the decoded text.
+The loader still supplies the whole file, but the browser skips splitting
+it into lines and highlighting it. A format with a higher preview limit,
+such as CSV, keeps its preview while the file fits that limit.
+
+Large folders and files within the byte limit show a capped result first.
+For code longer than 5,000 lines, Show all renders the remaining lines.
+Code uses Kumo's Shiki renderer in both themes. The visible file's extension
+selects the grammar. Unknown extensions and expanded files above 5,000 lines
+use numbered plain text. A custom `CodeView.Provider` can override the renderer.
 Markdown prose wraps to the available width. Code blocks and tables scroll
-horizontally. The docs demo shows how to use a different renderer.
+horizontally.
 
 See [verification instructions](./DEMO.md) for the package and browser tests.

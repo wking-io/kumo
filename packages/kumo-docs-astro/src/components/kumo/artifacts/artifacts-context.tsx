@@ -22,7 +22,7 @@ import {
   type ButtonProps,
 } from "@cloudflare/kumo";
 import { Authors } from "./artifacts-authors";
-import { useArtifactsData } from "./artifacts-data";
+import { useArtifactsData, useLoader } from "./artifacts-data";
 import { useLabels } from "./artifacts-labels";
 import { ArtifactsEmpty } from "./artifacts-shared";
 import type {
@@ -31,6 +31,7 @@ import type {
   ArtifactsRepoLocation,
 } from "./artifacts-types";
 import {
+  fileByteSize,
   formatLocation,
   isCreateLocation,
   resolveLocation,
@@ -87,8 +88,7 @@ function useArtifactsState(props: ArtifactsProps) {
   const [toolbarMode, setToolbarMode] = useState<"wide" | "narrow" | "mobile">(
     "wide",
   );
-  // Without an index, folders already list their entries in the main pane.
-  const wideSidebar = useState(Boolean(props.paths));
+  const wideSidebar = useState(true);
   const narrowSidebar = useState(false);
   const [sidebarOpen, setSidebarOpen] =
     toolbarMode === "narrow" ? narrowSidebar : wideSidebar;
@@ -132,7 +132,9 @@ function useArtifactsState(props: ArtifactsProps) {
   );
   const place = formatLocation(withNamespace(current));
   const finderOpen =
-    finderAt !== null && finderAt === place && Boolean(props.paths);
+    finderAt !== null &&
+    finderAt === place &&
+    Boolean(props.paths || props.tree);
   if (finderAt !== null && !finderOpen) setFinderAt(null);
   const setFinderOpen = useCallback(
     (open: boolean) => {
@@ -187,11 +189,12 @@ function useArtifactsState(props: ArtifactsProps) {
   const recentRepo = location
     ? JSON.stringify([repoNamespace, location.repo])
     : "";
+  const recentRef = JSON.stringify([recentRepo, location?.ref]);
   const file = location?.file;
-  if (recentRepo !== recent.repo || (file && recent.files[0] !== file)) {
-    const kept = recent.repo === recentRepo ? recent.files : [];
+  if (recentRef !== recent.repo || (file && recent.files[0] !== file)) {
+    const kept = recent.repo === recentRef ? recent.files : [];
     setRecent({
-      repo: recentRepo,
+      repo: recentRef,
       files: file
         ? [file, ...kept.filter((f) => f !== file)].slice(0, 5)
         : kept,
@@ -201,12 +204,19 @@ function useArtifactsState(props: ArtifactsProps) {
     ? { namespace: repoNamespace, repo: location.repo }
     : null;
 
-  const { repoState, ...queries } = useArtifactsData(
+  const { repoState, folders, index, ...queries } = useArtifactsData(
     unavailable ? {} : props,
     repoArgs,
     location,
     finderOpen || indexUsers > 0,
     generation,
+  );
+  // The toolbar, action sheet and viewer all need the same byte limit decision.
+  // Encode the text just once when the loader doesn't include its size.
+  const loadedFile = queries.file?.data;
+  const fileSize = useMemo(
+    () => (loadedFile ? fileByteSize(loadedFile) : 0),
+    [loadedFile],
   );
   useEffect(() => {
     if (!refreshInterval) return undefined;
@@ -219,6 +229,9 @@ function useArtifactsState(props: ArtifactsProps) {
   return {
     props,
     queries,
+    fileSize,
+    folders,
+    index,
     generation,
     setIndexUsers,
     unavailable,
@@ -309,6 +322,45 @@ export function useFileIndex(active = true) {
     return () => setIndexUsers((n) => n - 1);
   }, [active, setIndexUsers]);
   return queries.paths;
+}
+
+/** The same directory model drives both the expandable tree and the phone sheet. */
+export function useDirectory(path: string, active = true) {
+  const { target, location, queries, props, index, folders, generation } =
+    useArtifactsView();
+  const current = !location?.file && path === location?.path;
+  const waiting = props.paths && !index && !queries.paths?.error;
+  const listing = useLoader(
+    !index && !waiting && !current ? folders?.read : undefined,
+    target && location ? { ...target, ref: location.ref, path } : null,
+    generation,
+    { paused: !active },
+  );
+  if (index) return { data: index.get(path) ?? [] };
+  if (waiting || !folders) return undefined;
+  const result = current ? queries.tree : listing;
+  if (result?.data || result?.error) return result;
+  const cached = folders.peek(path);
+  return cached ? { data: cached } : result;
+}
+
+/** Only a real search needs to walk unopened folders without a supplied index. */
+export function useFileSearch(query: string) {
+  const { target, location, queries, props, folders, generation, labels } =
+    useArtifactsView();
+  const paths = queries.paths;
+  const fallback = folders && (!props.paths || (paths?.error && !paths.data));
+  const results = useLoader(
+    fallback
+      ? (args, { signal }) =>
+          folders.search(args, signal, labels.searchTooLarge)
+      : undefined,
+    target && location && query.trim()
+      ? { ...target, ref: location.ref }
+      : null,
+    generation,
+  );
+  return fallback ? results : paths;
 }
 
 /**
@@ -426,14 +478,14 @@ export function ArtifactsLink({
         {...button}
         {...common}
         type="button"
-        className={className}
+        className={cn(className)}
       />
     ) : (
       <LinkButton
         {...rest}
         {...button}
         {...common}
-        className={className}
+        className={cn(className)}
         href={href}
       />
     );

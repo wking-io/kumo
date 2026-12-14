@@ -9,8 +9,9 @@ import type { ReactNode } from "react";
 export interface ArtifactsError {
   message: string;
   /**
-   * A machine-readable reason. `"IS_DIRECTORY"` on a failed `file` load
-   * tells the block the path is a folder, so it opens the folder instead.
+   * A machine-readable reason. `"FORBIDDEN"` or `403` on a failed `repo`
+   * load suppresses retry. `"IS_DIRECTORY"` on a failed `file` load opens
+   * the folder instead.
    */
   code?: string | number;
 }
@@ -94,10 +95,10 @@ export interface ArtifactsTreeEntry {
 export interface ArtifactsFile {
   /** Path from the repository root. */
   path: string;
-  /** Decoded UTF-8 text. Empty for binary files. */
+  /** Complete decoded UTF-8 text, including for View raw. Empty for binary files. */
   file: { contents: string };
   isBinary?: boolean;
-  /** Bytes. */
+  /** File size in bytes. Supply this and lineCount to avoid measuring large files. */
   size?: number;
   lineCount?: number;
   /**
@@ -233,9 +234,8 @@ export interface ArtifactsAuthor {
    */
   avatarUrl?: string;
   /**
-   * Marks an agent or bot: an "agent" badge, and a robot unless `avatarUrl`
-   * is set. Defaults to `true` for `[bot]` names and emails; pass `false` to
-   * turn that off.
+   * Shows “· Agent” after the author name in history and commit details.
+   * Defaults to `true` for `[bot]` names and emails. Pass `false` to turn that off.
    */
   agent?: boolean;
   /** A profile page. The name becomes a link, through Kumo's `LinkProvider`. */
@@ -310,12 +310,16 @@ export interface ArtifactsPreview {
   /** Which files it previews. */
   match: ArtifactsPreviewMatch;
   /**
-   * What it reads. `"text"` (the default) skips binary files and asks before
-   * previewing more than `maxBytes`. `"url"` needs `ArtifactsFile.url` and
+   * What it reads. `"text"` (the default) skips binary files.
+   * `"url"` needs `ArtifactsFile.url` and
    * is skipped without one, so the next match, or the code, shows instead.
    */
   needs?: "text" | "url";
-  /** A file bigger than this many bytes asks before it renders. Default 1 MB for text, none for URLs. */
+  /**
+   * Automatic preview limit in bytes. Defaults to 1 MiB for text and no limit
+   * for URLs. Text over both this limit and 1 MiB offers View raw and Download.
+   * Other files over this limit ask before rendering.
+   */
   maxBytes?: number;
   /** The switch's name for this view. Default `labels.preview`. */
   label?: string;
@@ -331,6 +335,11 @@ export interface ArtifactsPreview {
 export interface ArtifactsReposArgs {
   /** All namespaces on the root. Empty when the root has no `namespace`. */
   namespaces: readonly string[];
+}
+
+export interface ArtifactsRepoSearchArgs extends ArtifactsReposArgs {
+  /** Trimmed, nonempty text. Match repositories before slicing the page. */
+  query: string;
 }
 
 /** What a loader for a ref of a repository gets. `ref` is `""` for the default branch. */
@@ -397,18 +406,28 @@ export interface ArtifactsRenderCodeInput {
 export interface ArtifactsLoaders {
   /** The repository list. Return a page with `hasMore` for paging. */
   repos?: ArtifactsListLoader<ArtifactsRepo, ArtifactsReposArgs>;
+  /**
+   * Search across all repository pages. Return `hasMore` only when another
+   * match exists. Without this loader the filter searches loaded rows only.
+   */
+  searchRepos?: ArtifactsListLoader<ArtifactsRepo, ArtifactsRepoSearchArgs>;
   /** The open repository. */
   repo?: ArtifactsLoader<ArtifactsRepo, ArtifactsRepoTarget>;
   /** Branches and tags for the ref picker. */
   refs?: ArtifactsLoader<ArtifactsRefs, ArtifactsRepoTarget>;
   /**
-   * The open folder's entries at the selected ref. Resolve the folder by
-   * path, including the empty path for the repository root.
+   * Immediate entries at a repository-relative folder path. The root is "".
+   * Supply tree or paths for the file browser. With tree alone the first
+   * search reads unopened folders, up to 256 folders including the root.
    */
   tree?: ArtifactsLoader<readonly ArtifactsTreeEntry[], ArtifactsPathArgs>;
   /** Read a single file, including the README found in a folder. */
   file?: ArtifactsLoader<ArtifactsFile, ArtifactsPathArgs>;
-  /** Every file path at `location.ref`. Loaded when the sidebar, file sheet or finder needs it. */
+  /**
+   * All repository-relative file paths at the selected ref. Recommended for
+   * large repositories. Enables search without walking folders. If tree is
+   * omitted, the browser derives the folder hierarchy from these paths.
+   */
   paths?: ArtifactsLoader<readonly string[], ArtifactsRefArgs>;
   /**
    * History at `location.ref`, newest first. Enables the Commits tab.

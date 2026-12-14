@@ -12,7 +12,6 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Badge, Button, LinkProvider, Select, Text } from "@cloudflare/kumo";
-import { CodeHighlighted, ShikiProvider } from "@cloudflare/kumo/code";
 import {
   Artifacts,
   ArtifactsLayout,
@@ -22,7 +21,6 @@ import {
   type ArtifactsPreviewInput,
   type ArtifactsPreview,
   type ArtifactsProps,
-  type ArtifactsRenderCodeInput,
 } from "../kumo/artifacts/artifacts";
 import {
   ArtifactsProvider,
@@ -45,7 +43,6 @@ import {
   type ArtifactsLabels,
 } from "../kumo/artifacts/artifacts-labels";
 import { AuthorDirectory } from "../kumo/artifacts/artifacts-authors";
-import { ArtifactsPlainCode, CodeView } from "../kumo/artifacts/artifacts-code";
 import {
   builtins,
   previews,
@@ -163,6 +160,7 @@ export function ArtifactsHashDemo() {
 function demoProps(api: DemoApi): ArtifactsProps {
   return {
     repos: api.repos,
+    searchRepos: api.repos,
     repo: api.repo,
     refs: api.refs,
     tree: api.tree,
@@ -430,37 +428,6 @@ export function ArtifactsLoadStatesDemo() {
   );
 }
 
-const LANGS: Record<
-  string,
-  "tsx" | "typescript" | "javascript" | "json" | "bash" | "css" | "html"
-> = {
-  ts: "typescript",
-  tsx: "tsx",
-  js: "javascript",
-  mjs: "javascript",
-  json: "json",
-  jsonc: "json",
-  sh: "bash",
-  css: "css",
-  html: "html",
-};
-
-function HighlightedCode({ path, contents, lines }: ArtifactsRenderCodeInput) {
-  const lang = LANGS[path.split(".").pop() ?? ""];
-  if (!lang) return <ArtifactsPlainCode lines={lines} />;
-  return (
-    // Load a grammar only when a file actually displays highlighted code.
-    <ShikiProvider engine="javascript" languages={[lang]}>
-      <CodeHighlighted
-        code={contents}
-        lang={lang}
-        showLineNumbers
-        className="rounded-none border-0 [&_.kumo-line-numbers]:text-kumo-subtle [&_.kumo-line-numbers]:opacity-100 [[data-mode=dark]_&_.kumo-shiki_span[style]]:[color:rgb(from_var(--shiki-dark)_r_g_b/1)]!"
-      />
-    </ShikiProvider>
-  );
-}
-
 function GfmMarkdown({ text, linkTo }: ArtifactsPreviewInput) {
   return (
     <article className="prose prose-sm kumo-prose max-w-none px-6 py-5">
@@ -547,11 +514,9 @@ const DEMO_PREVIEWS: readonly ArtifactsPreview[] = [
 
 function DemoRenderers({ children }: { children: ReactNode }) {
   return (
-    <CodeView.Provider value={HighlightedCode}>
-      <FilePreviews.Provider value={DEMO_PREVIEWS}>
-        {children}
-      </FilePreviews.Provider>
-    </CodeView.Provider>
+    <FilePreviews.Provider value={DEMO_PREVIEWS}>
+      {children}
+    </FilePreviews.Provider>
   );
 }
 

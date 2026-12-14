@@ -1,8 +1,12 @@
 import { createContext, type ComponentType } from "react";
+import { CodeHighlighted, normalizeLanguage, ShikiProvider } from "../../code";
 import { cn } from "../../utils/cn";
 import type { ArtifactsRenderCodeInput } from "./artifacts-types";
 
-/** Replace the default code view here to add syntax highlighting. */
+/** The viewer initially shows this many lines and highlights at most that many. */
+export const MAX_LINES = 5000;
+
+/** The fallback for unknown formats and the full view of very long files. */
 export function ArtifactsPlainCode({
   lines,
   className,
@@ -37,5 +41,39 @@ export function ArtifactsPlainCode({
   );
 }
 
+// Kumo knows canonical language names and common aliases like ts, js and py.
+const formats = new Map([
+  ["svg", "html"],
+  ["htm", "html"],
+  ["geojson", "json"],
+  ["webmanifest", "json"],
+  ["tf", "hcl"],
+  ["tfvars", "hcl"],
+  ["patch", "diff"],
+]);
+
+function ArtifactsCode({ path, contents, lines }: ArtifactsRenderCodeInput) {
+  const extension = /\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? "";
+  const lang = normalizeLanguage(formats.get(extension) ?? extension);
+  if (typeof lang !== "string" || lines.length > MAX_LINES) {
+    return <ArtifactsPlainCode lines={lines} />;
+  }
+
+  // Only initialize a grammar for a visible code view. Match the file menu's
+  // line count by ignoring the final newline when numbering the source.
+  return (
+    <ShikiProvider key={lang} engine="javascript" languages={[lang]}>
+      <CodeHighlighted
+        variant="plain"
+        lang={lang}
+        code={contents.replace(/\r?\n$/, "")}
+        showLineNumbers
+        className="pl-1 [&_.kumo-line-numbers]:text-xs [&_.kumo-line-numbers]:text-kumo-subtle [&_.kumo-line-numbers]:opacity-100 [&_.kumo-line-numbers>div]:leading-5 [&_pre]:text-xs! [&_pre]:leading-5!"
+      />
+    </ShikiProvider>
+  );
+}
+
+/** Override the renderer locally, including opting into plain text for all files. */
 export const CodeView =
-  createContext<ComponentType<ArtifactsRenderCodeInput>>(ArtifactsPlainCode);
+  createContext<ComponentType<ArtifactsRenderCodeInput>>(ArtifactsCode);

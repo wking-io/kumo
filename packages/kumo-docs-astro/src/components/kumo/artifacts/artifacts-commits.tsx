@@ -1,6 +1,6 @@
-import { CodeIcon, GitCommitIcon, RobotIcon } from "@phosphor-icons/react";
+import { CodeIcon, GitCommitIcon } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Badge, Link, buttonVariants, cn } from "@cloudflare/kumo";
+import { Badge, buttonVariants, Link, cn } from "@cloudflare/kumo";
 import { useAuthor, type ArtifactsShownAuthor } from "./artifacts-authors";
 import {
   ArtifactsLink,
@@ -22,7 +22,6 @@ import {
   ROW_CLASSES,
   SKELETON_WIDTHS,
   staleListError,
-  STATIC_BADGE_CLASSES,
   statusOf,
 } from "./artifacts-shared";
 import type {
@@ -34,7 +33,7 @@ import type {
 import { messageBody, shortHash, subject, toMillis } from "./artifacts-utils";
 
 // =============================================================================
-// Author: avatar, name, agent badge
+// Author: avatar, name, inline role
 // =============================================================================
 
 /** Two letters fit from 24px; smaller avatars show one, and the colour tells people apart. */
@@ -114,10 +113,8 @@ function AvatarView({
         ? { role: "img", "aria-label": label }
         : { "aria-hidden": true })}
       className={cn(
-        "relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full font-semibold ring-1 ring-kumo-line",
-        author.agent
-          ? "bg-kumo-recessed text-kumo-default"
-          : colorFor(person.email),
+        "relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-sm font-semibold ring-1 ring-kumo-line",
+        colorFor(person.email),
         className,
       )}
       // Never under 10px, so the initials stay readable.
@@ -127,11 +124,7 @@ function AvatarView({
         fontSize: Math.max(10, Math.round(size * 0.45)),
       }}
     >
-      {author.agent ? (
-        <RobotIcon weight="fill" className="size-[65%]" />
-      ) : (
-        initialsOf(author.name, size)
-      )}
+      {initialsOf(author.name, size)}
       {photo && (
         <img
           src={author.avatarUrl}
@@ -145,8 +138,8 @@ function AvatarView({
 }
 
 /**
- * A round avatar: the photo once it loads, else a robot for agents, else
- * initials in a colour picked from the email. Reads `getAuthor` and
+ * A rounded square showing the author's photo or initials in a colour
+ * picked from their email. Reads `getAuthor` and
  * `loadAuthors`. Named for screen readers; `AuthorLabel` shows the name.
  */
 export function ArtifactsAvatar({
@@ -175,8 +168,7 @@ export function ArtifactsAvatar({
 }
 
 /**
- * Avatar, then the name (a link when the author has `href`), then an
- * a small "agent" label for agents.
+ * Avatar, name (a link when the author has `href`) and an inline role for agents.
  */
 export function ArtifactsAuthorLabel({
   person,
@@ -219,18 +211,15 @@ export function ArtifactsAuthorLabel({
         </span>
       )}
       {author.agent && (
-        // A quiet label, not a Badge: Kumo's one Badge size outweighed the
-        // name. Phones keep the robot; the word stays for screen readers.
         <span
           data-artifacts-agent=""
-          title={labels.agent}
           className={cn(
-            "inline-flex flex-none items-center gap-0.5 text-xs text-kumo-subtle",
+            "inline-flex shrink-0 items-center gap-1.5 text-xs text-kumo-subtle",
             nameClassName,
           )}
         >
-          <RobotIcon aria-hidden className="size-3 flex-none" />
-          <span className="@max-[640px]/artifacts:sr-only">{labels.agent}</span>
+          <span aria-hidden>·</span>
+          {labels.agent}
         </span>
       )}
     </span>
@@ -285,6 +274,7 @@ export function ArtifactsCommits({ className }: ArtifactsCommitsProps) {
         <ArtifactsListFooter
           list={commits}
           title={labels.loadMoreCommitsFailed}
+          inlineRetryLabel={labels.retryLoadMoreCommits}
         />
       </>
     )))
@@ -295,7 +285,7 @@ export function ArtifactsCommits({ className }: ArtifactsCommitsProps) {
       {...focus}
       data-artifacts-part="commits"
       data-status={status}
-      className={cn("outline-none", className)}
+      className={cn("text-pretty outline-none", className)}
     >
       {body}
     </div>
@@ -310,11 +300,8 @@ function CommitRowSkeleton(index: number) {
     <div className={ROW_CLASSES}>
       <span className="grid min-w-0 flex-1 gap-0.5">
         <ArtifactsSkeletonText width={width} delay={delay} />
-        <span className="flex min-w-0 items-center gap-1 text-xs">
-          <ArtifactsSkeletonShape
-            className="size-4 rounded-full"
-            delay={delay}
-          />
+        <span className="flex min-w-0 items-center gap-1.5 text-xs">
+          <ArtifactsSkeletonShape className="size-4 rounded-sm" delay={delay} />
           <ArtifactsSkeletonText
             size="xs"
             width={100}
@@ -341,6 +328,7 @@ function CommitRow({ commit }: { commit: ArtifactsCommit }) {
   const { location, labels } = useArtifactsView();
   if (!location) return null;
   const short = shortHash(commit.hash);
+  const committed = toMillis(commit.committedAt);
   return (
     <div className={ROW_CLASSES}>
       <span className="grid min-w-0 flex-1 gap-0.5">
@@ -358,14 +346,19 @@ function CommitRow({ commit }: { commit: ArtifactsCommit }) {
         >
           {subject(commit.message, labels.noMessage)}
         </ArtifactsLink>
-        <span className="flex min-w-0 items-center gap-1 text-xs text-kumo-subtle">
+        <span className="flex min-w-0 items-center gap-1.5 text-xs text-kumo-subtle">
           <ArtifactsAuthorLabel person={commit.author} size={16} />
-          <span
-            className="shrink-0 @max-[640px]/artifacts:hidden"
-            suppressHydrationWarning
-          >
-            {labels.committed(labels.timeAgo(toMillis(commit.committedAt)))}
-          </span>
+          {Number.isFinite(committed) && (
+            <span className="inline-flex shrink-0 items-center gap-1.5 @max-[640px]/artifacts:hidden">
+              <span aria-hidden>·</span>
+              <time
+                dateTime={new Date(committed).toISOString()}
+                suppressHydrationWarning
+              >
+                {labels.timeAgo(committed)}
+              </time>
+            </span>
+          )}
         </span>
       </span>
       {/* Phones give the author the room; the commit view has both. */}
@@ -405,7 +398,7 @@ function CommitViewSkeleton() {
           className="w-80 max-w-full"
         />
         <span className="flex h-lh items-center gap-1 text-xs">
-          <ArtifactsSkeletonShape className="size-[18px] rounded-full" />
+          <ArtifactsSkeletonShape className="size-[18px] rounded-sm" />
           <ArtifactsSkeletonText
             size="xs"
             width={100}
@@ -520,7 +513,7 @@ export function ArtifactsCommitView({ className }: ArtifactsCommitViewProps) {
     const committed = toMillis(commit.committedAt);
     body = (
       <>
-        <div className="grid gap-1.5 border-b border-kumo-hairline px-4 pt-1.5 pb-3.5">
+        <div className="grid grid-cols-1 gap-1.5 border-b border-kumo-hairline px-4 pt-1.5 pb-3.5">
           <h3
             className="m-0 text-base font-semibold break-words text-kumo-default outline-none"
             tabIndex={-1}
@@ -533,33 +526,35 @@ export function ArtifactsCommitView({ className }: ArtifactsCommitViewProps) {
               {text}
             </pre>
           )}
-          <span className="flex flex-wrap items-center gap-1 text-xs text-kumo-subtle">
+          <span className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-xs text-kumo-subtle">
             <ArtifactsAuthorLabel person={commit.author} size={18} />
-            <time
-              dateTime={new Date(committed).toISOString()}
-              title={new Date(committed).toLocaleString()}
-              suppressHydrationWarning
-            >
-              {labels.committed(labels.timeAgo(committed))}
-            </time>
-            <span aria-hidden>·</span>
-            {parentMissing ? (
-              <span>{labels.parentMissing}</span>
-            ) : parent ? (
-              <span>
-                {labels.parent}{" "}
-                <ArtifactsLink
-                  to={{ ...back, commit: parent }}
-                  className="font-mono text-kumo-link hover:underline"
-                >
-                  {shortHash(parent)}
-                </ArtifactsLink>
-                {(commit.parents?.length ?? 0) > 1 &&
-                  ` +${(commit.parents?.length ?? 1) - 1}`}
-              </span>
-            ) : (
-              <span>{labels.firstCommit}</span>
-            )}
+            <span className="flex flex-wrap items-center gap-1 @max-[640px]/artifacts:basis-full">
+              <time
+                dateTime={new Date(committed).toISOString()}
+                title={new Date(committed).toLocaleString()}
+                suppressHydrationWarning
+              >
+                {labels.committed(labels.timeAgo(committed))}
+              </time>
+              <span aria-hidden>·</span>
+              {parentMissing ? (
+                <span>{labels.parentMissing}</span>
+              ) : parent ? (
+                <span>
+                  {labels.parent}{" "}
+                  <ArtifactsLink
+                    to={{ ...back, commit: parent }}
+                    className="font-mono text-kumo-link hover:underline"
+                  >
+                    {shortHash(parent)}
+                  </ArtifactsLink>
+                  {(commit.parents?.length ?? 0) > 1 &&
+                    ` +${(commit.parents?.length ?? 1) - 1}`}
+                </span>
+              ) : (
+                <span>{labels.firstCommit}</span>
+              )}
+            </span>
           </span>
         </div>
         {files && (
@@ -604,7 +599,7 @@ export function ArtifactsCommitView({ className }: ArtifactsCommitViewProps) {
       {...focus}
       data-artifacts-part="commit-view"
       data-status={status}
-      className={cn("outline-none", className)}
+      className={cn("text-pretty outline-none", className)}
     >
       {header}
       {body}
@@ -628,10 +623,7 @@ function ChangedFileRow({
   const name = file.oldPath ? `${file.oldPath} → ${file.path}` : file.path;
   return (
     <div className={ROW_CLASSES}>
-      <Badge
-        variant={STATUS_BADGE[file.status]}
-        className={cn(STATIC_BADGE_CLASSES, "text-kumo-default")}
-      >
+      <Badge variant={STATUS_BADGE[file.status]}>
         {labels.fileStatus[file.status]}
       </Badge>
       {at ? (

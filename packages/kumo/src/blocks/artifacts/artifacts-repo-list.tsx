@@ -18,7 +18,7 @@ import {
   useArrivalFocus,
   useArtifactsView,
 } from "./artifacts-context";
-import { useRepositories } from "./artifacts-data";
+import { useRepositories, useRepositorySearch } from "./artifacts-data";
 import {
   ArtifactsEmpty,
   ArtifactsErrorBanner,
@@ -32,7 +32,6 @@ import {
   INTERACTIVE_ROW_CLASSES,
   LIST_CLASSES,
   onRowKeyDown,
-  resourceState,
   ROW_CLASSES,
   SKELETON_WIDTHS,
   staleListError,
@@ -54,40 +53,65 @@ import {
 // =============================================================================
 
 /**
- * The repositories, with a filter box, "New repository" and Load more. Reads
- * `repos`. With several namespaces, rows show theirs and the filter matches it.
+ * The repository list uses `searchRepos` for paginated search when supplied.
+ * Otherwise the filter matches names, descriptions and visible namespaces locally.
  */
 export function ArtifactsRepoList() {
   const { props, labels, namespaces, generation } = useArtifactsView();
-  const repos = useRepositories(props.repos, namespaces, generation);
   const several = namespaces.length > 1;
   const canCreate = Boolean(props.onCreateRepo || props.onImportRepo);
   const importOnly = !props.onCreateRepo && Boolean(props.onImportRepo);
   const [filter, setFilter] = useState("");
   const [filtering, setFiltering] = useState(false);
+  const filterOpen = filtering || filter !== "";
+  const query = filter.trim();
+  const remoteQuery = props.searchRepos ? query : "";
+  const list = useRepositories(
+    props.repos,
+    namespaces,
+    generation,
+    !!remoteQuery,
+  );
+  const search = useRepositorySearch(
+    props.searchRepos,
+    namespaces,
+    remoteQuery,
+    generation,
+  );
+  const repos = remoteQuery ? search : list;
   const items = repos?.data?.items;
   const hasMore = repos?.data?.hasMore ?? false;
-  // Without a total, a count of the first page would understate it.
-  const total =
-    repos?.data?.totalCount ?? (hasMore ? undefined : items?.length) ?? 0;
-  const filterOpen = filtering || filter !== "";
-  const query = filter.trim().toLowerCase();
-
+  const localFilter = query !== "" && !props.searchRepos;
   const visible = useMemo(() => {
-    if (!items || !query) return items ?? [];
+    if (!items || !localFilter) return items ?? [];
+    const term = query.toLowerCase();
     return items.filter(
       (repo) =>
-        repo.name.toLowerCase().includes(query) ||
-        repo.description?.toLowerCase().includes(query) ||
-        (several && repo.namespace?.toLowerCase().includes(query)),
+        repo.name.toLowerCase().includes(term) ||
+        repo.description?.toLowerCase().includes(term) ||
+        (several && repo.namespace?.toLowerCase().includes(term)),
     );
-  }, [items, query, several]);
+  }, [items, localFilter, query, several]);
 
-  const status = statusOf(repos, (data) => data.items.length === 0);
+  // An unfiltered count or cursor says nothing about the remaining matches.
+  const total = localFilter
+    ? visible.length
+    : (repos?.data?.totalCount ?? (hasMore ? 0 : visible.length));
+  const canPage =
+    hasMore &&
+    !localFilter &&
+    visible.length > 0 &&
+    (repos?.data?.totalCount === undefined ||
+      visible.length < repos.data.totalCount);
+
+  const status = statusOf(repos, () => visible.length === 0);
   const focus = useArrivalFocus(status !== "loading" || !props.repos);
 
   const body = !props.repos ? (
-    resourceState(undefined, { title: "", configured: false })
+    <ArtifactsEmpty
+      title={labels.notAvailable}
+      description={labels.notAvailableHint}
+    />
   ) : repos?.error && !items?.length ? (
     <ArtifactsErrorBanner
       title={labels.loadRepositoriesFailed}
@@ -99,7 +123,7 @@ export function ArtifactsRepoList() {
     <ArtifactsSkeleton>
       <ArtifactsSkeletonRows count={6} row={RepoRowSkeleton} />
     </ArtifactsSkeleton>
-  ) : items.length === 0 ? (
+  ) : items.length === 0 && !query ? (
     <ArtifactsEmpty
       icon={<BookBookmarkIcon size={32} />}
       title={labels.noRepositories}
@@ -115,9 +139,9 @@ export function ArtifactsRepoList() {
     <ArtifactsEmpty
       icon={<MagnifyingGlassIcon size={32} />}
       title={
-        hasMore
-          ? labels.noLoadedRepositoryMatches(filter.trim())
-          : labels.noRepositoryMatches(filter.trim())
+        localFilter && hasMore
+          ? labels.noLoadedRepositoryMatches(query)
+          : labels.noRepositoryMatches(query)
       }
     />
   ) : (
@@ -135,7 +159,7 @@ export function ArtifactsRepoList() {
       {...focus}
       data-artifacts-part="repo-list"
       data-status={status}
-      className="outline-none"
+      className="text-pretty outline-none"
     >
       <div
         className={cn(
@@ -159,17 +183,17 @@ export function ArtifactsRepoList() {
           )}
         />
         {/* Shown (disabled) while loading, so it doesn't pop in. */}
-        {(!items || items.length > 0) && (
+        {(filterOpen || !items || items.length > 0) && (
           <ArtifactsSearchMorph
             openClassName="min-w-0 flex-1 @min-[640px]/artifacts:w-64 @min-[640px]/artifacts:flex-none"
-            disabled={!items}
+            disabled={!items && !filterOpen}
             open={filterOpen}
             onOpenChange={setFiltering}
             value={filter}
             onValueChange={setFilter}
             label={labels.filterRepositories}
             placeholder={
-              hasMore
+              hasMore && !props.searchRepos
                 ? labels.filterLoadedRepositories
                 : several
                   ? labels.filterByNameOrNamespace
@@ -197,10 +221,12 @@ export function ArtifactsRepoList() {
       </div>
       {staleListError(repos, labels.loadRepositoriesFailed)}
       {body}
-      <ArtifactsListFooter
-        list={repos}
-        title={labels.loadMoreRepositoriesFailed}
-      />
+      {canPage && (
+        <ArtifactsListFooter
+          list={repos}
+          title={labels.loadMoreRepositoriesFailed}
+        />
+      )}
     </LayerCard>
   );
 }
@@ -434,7 +460,7 @@ export function ArtifactsCreateRepo({ className }: ArtifactsCreateRepoProps) {
           />
         )}
       </div>
-      <form className="grid gap-4 p-4" onSubmit={submit} noValidate>
+      <form className="grid gap-4 p-4 text-pretty" onSubmit={submit} noValidate>
         {namespaces.length > 1 && (
           <Select
             label={labels.namespace}

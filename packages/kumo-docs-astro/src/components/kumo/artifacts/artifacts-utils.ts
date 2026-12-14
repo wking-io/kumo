@@ -1,6 +1,7 @@
 import type {
   ArtifactsCloneCommands,
   ArtifactsCloneInput,
+  ArtifactsFile,
   ArtifactsLocation,
   ArtifactsRepoLocation,
   ArtifactsTab,
@@ -167,11 +168,26 @@ export function findReadme(
   );
 }
 
+export function fileByteSize(file: ArtifactsFile): number {
+  return file.size ?? new Blob([file.file.contents]).size;
+}
+
 /** Text split into lines, without the empty line a trailing newline adds. */
 export function splitLines(text: string): string[] {
   const lines = text.split("\n");
   if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
   return lines;
+}
+
+/** Match splitLines without allocating an array for every line of a large file. */
+export function countLines(text: string): number {
+  let count = 1;
+  let newline = text.indexOf("\n");
+  while (newline !== -1 && newline < text.length - 1) {
+    count++;
+    newline = text.indexOf("\n", newline + 1);
+  }
+  return count;
 }
 
 /** ISO 8601 or Unix seconds, as milliseconds. */

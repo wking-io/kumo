@@ -74,9 +74,10 @@ Each loader is optional. A folder’s README uses the same `file` loader as ever
 | Pass | To enable |
 | --- | --- |
 | `repos` | Repository list, Back and repository switcher |
+| `searchRepos` | Search across repository pages, with pagination for matches |
 | `repo` | Repository description, default branch and clone URL |
-| `tree`, `file` | Current folder navigation, file contents and README previews |
-| `paths` | Full repository tree, indexed file sheet and Find a file |
+| `tree` or `paths` | Expandable sidebar, mobile file picker and repository-wide file search |
+| `file` | File contents and README previews |
 | `refs` | Branch and tag selection |
 | `commits`, `commit` | History and changed files on the Commits tab |
 | `tokens`, `onRevokeToken` | Token list and revocation |
@@ -118,9 +119,19 @@ Each loader is optional. A folder’s README uses the same `file` loader as ever
     Each loader receives the arguments for the current view and an
     <code> AbortSignal</code> in its second argument. Return a promise and
     throw an error to show a retry button. The block cancels obsolete requests
-    when you navigate. It loads the full path index only when someone uses
-    the sidebar, file sheet or finder. Without <code>paths</code>, the sidebar
-    and phone dropdown use <code>tree</code> to list the current folder.
+    when you navigate.
+  </p>
+  <p>
+    For a file browser, pass <code>file</code> and either <code>tree</code>
+    or <code>paths</code>. Both support the same navigation, search and README
+    controls. Use <code>tree</code> for immediate folder entries, including
+    empty folders and special file types. The first search reads unopened
+    folders on demand, up to 256 folders including the root. For larger
+    repositories, provide <code>paths</code> with every file path at the
+    selected revision. You can supply both to keep folder metadata and
+    avoid scanning folders on search.
+  </p>
+  <p>
     History loads when the user opens Commits.
   </p>
   <p>
@@ -152,11 +163,15 @@ Each loader is optional. A folder’s README uses the same `file` loader as ever
   </p>
 
 ```tsx
-import type { ArtifactsProps, ArtifactsRepo } from "./components/kumo/artifacts/artifacts";
+import type { ArtifactsPageArgs, ArtifactsRepo, ArtifactsReposArgs } from "./components/kumo/artifacts/artifacts";
 
-const repos: ArtifactsProps["repos"] = async ({ namespaces, cursor }, { signal }) => {
+async function repos(
+  { namespaces, cursor, query: term }: ArtifactsReposArgs & ArtifactsPageArgs & { query?: string },
+  { signal }: { signal: AbortSignal },
+) {
   const query = new URLSearchParams();
   for (const ns of namespaces) query.append("namespace", ns);
+  if (term) query.set("query", term);
   if (cursor) query.set("cursor", cursor);
   const response = await fetch(`/api/repos?${query}`, { signal });
   if (!response.ok) throw new Error(`Could not load repositories (${response.status})`);
@@ -166,11 +181,20 @@ const repos: ArtifactsProps["repos"] = async ({ namespaces, cursor }, { signal }
     hasMore: Boolean(page.next),
     ...(page.next && { cursor: page.next }),
   };
-};
+}
 ```
 
   <p>
-    Both <code>repos</code> and <code>commits</code> return a page with
+    If the endpoint filters before paging, pass the same adapter to both props
+    with <code>{"<Artifacts repos={repos} searchRepos={repos} />"}</code>.
+    Return a next cursor only when another match exists, even when the final
+    page is full. A search with no matches returns an empty page with
+    <code> hasMore: false</code>. Without <code>searchRepos</code>, the filter
+    checks only loaded rows and hides Load more until the filter is cleared.
+  </p>
+
+  <p>
+    The list, search and history loaders return a page with
     <code> items</code>. Set <code>hasMore</code> to show Load more. The
     next request includes the number of loaded items as <code>offset</code>
     and the previous page’s optional <code>cursor</code>. Additional history
@@ -410,7 +434,7 @@ export default function App() {
 | Clone, fork and delete controls | `artifacts-actions.tsx` |
 | Clone command formatting | `defaultCloneCommands` in `artifacts-utils.ts` |
 | Copy and translations | `artifacts-labels.tsx` |
-| Author names, avatars and agent badges | `artifacts-authors.tsx` |
+| Author lookup, avatars and agent labels | `artifacts-authors.tsx` and `artifacts-commits.tsx` |
 | File previews and syntax highlighting | `artifacts-previews.tsx` and `artifacts-code.tsx` |
 
 ### Your own layout
@@ -487,15 +511,31 @@ export default function App() {
 | `html` | `.html`, `.htm` | text | **Opt in by adding `builtins.html`.** The page in a `sandbox=""` iframe: no scripts, forms or requests to other hosts |
 
   <p>
-    Text previews skip binary files and ask before rendering more than
-    <code> maxBytes</code> (default 1 MB). URL previews show only when the
-    loader gives <code>file.url</code>; without it, the file says it can't be
-    shown. Nothing runs a file's scripts.
+    Text previews skip binary files. URL previews require <code>file.url</code>.
+    The default text preview limit is 1 MiB. Set <code>maxBytes</code> to
+    change a format’s preview limit. Files above that limit ask before
+    rendering unless the text also exceeds the inline source limit.
   </p>
 
   <p>
-    The demo uses Shiki for code, React Markdown for Markdown and a custom
-    checklist for <code>.todo</code> files. These dependencies live in the demo.
+    For source over 1 MiB, the viewer shows the size and line count.
+    <strong> View raw</strong> opens the complete text in a new tab.
+    <strong> Download</strong> saves the original file when the loader supplies
+    a URL, or the decoded text otherwise. The loader still returns the full
+    text. Providing <code>size</code> and <code>lineCount</code> saves the
+    browser from measuring it.
+  </p>
+
+  <p>
+    Code uses <code>@cloudflare/kumo/code</code> to highlight supported file
+    extensions in light and dark mode. Shiki loads the grammar when you open
+    the source. Unknown formats and expanded files over 5,000 lines use plain
+    text with line numbers. To replace this renderer, provide your own
+    <code> CodeView.Provider</code> from <code>artifacts-code.tsx</code>.
+  </p>
+  <p>
+    This demo also uses React Markdown for Markdown and a custom checklist
+    for <code>.todo</code> files.
   </p>
 
 <ComponentPreview class="not-prose overflow-hidden rounded-lg" data-vr-demo="" data-vr-section="artifacts-renderers">
@@ -833,8 +873,11 @@ export function AnsiLogPreview({ text }: ArtifactsPreviewInput) {
 ### Authors and avatars
 
   <p>
-    Without a directory, author rows show initials and recognize names ending
-    in <code>[bot]</code>. In <code>artifacts-authors.tsx</code>, supply
+    Commit history and details show each author's photo or initials in a
+    rounded square. Agents have a visible “· Agent” label beside their name
+    at every width. The browser recognizes <code>[bot]</code> in Git names
+    and email addresses. Set <code>agent</code> to override that detection.
+    In <code>artifacts-authors.tsx</code>, supply
     <code> getAuthor</code> for local matches or <code>loadAuthors</code> for
     a batched lookup. The results stay with that browser until it unmounts.
     For example, set the default directory to a lookup from your app.

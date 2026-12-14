@@ -9,6 +9,7 @@ import type {
   ArtifactsProps,
   ArtifactsToken,
   ArtifactsRefs,
+  ArtifactsRefArgs,
   ArtifactsRepo,
   ArtifactsRepoTarget,
   ArtifactsTreeEntry,
@@ -82,6 +83,9 @@ export function deriveRepoState(
   };
 }
 
+const repoKey = (repo: ArtifactsRepo) =>
+  JSON.stringify([repo.namespace, repo.name]);
+
 /** The list loads on mount. The switcher waits for its first open. */
 export function useRepositories(
   load: ArtifactsLoaders["repos"],
@@ -89,14 +93,157 @@ export function useRepositories(
   generation: number,
   paused = false,
 ) {
+  return usePage(load, { namespaces }, generation, repoKey, undefined, paused);
+}
+
+/** Keep the unfiltered list and its cursor intact while paging through matches. */
+export function useRepositorySearch(
+  load: ArtifactsLoaders["searchRepos"],
+  namespaces: readonly string[],
+  query: string,
+  generation: number,
+) {
+  const [settled, setSettled] = useState("");
+  useEffect(() => {
+    if (!query) {
+      setSettled("");
+      return;
+    }
+    const timer = setTimeout(() => setSettled(query), 200);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  // Key by the current text immediately to cancel stale requests. Only start
+  // the new request after typing stops, without delaying Load more or retry.
   return usePage(
     load,
-    { namespaces },
+    query ? { namespaces, query } : null,
     generation,
-    (repo) => JSON.stringify([repo.namespace, repo.name]),
+    repoKey,
     undefined,
-    paused,
+    settled !== query,
   );
+}
+
+type Entries = readonly ArtifactsTreeEntry[];
+
+/** Derive direct children once per index, including when paths is the only listing API. */
+function directories(paths: readonly string[]) {
+  const folders = new Map<string, ArtifactsTreeEntry[]>([["", []]]);
+  for (const path of new Set(paths)) {
+    const parts = path.split("/");
+    const name = parts.pop();
+    if (!name) continue;
+    let base = "";
+    for (const part of parts) {
+      const next = joinPath(base, part);
+      if (!folders.has(next)) {
+        folders.get(base)!.push({ name: part, type: "tree" });
+        folders.set(next, []);
+      }
+      base = next;
+    }
+    folders.get(base)!.push({ name, type: "blob" });
+  }
+  return folders;
+}
+
+// Bound work for providers without a recursive listing, including malformed
+// providers that return the root for every folder. Never report partial matches.
+const MAX_SEARCH_FOLDERS = 256;
+const SEARCH_CONCURRENCY = 4;
+
+/** Reuse successful reads across navigation, the sheet and search for this revision. */
+function createFolderReader(load: NonNullable<ArtifactsLoaders["tree"]>) {
+  const cache = new Map<string, Entries>();
+  // A search can reach a directory that's already opening in the sidebar.
+  // Cancel the underlying request only when its last reader leaves.
+  const pending = new Map<
+    string,
+    {
+      controller: AbortController;
+      readers: number;
+      promise: Promise<Entries>;
+    }
+  >();
+  const read: typeof load = async (args, { signal }) => {
+    signal.throwIfAborted();
+    const { path } = args;
+    const known = cache.get(path);
+    if (known) return known;
+    let request = pending.get(path);
+    if (!request) {
+      const controller = new AbortController();
+      const promise = load(args, { signal: controller.signal })
+        .then((entries) => {
+          if (!controller.signal.aborted) cache.set(path, entries);
+          return entries;
+        })
+        .finally(() => {
+          if (pending.get(path)?.controller === controller)
+            pending.delete(path);
+        });
+      request = { controller, readers: 0, promise };
+      pending.set(path, request);
+    }
+    request.readers++;
+    const release = () => {
+      if (--request.readers === 0 && pending.get(path) === request) {
+        pending.delete(path);
+        request.controller.abort();
+      }
+    };
+    signal.addEventListener("abort", release, { once: true });
+    try {
+      return await request.promise;
+    } finally {
+      signal.removeEventListener("abort", release);
+    }
+  };
+  let index: string[] | undefined;
+  async function search(
+    revision: ArtifactsRefArgs,
+    signal: AbortSignal,
+    limitMessage: string,
+  ) {
+    if (index) return index;
+    const files: string[] = [];
+    const folders = [""];
+    const seen = new Set(folders);
+    let offset = 0;
+    while (offset < folders.length) {
+      signal.throwIfAborted();
+      const batch = folders.slice(offset, offset + SEARCH_CONCURRENCY);
+      offset += batch.length;
+      const lists = await Promise.all(
+        batch.map((path) => read({ ...revision, path }, { signal })),
+      );
+      signal.throwIfAborted();
+      for (const [i, entries] of lists.entries()) {
+        for (const { name, type } of entries) {
+          if (
+            !name ||
+            name === "." ||
+            name === ".." ||
+            name.includes("/") ||
+            type === "gitlink"
+          )
+            continue;
+          const path = joinPath(batch[i]!, name);
+          if (type !== "tree") files.push(path);
+          else if (!seen.has(path)) {
+            if (folders.length >= MAX_SEARCH_FOLDERS)
+              throw new Error(limitMessage);
+            seen.add(path);
+            folders.push(path);
+          }
+        }
+      }
+    }
+    index = files;
+    return files;
+  }
+  return { read, search, peek: (path: string) => cache.get(path) };
 }
 
 /** Share the current revision across the header, tabs and file views. */
@@ -133,17 +280,36 @@ export function useArtifactsData(
   // A tab change hides these resources. Keep the last exact key so returning
   // to the same revision can display it without another loading screen.
   const paths = useLoader(loaders.paths, revision, generation, {
-    paused: !files || !showIndex,
+    paused: !files || (!showIndex && Boolean(loaders.tree || location.file)),
   });
-  // A file only needs its siblings when the full index is unavailable.
+  const index = useMemo(
+    () => paths?.data && directories(paths.data),
+    [paths?.data],
+  );
   const folder = revision && location && { ...revision, path: location.path };
-  const needTree =
-    files &&
-    (!location.file ||
-      (showIndex && (!loaders.paths || Boolean(paths?.error && !paths.data))));
-  const tree = useLoader(loaders.tree, folder, generation, {
-    paused: !needTree,
+  const treeLoader = useRef(loaders.tree);
+  treeLoader.current = loaders.tree;
+  const hasTree = Boolean(loaders.tree);
+  const revisionKey = JSON.stringify(revision);
+  const folders = useMemo(
+    () =>
+      hasTree
+        ? createFolderReader((args, options) =>
+            treeLoader.current!(args, options),
+          )
+        : undefined,
+    // The revision and refresh cycle define the cache, even for inline loaders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [hasTree, revisionKey, generation],
+  );
+  const listing = useLoader(folders?.read, folder, generation, {
+    paused: !files || Boolean(location?.file),
   });
+  const tree = folders
+    ? listing
+    : paths && folder
+      ? { ...paths, data: index && (index.get(folder.path) ?? []) }
+      : undefined;
   const readme = location?.file ? undefined : findReadme(tree?.data);
   const path =
     location?.file || (folder && readme && joinPath(folder.path, readme.name));
@@ -155,6 +321,8 @@ export function useArtifactsData(
     { paused: !files },
   );
   return {
+    folders,
+    index,
     repoState: deriveRepoState(location, {
       repo: repo?.data,
       refs: refs?.data,
@@ -368,7 +536,7 @@ interface RequestOptions {
   paused?: boolean;
 }
 
-function useLoader<T, Args>(
+export function useLoader<T, Args>(
   loader: ArtifactsLoader<T, Args> | undefined,
   args: Args | null,
   generation: number,

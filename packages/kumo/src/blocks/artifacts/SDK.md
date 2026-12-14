@@ -29,11 +29,11 @@ The first screen lists repositories. Opening one enables branches and tags, fold
 
 Publish three ESM entry points from one package.
 
-| Entry point                        | Public API                                                            | Runtime boundary                                                                                 |
-| ---------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `@cloudflare/artifacts-sdk`        | `createArtifactsClient(options?)` and the data types below            | Accept optional `baseUrl` and `namespace` strings. Return the eight bound async functions below. |
-| `@cloudflare/artifacts-sdk/react`  | `useArtifactsLoaders`, individual query hooks and `ArtifactsProvider` | Declare React as an optional peer. Import it only here. Reuse the client.                        |
-| `@cloudflare/artifacts-sdk/worker` | `handleArtifacts`                                                     | Request-scoped access to authorized Workers bindings. Keep Worker code out of browser imports.   |
+| Entry point                        | Public API                                                            | Runtime boundary                                                                               |
+| ---------------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `@cloudflare/artifacts-sdk`        | `createArtifactsClient(options?)` and the data types below            | Accept optional `baseUrl` and `namespace` strings. Return the bound async functions below.     |
+| `@cloudflare/artifacts-sdk/react`  | `useArtifactsLoaders`, individual query hooks and `ArtifactsProvider` | Declare React as an optional peer. Import it only here. Reuse the client.                      |
+| `@cloudflare/artifacts-sdk/worker` | `handleArtifacts`                                                     | Request-scoped access to authorized Workers bindings. Keep Worker code out of browser imports. |
 
 Use Effect v4 internally for transport, resource lifetimes, cancellation and typed failures. Ship the runtime dependencies needed by the default path. The caller works with plain values, Promises and errors, with no Effect imports, layers, runtime setup, router or query library required.
 
@@ -112,6 +112,10 @@ type Detail = {
 
 export interface ArtifactsLoaders {
   repos: Load<{ namespaces: readonly string[] } & Paging, Page<Repo>>;
+  searchRepos: Load<
+    { namespaces: readonly string[]; query: string } & Paging,
+    Page<Repo>
+  >;
   repo: Load<Target, Repo>;
   refs: Load<Target, Refs>;
   tree: Load<AtPath, readonly Entry[]>;
@@ -135,12 +139,13 @@ export declare const ArtifactsProvider: import("react").ComponentType<{
 ### Request and result semantics
 
 - **Scope.** `namespaces: []` and `namespace: ""` select the configured default. Resolve explicit arguments first, then the client or provider default, then the Worker's binding. A list spanning namespaces returns each row's namespace and one opaque continuation cursor. Preserve repositories with identical names in different namespaces.
+- **Repository search.** `searchRepos` can share the list endpoint with `repos`. Pass the trimmed `query` to the API and match names, descriptions and visible namespaces case-insensitively across the authorized scope **before** paging. Each query has its own offset, cursor and optional `totalCount` of matches. Use a continuation that guarantees another match, or read one matching row beyond the page limit and leave it for the next page. A full page alone never implies `hasMore`. Return `{ items: [], hasMore: false, totalCount: 0 }` for no matches. If the API lacks search, the SDK can do this work on the Worker. Until complete search is available, custom adapters should omit `searchRepos` so Kumo filters only loaded rows.
 - **Revision.** `ref: ""` means the repository's default branch. Accept branch names, tags and commit hashes. `path: ""` means the root folder. Paths are relative to the repo root. Preserve slashes in refs and round-trip spaces, Unicode, `#` and `?` in names.
 - **Empty repositories.** When there is no head commit, return `{ defaultBranch: null, branches: [], tags: [] }`, empty root entries and paths, and `{ items: [], hasMore: false }` for history. Keep authorization failures and missing repositories distinct from an empty repository.
-- **Folders and files.** `tree` returns immediate children. `paths` returns the full list of repository-relative file paths, including nested files. The same `file` loader serves READMEs. Return the requested path, decoded UTF-8 text or an empty string with `isBinary: true`, and a same-origin raw URL for previews and downloads when available. Pin the URL to the resolved revision and recheck access on every read.
+- **Folders and files.** `tree` returns immediate children. The SDK supplies `paths` with every repository-relative file path, including nested files, so search can use one complete index even in large repositories. Custom Kumo integrations may omit either listing loader. The block also accepts `paths` alone for listings when file type metadata and empty folders are unnecessary. With only `tree`, the first search walks up to 256 directories including the root. The same `file` loader serves READMEs. Return the requested path, decoded UTF-8 text or an empty string with `isBinary: true`, and a same-origin raw URL for previews and downloads when available. Pin the URL to the resolved revision and recheck access on every read.
 - **Pages.** Return one page per call. First call uses `offset: 0` and no cursor. Prefer the returned cursor for repository pages. For commit history honor the supplied offset and ref, including the first page's head hash on later calls. Return newest first. Set `hasMore` accurately, even for a full final page. Omit absent optional result fields for strict TypeScript callers.
 - **Commits.** Use ISO 8601 strings or Unix seconds. Include changed paths and statuses relative to the first parent when available. Mark incomplete results with `truncated`, `omittedFiles` or `parentMissing` as applicable. The browser needs no patches or blob contents for this view.
-- **Errors.** Reject with an `Error` carrying a safe message and a stable `code`. Preserve `IS_DIRECTORY` so a file link to a folder can redirect, and distinguish it from `NOT_FOUND`. Propagate aborts through Effect and fetch. An aborted request must never populate the cache or trigger a retry.
+- **Errors.** Reject with an `Error` carrying a safe message and a stable `code`. Use `FORBIDDEN` or `403` when the caller cannot open a repository. The browser then offers only Back to repositories when a list is available. Preserve `IS_DIRECTORY` so a file link to a folder can redirect, and distinguish it from `NOT_FOUND`. Propagate aborts through Effect and fetch. An aborted request must never populate the cache or trigger a retry.
 
 ## 2. Expose the React adapter
 
@@ -165,7 +170,7 @@ Support these calls in any React component. A query starts when the component su
 
 | Query hook                                                  | Result in `data`                                                |
 | ----------------------------------------------------------- | --------------------------------------------------------------- |
-| `useRepos()`                                                | `Page<Repo>`                                                    |
+| `useRepos()` or `useRepos({ query: "docs" })`               | `Page<Repo>`                                                    |
 | `useRepo("my-project")`                                     | `Repo`                                                          |
 | `useRefs("my-project")`                                     | `Refs`                                                          |
 | `useTree("my-project", { ref: "main" })`                    | `readonly Entry[]`, with optional `path` defaulting to the root |
@@ -202,7 +207,8 @@ export function readRepositories(request, env) {
 1. Compile the integration above against the built SDK and a CLI-installed block with `strict`, `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`. Check that every loader is assignable without casts. Also render a custom UI using only the individual hooks with Kumo absent.
 2. Exercise an authenticated client and Worker together. Without a provider, expect only the list request on mount. Open a nested README, text and binary files, a branch containing a slash, the finder and a commit. Confirm raw bytes stay on the original revision after a push. Check empty repositories and denied access.
 3. Test cancellation during navigation, two simultaneous subscribers, a failed page and retry, a push between history pages, duplicate repo names across namespaces and a session switch. Confirm that the default requests never write data or issue credentials.
-4. Run the Kumo checks below from this repo's root. They exercise the packed CLI and the proposed declarations without installing the SDK. Run the real SDK integration separately before changing the preview label.
+4. Test repository searches with zero matches, a match beyond the first unfiltered page, exactly one full page and one extra match. Only the last case should have a continuation. Changing the query must discard the previous cursor.
+5. Run the Kumo checks below from this repo's root. They exercise the packed CLI and the proposed declarations without installing the SDK. Run the real SDK integration separately before changing the preview label.
 
 ```sh
 pnpm --filter @cloudflare/kumo build

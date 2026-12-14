@@ -79,10 +79,11 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   // Clone menu
   clone: "Clone",
   cloneTitle: (repo: string) => `Clone ${repo}`,
+  // Keep each permission together when the clone description wraps.
   cloneDescription: (scope: "read" | "write") =>
     scope === "write"
-      ? "Copying creates a temporary read-write token for this repository."
-      : "Copying creates a temporary read-only token for this repository.",
+      ? "Copying creates a temporary read\u2011write token for this repository."
+      : "Copying creates a temporary read\u2011only token for this repository.",
   copyCloneCommand: "Copy clone command",
   noRemote: "No remote",
   noRemoteDescription:
@@ -107,10 +108,8 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   branches: "Branches",
   tags: "Tags",
   commitRef: "Commit",
-  goTo: "Go to",
-  goToRef: (ref: string) => `Go to ${ref}`,
-  findRef: "Find a branch, tag or commit",
-  noRefMatches: "No branches or tags match",
+  findRef: "Find a branch or tag",
+  noRefMatches: "No matches",
   refsFailed: "Couldn't load branches and tags.",
   refButton: (ref: string) => `Branch or tag: ${ref}`,
   switchBranch: "Switch branch",
@@ -132,7 +131,8 @@ export const ARTIFACTS_DEFAULT_LABELS = {
 
   // File view
   openFileFailed: (name: string) => `Couldn't open ${name}`,
-  lines: (count: number) => `${count} line${count === 1 ? "" : "s"}`,
+  lines: (count: number) =>
+    `${count.toLocaleString("en-US")} line${count === 1 ? "" : "s"}`,
   view: "View",
   preview: "Preview",
   code: "Code",
@@ -152,8 +152,10 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   moreJsonEntries: (count: number) => `${count.toLocaleString("en-US")} more`,
   showingLines: (shown: number, total: number) =>
     `Showing the first ${shown.toLocaleString()} of ${total.toLocaleString()} lines.`,
-  showFirstLines: (count: number) =>
-    "Show first " + count.toLocaleString() + " lines",
+  openAsPlainText: "Open as plain text",
+  largeFileHint:
+    "This file is too large for a highlighted preview. Read it in a new tab or save a copy.",
+  viewRaw: "View raw",
   showAllLines: (count: number) =>
     "Show all " + count.toLocaleString() + " lines",
   tooLargeToPreview: (size: string) =>
@@ -173,6 +175,8 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   findFileByName: "Find a file by name",
   cancelSearch: "Cancel search",
   readFileListFailed: "Full file tree unavailable",
+  searchTooLarge:
+    "This repository is too large to search by folder. Browse files using the file tree.",
   readingFileList: "Reading the file list…",
   moreEntries: (count: number) =>
     `${count.toLocaleString("en-US")} more; use Find a file`,
@@ -183,12 +187,13 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   // Commits
   loadCommitsFailed: "Couldn't load the history",
   loadMoreCommitsFailed: "Couldn't load older commits",
+  retryLoadMoreCommits: "Failed...try again?",
   noCommits: "No commits yet",
   noCommitsHint: "Nothing has been pushed to this branch.",
   committed: (ago: string) => `committed ${ago}`,
   browseFiles: "Browse files",
   browseFilesAt: (hash: string) => `Browse files at ${hash}`,
-  agent: "agent",
+  agent: "Agent",
 
   // One commit
   allCommits: "All commits",
@@ -215,9 +220,7 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   // Tokens
   loadTokensFailed: "Couldn't load tokens",
   noTokens: "No tokens yet",
-  noActiveTokens: "No active tokens",
-  noTokensHint:
-    "Tokens appear here once someone uses Clone, or one is minted for an agent.",
+  noTokensHint: "Tokens appear here when someone uses Clone.",
   tokenScope: (scope: "read" | "write") =>
     scope === "write" ? "Read-write" : "Read-only",
   tokenState: {
@@ -237,8 +240,6 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   revokeToken: "Revoke token",
   keep: "Keep",
   revokeFailed: "Couldn't revoke the token",
-  showInactive: (count: number) => `Show ${count} revoked or expired`,
-  hideInactive: (count: number) => `Hide ${count} revoked or expired`,
 };
 
 export type ArtifactsLabels = typeof ARTIFACTS_DEFAULT_LABELS;

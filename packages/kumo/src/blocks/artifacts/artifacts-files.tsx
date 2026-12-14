@@ -1,12 +1,19 @@
 import {
+  ArrowSquareOutIcon,
   CheckIcon,
   CodeIcon,
   DotsThreeVerticalIcon,
   EyeIcon,
   CopyIcon,
   DownloadSimpleIcon,
+  FileCsvIcon,
   FileIcon,
+  FileJsIcon,
+  FileJsxIcon,
+  FileMdIcon,
   FileTextIcon,
+  FileTsIcon,
+  FileTsxIcon,
   FolderIcon,
   MagnifyingGlassIcon,
   TerminalIcon,
@@ -26,21 +33,21 @@ import { Button } from "../../components/button";
 import { DropdownMenu } from "../../components/dropdown";
 import { Tabs } from "../../components/tabs";
 import { cn } from "../../utils/cn";
-import { CodeView } from "./artifacts-code";
+import { CodeView, MAX_LINES } from "./artifacts-code";
 import {
   ArtifactsLink,
   useArrivalFocus,
   useArtifactsView,
+  useFileSearch,
   useArtifacts,
 } from "./artifacts-context";
 import { useLabels } from "./artifacts-labels";
 import {
   ArtifactsMarkdown,
-  fileByteSize,
   findPreview,
   MAX_PREVIEW_BYTES,
+  previewByteLimit,
   PreviewSlot,
-  TooLargeToPreview,
   usePreviews,
 } from "./artifacts-previews";
 import {
@@ -66,6 +73,7 @@ import {
 import type { ArtifactsFile, ArtifactsTreeEntry } from "./artifacts-types";
 import {
   baseName,
+  countLines,
   findPaths,
   formatBytes,
   joinPath,
@@ -75,8 +83,6 @@ import {
 
 /** Folders show this many entries, then "Show all". */
 const MAX_ENTRIES = 1000;
-/** The default viewer shows this many lines, then "Show all". */
-const MAX_LINES = 5000;
 
 /** A section heading inside the card, after the reference's `.cfa-section-title`. */
 const SECTION_TITLE_CLASSES =
@@ -102,7 +108,7 @@ export function ArtifactsFiles({
   const { queries, location, props, labels, repoState } = useArtifactsView();
   const { tree } = queries;
   const [showAll, setShowAll] = useState<string | null>(null);
-  const focus = useArrivalFocus(statusOf(tree) !== "loading" || !props.tree);
+  const focus = useArrivalFocus(statusOf(tree) !== "loading" || !tree);
   if (!location) return null;
   const path = location.path;
   const { isEmptyRepo } = repoState;
@@ -131,7 +137,7 @@ export function ArtifactsFiles({
         : entries;
     body = resourceState(tree, {
       title,
-      configured: Boolean(props.tree),
+      configured: Boolean(props.tree || props.paths),
       skeleton: <FilesSkeleton />,
     }) ?? (
       <>
@@ -177,24 +183,17 @@ export function ArtifactsFiles({
 /** The open folder's README: its title bar and rendered contents, or its loading and error states. */
 function ReadmeSection() {
   const { queries, location, labels, repoState } = useArtifactsView();
-  const previews = usePreviews();
   const readme = queries.file;
-  const readmeData = readme?.data;
   const { readme: readmeEntry, readmePath } = repoState;
-  const readmeFile = useMemo(
-    () =>
-      readmeData && readmePath
-        ? { ...readmeData, path: readmePath }
-        : undefined,
-    [readmeData, readmePath],
-  );
-  const preview = useMemo(
-    () => readmeFile && findPreview(previews, readmeFile),
-    [previews, readmeFile],
-  );
+  const {
+    data: readmeFile,
+    preview,
+    size,
+    largeText,
+  } = useFileView(readmePath);
   if (!location || !readmeEntry || !readmePath) return null;
   const titleClasses = cn(SECTION_TITLE_CLASSES, "border-t");
-  if (readme?.error && !readmeData) {
+  if (readme?.error && !readmeFile) {
     return (
       <ArtifactsErrorBanner
         title={labels.readmeFailed(readmeEntry.name)}
@@ -230,18 +229,23 @@ function ReadmeSection() {
         <FileTextIcon className="size-3.5 shrink-0" />
         <ArtifactsFileLabel name={readmeEntry.name} />
       </div>
-      <PreviewSlot
-        preview={preview}
-        file={readmeFile}
-        fallback={
-          <ArtifactsMarkdown
-            source={readmeFile.file.contents}
-            path={readmeFile.path}
-            // Markdown goes through the previews; without one, plain text.
-            plain
-          />
-        }
-      />
+      {largeText && !preview ? (
+        <LargeTextFile file={readmeFile} size={size} />
+      ) : (
+        <PreviewSlot
+          preview={preview}
+          file={readmeFile}
+          size={size}
+          fallback={
+            <ArtifactsMarkdown
+              source={readmeFile.file.contents}
+              path={readmeFile.path}
+              // Markdown goes through the previews; without one, plain text.
+              plain
+            />
+          }
+        />
+      )}
     </section>
   );
 }
@@ -385,14 +389,24 @@ export interface ArtifactsFileViewProps {
 export const canDownload = (data: ArtifactsFile) =>
   Boolean(data.url) || !data.isBinary;
 
+function plainTextUrl(data: ArtifactsFile) {
+  return URL.createObjectURL(
+    new Blob([data.file.contents], { type: "text/plain;charset=utf-8" }),
+  );
+}
+
+function viewRaw(data: ArtifactsFile) {
+  // A remote download URL may serve HTML or SVG as an active document.
+  const url = plainTextUrl(data);
+  window.open(url, "_blank", "noopener,noreferrer");
+  // Let the new tab finish navigating before releasing the object URL.
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 /** @internal Saves a file from its raw URL, or its text. */
 export function downloadFile(data: ArtifactsFile) {
   const name = baseName(data.path);
-  const url =
-    data.url ??
-    URL.createObjectURL(
-      new Blob([data.file.contents], { type: "text/plain;charset=utf-8" }),
-    );
+  const url = data.url ?? plainTextUrl(data);
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = name;
@@ -415,23 +429,32 @@ export function useDisplayedFilePath() {
   // Only offer file actions for the requested path, even when a loader
   // returns another file. openFile also accepts paths with a leading slash.
   if (location.file) return repoState.openFile ? location.file : undefined;
-  return props.paths ? repoState.readmePath : undefined;
+  return props.file ? repoState.readmePath : undefined;
 }
 
 /** Share preview matching and route changes across the viewer, toolbar and phone sheet. */
 export function useFileView(path: string | null | undefined) {
-  const { queries, location, labels, navigate } = useArtifactsView();
+  const {
+    queries,
+    fileSize: size,
+    location,
+    labels,
+    navigate,
+  } = useArtifactsView();
   const loaded = queries.file?.data;
   const data = useMemo(() => {
     if (!path || !loaded) return undefined;
     return path === loaded.path ? loaded : { ...loaded, path };
   }, [path, loaded]);
   const previews = usePreviews();
-  const preview = useMemo(
-    () => data && findPreview(previews, data),
-    [previews, data],
-  );
   const kind = !data ? undefined : data.isBinary ? "binary" : "text";
+  const largeText = kind === "text" && size > MAX_PREVIEW_BYTES;
+  const preview = useMemo(() => {
+    const match = data && findPreview(previews, data);
+    // Keep a higher format-specific limit (e.g. CSV). Otherwise both tabs
+    // would lead to the same raw file actions.
+    return largeText && size > previewByteLimit(match) ? undefined : match;
+  }, [previews, data, largeText, size]);
   const view =
     preview && !(kind === "text" && location?.plain)
       ? "preview"
@@ -464,55 +487,114 @@ export function useFileView(path: string | null | undefined) {
             onClick: () => showView("preview"),
           }
       : undefined;
-  return { data, kind, preview, view, showView, alternate };
+  return { data, kind, size, largeText, preview, view, showView, alternate };
 }
 
 function FileViewTabs({
   state,
+  pendingPath,
   className,
 }: {
   state: ReturnType<typeof useFileView>;
+  pendingPath?: string | undefined;
   className?: string;
 }) {
-  const labels = useLabels();
-  const { preview, alternate, view, showView } = state;
-  if (!alternate || !view) return null;
+  const { labels, location } = useArtifactsView();
+  const previews = usePreviews();
+  const preview = pendingPath
+    ? findPreview(previews, pendingPath)
+    : state.alternate && state.preview;
+  if (!preview) return null;
   return (
-    <Tabs
-      variant="segmented"
-      size="sm"
-      className={cn("shrink-0", className)}
-      aria-label={labels.view}
-      value={view}
-      onValueChange={showView}
-      tabs={[
-        {
-          value: "preview",
-          label: preview?.label ?? labels.preview,
-          className: "text-kumo-default",
-        },
-        { value: "code", label: labels.code, className: "text-kumo-default" },
-      ]}
-    />
+    <div className={cn("shrink-0", className)} inert={Boolean(pendingPath)}>
+      <Tabs
+        variant="segmented"
+        size="sm"
+        aria-label={labels.view}
+        value={state.view ?? (location?.plain ? "code" : "preview")}
+        onValueChange={state.showView}
+        tabs={[
+          {
+            value: "preview",
+            label: preview.label ?? labels.preview,
+            className: "text-kumo-default",
+          },
+          { value: "code", label: labels.code, className: "text-kumo-default" },
+        ]}
+      />
+    </div>
   );
 }
 
-/** Compute the fallback line count only when the menu or sheet opens. */
-export function FileDetails({ file }: { file: ArtifactsFile }) {
-  const labels = useLabels();
-  const size = useMemo(() => formatBytes(fileByteSize(file)), [file]);
-  const count = useMemo(
+function useLineCount(file: ArtifactsFile) {
+  return useMemo(
     () =>
       file.isBinary
         ? undefined
-        : (file.lineCount ?? splitLines(file.file.contents).length),
+        : (file.lineCount ?? countLines(file.file.contents)),
     [file],
   );
+}
+
+/** The open file's metadata for the toolbar, menu and sheet. */
+export function FileDetails({ file }: { file: ArtifactsFile }) {
+  const { labels, fileSize } = useArtifactsView();
+  const count = useLineCount(file);
   return (
     <>
       {count !== undefined && `${labels.lines(count)} · `}
-      {size}
+      {formatBytes(fileSize)}
     </>
+  );
+}
+
+const fileIcons = new Map([
+  ["ts", FileTsIcon],
+  ["tsx", FileTsxIcon],
+  ["js", FileJsIcon],
+  ["jsx", FileJsxIcon],
+  ["md", FileMdIcon],
+  ["csv", FileCsvIcon],
+]);
+
+function LargeTextFile({ file, size }: { file: ArtifactsFile; size: number }) {
+  const labels = useLabels();
+  const count = useLineCount(file);
+  const extension = /\.([^./]+)$/.exec(file.path)?.[1]?.toLowerCase();
+  const Icon = fileIcons.get(extension ?? "") ?? FileTextIcon;
+  const actionSize = "min-h-10 @min-[640px]/artifacts:min-h-8";
+  return (
+    <ArtifactsEmpty
+      className="gap-5 px-4 py-12 text-center @min-[640px]/artifacts:py-20"
+      icon={<Icon size={36} weight="duotone" className="text-kumo-subtle" />}
+      title={labels.openAsPlainText}
+      description={`${formatBytes(size)} · ${labels.lines(count ?? 0)}`}
+      contents={
+        <>
+          <p className="m-0 -mt-2 max-w-72 text-sm text-kumo-subtle">
+            {labels.largeFileHint}
+          </p>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button
+              variant="primary"
+              className={actionSize}
+              onClick={() => viewRaw(file)}
+            >
+              {labels.viewRaw}
+              <ArrowSquareOutIcon />
+            </Button>
+            <Button
+              variant="secondary"
+              className={actionSize}
+              icon={<DownloadSimpleIcon />}
+              onClick={() => downloadFile(file)}
+            >
+              {labels.download}
+            </Button>
+          </div>
+        </>
+      }
+    />
   );
 }
 
@@ -520,32 +602,38 @@ function FileActions({
   file,
   alternate,
 }: {
-  file: ArtifactsFile;
+  file: ArtifactsFile | undefined;
   alternate: ReturnType<typeof useFileView>["alternate"];
 }) {
   const labels = useLabels();
-  const { copy, copied, fallback } = useCopyText(file.path);
+  const { copy, copied, fallback } = useCopyText(file?.path ?? "");
+  const trigger = (
+    <Button
+      size="sm"
+      shape="square"
+      variant="ghost"
+      className={cn(
+        "shrink-0 aria-expanded:bg-kumo-tint",
+        !file && "text-kumo-default opacity-100",
+      )}
+      disabled={!file}
+      aria-busy={!file || undefined}
+      aria-label={labels.fileActions}
+      title={labels.fileActions}
+    >
+      {file && copied ? (
+        <CheckIcon className="size-3.5" />
+      ) : (
+        <DotsThreeVerticalIcon weight="bold" className="size-3.5" />
+      )}
+    </Button>
+  );
+  // Keep the button in the layout, but unmount the previous file's menu.
+  if (!file) return trigger;
   return (
     <>
       <DropdownMenu>
-        <DropdownMenu.Trigger
-          render={
-            <Button
-              size="sm"
-              shape="square"
-              variant="ghost"
-              className="shrink-0 aria-expanded:bg-kumo-tint"
-              aria-label={labels.fileActions}
-              title={labels.fileActions}
-            >
-              {copied ? (
-                <CheckIcon className="size-3.5" />
-              ) : (
-                <DotsThreeVerticalIcon weight="bold" className="size-3.5" />
-              )}
-            </Button>
-          }
-        />
+        <DropdownMenu.Trigger render={trigger} />
         <DropdownMenu.Content align="end" sideOffset={6} className="w-64">
           <DropdownMenu.Group>
             <DropdownMenu.Label className="relative flex flex-col gap-1 px-2 py-2">
@@ -588,29 +676,52 @@ function FileActions({
   );
 }
 
-/** @internal Keep the finder mounted as it expands in place of the file controls. */
-export function ArtifactsFileControls({ children }: { children: ReactNode }) {
-  const { finderOpen, toolbarMode } = useArtifactsView();
+/** @internal Search expands over the path and view tabs, between the
+ * branch picker and the file menu. Both ends of the toolbar stay fixed. */
+export function ArtifactsFileControls({
+  children,
+  finder,
+}: {
+  children: ReactNode;
+  finder: ReactNode;
+}) {
+  const { finderOpen, toolbarMode, queries, location } = useArtifactsView();
   const path = useDisplayedFilePath();
   const state = useFileView(path);
-  const file = !finderOpen && state.data;
+  const file = state.data;
+  // Use the new path for layout only. Actions still require matching bytes.
+  const pendingPath = queries.file?.isLoading
+    ? (location?.file ?? path)
+    : undefined;
   return (
-    <div
-      className={cn(
-        "ml-auto flex min-w-0 items-center gap-1 @max-[640px]/artifacts:hidden",
-        finderOpen && "flex-1",
-      )}
-    >
-      {file && toolbarMode === "wide" && (
-        <FileViewTabs
-          state={state}
-          className="mr-2 @max-[768px]/artifacts:hidden"
-        />
-      )}
-      {children}
-      {file && (
+    <div className="flex min-w-0 flex-1 items-center gap-1 @max-[640px]/artifacts:hidden">
+      <div className="grid min-w-0 flex-1 grid-cols-1 items-center">
+        <div
+          aria-hidden={finderOpen}
+          inert={finderOpen}
+          className={cn(
+            "col-start-1 row-start-1 flex min-w-0 items-center gap-2",
+            // Reserve the closed search button and the 8px gutter.
+            finder && "mr-8.5",
+            finderOpen
+              ? "invisible opacity-0"
+              : "motion-safe:transition-[opacity,visibility] motion-safe:delay-150 motion-safe:duration-75",
+          )}
+        >
+          {children}
+          {toolbarMode === "wide" && (
+            <FileViewTabs
+              state={state}
+              pendingPath={pendingPath}
+              className="mr-1 ml-auto @max-[768px]/artifacts:hidden"
+            />
+          )}
+        </div>
+        {finder}
+      </div>
+      {(file || pendingPath) && (
         <FileActions
-          key={file.path}
+          key={file?.path ?? pendingPath}
           file={file}
           alternate={toolbarMode === "narrow" ? state.alternate : undefined}
         />
@@ -691,17 +802,18 @@ function FileViewInner({
 }: ArtifactsFileViewProps) {
   const { queries, location, props, labels, navigate, repoState } =
     useArtifactsView();
-  const [allowLargeFile, setAllowLargeFile] = useState(false);
   const [showAllLines, setShowAllLines] = useState(false);
   const file = asReadme ? repoState.readmePath : location?.file;
   const resource = queries.file;
   const state = useFileView(file);
-  const { data, kind, preview, view, showView } = state;
+  const { data, kind, size, largeText, preview, view, showView } = state;
   const lines = useMemo(
-    () => (data && !data.isBinary ? splitLines(data.file.contents) : []),
-    [data],
+    () =>
+      data && view === "code" && !largeText
+        ? splitLines(data.file.contents)
+        : [],
+    [data, view, largeText],
   );
-  const size = useMemo(() => (data ? fileByteSize(data) : 0), [data]);
   const status = statusOf(resource);
   const configured = Boolean(props.file);
   const focus = useArrivalFocus(status !== "loading" || !configured);
@@ -734,7 +846,6 @@ function FileViewInner({
   if (!location) return null;
   const path = file;
   const name = baseName(path);
-  const codeTooBig = size > MAX_PREVIEW_BYTES && !allowLargeFile;
   const truncated = lines.length > MAX_LINES && !showAllLines;
 
   const body =
@@ -762,10 +873,7 @@ function FileViewInner({
                 </span>
               )}
               <span className="min-w-0 truncate font-normal whitespace-nowrap">
-                {kind === "text"
-                  ? `${labels.lines(data.lineCount ?? lines.length)} · `
-                  : ""}
-                {formatBytes(size)}
+                <FileDetails file={data} />
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-1">
@@ -797,17 +905,8 @@ function FileViewInner({
             size={size}
             onShowCode={kind === "text" ? () => showView("code") : undefined}
           />
-        ) : view === "code" && codeTooBig ? (
-          <TooLargeToPreview
-            size={size}
-            onShowAnyway={() => setAllowLargeFile(true)}
-            onDownload={
-              canDownload(data) ? () => downloadFile(data) : undefined
-            }
-            actionLabel={
-              truncated ? labels.showFirstLines(MAX_LINES) : labels.showAnyway
-            }
-          />
+        ) : largeText ? (
+          <LargeTextFile file={data} size={size} />
         ) : view === undefined ? (
           <ArtifactsEmpty
             icon={<FileIcon size={32} />}
@@ -886,12 +985,10 @@ export type ArtifactsFinderProps = { className?: string };
 /**
  * Find a file by name: a search box over every path at the current ref.
  * Before anything is typed it lists the files opened lately. Enter opens
- * the best match, Arrow Down moves into the results, Escape closes. Reads
- * `paths`.
+ * the best match, Arrow Down moves into the results, Escape closes.
  */
 export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
   const {
-    queries,
     location,
     labels,
     setFinderOpen,
@@ -899,17 +996,20 @@ export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
     finderQuery: query,
   } = useArtifacts();
   const list = useRef<HTMLUListElement>(null);
-  const paths = queries.paths;
+  const paths = useFileSearch(query);
+  const idle = !paths && !query.trim();
   const matches = useMemo(
     () => findPaths(paths?.data ?? [], query),
     [paths?.data, query],
   );
   const known = useMemo(() => new Set(paths?.data), [paths?.data]);
   if (!location) return null;
-  const status = statusOf(paths, (all) => all.length === 0);
+  const status = idle ? "ready" : statusOf(paths, (all) => all.length === 0);
   const count = paths?.data?.length ?? 0;
   const recent = recentFiles
-    .filter((path) => path !== location.file && known.has(path))
+    .filter(
+      (path) => path !== location.file && (!paths?.data || known.has(path)),
+    )
     .slice(0, 5);
   const row = (path: string) => {
     const folder = parentPath(path);
@@ -962,15 +1062,17 @@ export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
   };
 
   const body =
-    resourceState(paths, {
-      title: labels.readFileListFailed,
-      loadingLabel: labels.readingFileList,
-      skeleton: (
-        <div className="flex justify-center px-4 py-6 text-sm">
-          <ArtifactsSkeletonText width={100} className="w-48" />
-        </div>
-      ),
-    }) ??
+    (idle
+      ? null
+      : resourceState(paths, {
+          title: labels.readFileListFailed,
+          loadingLabel: labels.readingFileList,
+          skeleton: (
+            <div className="flex justify-center px-4 py-6 text-sm">
+              <ArtifactsSkeletonText width={100} className="w-48" />
+            </div>
+          ),
+        })) ??
     (query.trim() === "" ? (
       <>
         {/* Before anything is typed: the files opened lately, then the count. */}
@@ -984,8 +1086,8 @@ export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
             </ul>
           </>
         )}
-        <p className="m-0 px-4 py-6 text-center text-sm text-kumo-subtle">
-          {labels.fileCount(count)}
+        <p className="m-0 px-4 py-6 text-center text-sm text-pretty text-kumo-subtle">
+          {idle ? labels.findFileByName : labels.fileCount(count)}
         </p>
       </>
     ) : matches.length === 0 ? (
