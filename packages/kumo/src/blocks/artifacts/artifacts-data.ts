@@ -153,10 +153,18 @@ function directories(paths: readonly string[]) {
   return folders;
 }
 
-// Bound work for providers without a recursive listing, including malformed
-// providers that return the root for every folder. Never report partial matches.
-const MAX_SEARCH_FOLDERS = 256;
+// Walk folders in bounded batches when the full path index is unavailable.
+// Matches appear as each wave completes; users can continue past each batch.
+const SEARCH_BATCH_FOLDERS = 64;
 const SEARCH_CONCURRENCY = 4;
+
+export interface FolderWalkSnapshot {
+  paths: readonly string[];
+  foldersRead: number;
+  complete: boolean;
+  walking: boolean;
+  error?: ArtifactsError | undefined;
+}
 
 /** Reuse successful reads across navigation, the sheet and search for this revision. */
 function createFolderReader(load: NonNullable<ArtifactsLoaders["tree"]>) {
@@ -205,52 +213,153 @@ function createFolderReader(load: NonNullable<ArtifactsLoaders["tree"]>) {
       signal.removeEventListener("abort", release);
     }
   };
-  let index: string[] | undefined;
-  async function search(
-    revision: ArtifactsRefArgs,
-    signal: AbortSignal,
-    limitMessage: string,
-  ) {
-    if (index) return index;
-    const files: string[] = [];
-    const folders = [""];
-    const seen = new Set(folders);
-    let offset = 0;
-    while (offset < folders.length) {
-      signal.throwIfAborted();
-      const batch = folders.slice(offset, offset + SEARCH_CONCURRENCY);
-      offset += batch.length;
-      const lists = await Promise.all(
-        batch.map((path) => read({ ...revision, path }, { signal })),
-      );
-      signal.throwIfAborted();
-      for (const [i, entries] of lists.entries()) {
-        for (const { name, type } of entries) {
-          if (
-            !name ||
-            name === "." ||
-            name === ".." ||
-            name.includes("/") ||
-            type === "gitlink"
-          )
-            continue;
-          const path = joinPath(batch[i]!, name);
-          if (type !== "tree") files.push(path);
-          else if (!seen.has(path)) {
-            if (folders.length >= MAX_SEARCH_FOLDERS)
-              throw Object.assign(new Error(limitMessage), {
-                code: "SEARCH_LIMIT",
-              });
-            seen.add(path);
-            folders.push(path);
+
+  const discoveredFiles: string[] = [];
+  const seenFiles = new Set<string>();
+  const queue: string[] = [""];
+  const queued = new Set<string>([""]);
+  const readFolders = new Set<string>();
+  const failedFolders: string[] = [];
+  let lastError: ArtifactsError | undefined;
+
+  function processEntries(folderPath: string, entries: Entries) {
+    if (readFolders.has(folderPath)) return;
+    readFolders.add(folderPath);
+    for (const { name, type } of entries) {
+      if (
+        !name ||
+        name === "." ||
+        name === ".." ||
+        name.includes("/") ||
+        type === "gitlink"
+      )
+        continue;
+      const path = joinPath(folderPath, name);
+      if (type !== "tree") {
+        if (!seenFiles.has(path)) {
+          seenFiles.add(path);
+          discoveredFiles.push(path);
+        }
+      } else if (!queued.has(path)) {
+        queued.add(path);
+        queue.push(path);
+      }
+    }
+  }
+
+  function absorbCached() {
+    let progress = true;
+    while (progress) {
+      progress = false;
+      let i = 0;
+      while (i < queue.length) {
+        const folderPath = queue[i]!;
+        if (readFolders.has(folderPath)) {
+          queue.splice(i, 1);
+          progress = true;
+        } else {
+          const cached = cache.get(folderPath);
+          if (cached) {
+            queue.splice(i, 1);
+            processEntries(folderPath, cached);
+            progress = true;
+          } else {
+            i++;
           }
         }
       }
     }
-    index = files;
-    return files;
+    for (const [folderPath, entries] of cache) {
+      if (!readFolders.has(folderPath)) {
+        queued.add(folderPath);
+        processEntries(folderPath, entries);
+      }
+    }
   }
-  return { read, search, peek: (path: string) => cache.get(path) };
+
+  const snapshot = (walking: boolean): FolderWalkSnapshot => ({
+    paths: [...discoveredFiles],
+    foldersRead: readFolders.size,
+    complete: queue.length === 0 && failedFolders.length === 0,
+    walking,
+    ...(lastError && { error: lastError }),
+  });
+
+  function peekWalk(): FolderWalkSnapshot {
+    absorbCached();
+    return snapshot(false);
+  }
+
+  async function walk(
+    revision: ArtifactsRefArgs,
+    signal: AbortSignal,
+    onUpdate: (state: FolderWalkSnapshot) => void,
+    batchLimit = SEARCH_BATCH_FOLDERS,
+  ) {
+    absorbCached();
+    if (failedFolders.length > 0) {
+      queue.unshift(...failedFolders.splice(0));
+      lastError = undefined;
+    }
+    if (queue.length === 0) {
+      onUpdate(snapshot(false));
+      return;
+    }
+    onUpdate(snapshot(true));
+    let fetchedThisBatch = 0;
+    while (
+      !signal.aborted &&
+      queue.length > 0 &&
+      fetchedThisBatch < batchLimit
+    ) {
+      absorbCached();
+      if (queue.length === 0) break;
+      const count = Math.min(
+        SEARCH_CONCURRENCY,
+        batchLimit - fetchedThisBatch,
+        queue.length,
+      );
+      const batch = queue.splice(0, count);
+      const restore = () => {
+        for (let i = batch.length - 1; i >= 0; i--) {
+          const folderPath = batch[i]!;
+          if (!readFolders.has(folderPath) && !queue.includes(folderPath)) {
+            queue.unshift(folderPath);
+          }
+        }
+      };
+      signal.addEventListener("abort", restore, { once: true });
+      const settled = await Promise.allSettled(
+        batch.map((path) => read({ ...revision, path }, { signal })),
+      );
+      signal.removeEventListener("abort", restore);
+      if (signal.aborted) return;
+
+      let waveError: ArtifactsError | undefined;
+      for (const [i, result] of settled.entries()) {
+        const folderPath = batch[i]!;
+        if (result.status === "fulfilled") {
+          processEntries(folderPath, result.value);
+          fetchedThisBatch++;
+        } else {
+          failedFolders.push(folderPath);
+          waveError ??= toError(result.reason);
+        }
+      }
+      if (waveError) {
+        lastError = waveError;
+        onUpdate(snapshot(false));
+        return;
+      }
+      absorbCached();
+      const done = queue.length === 0 && failedFolders.length === 0;
+      const moreInBatch = !done && fetchedThisBatch < batchLimit;
+      onUpdate(snapshot(moreInBatch));
+    }
+    if (!signal.aborted) onUpdate(snapshot(false));
+  }
+
+  return { read, peekWalk, walk, peek: (path: string) => cache.get(path) };
 }
 
 /** Share the current revision across the header, tabs and file views. */
@@ -483,9 +592,11 @@ export function toError(cause: unknown): ArtifactsError {
               : typeof rawCode === "string" || typeof rawCode === "number"
                 ? rawCode
                 : undefined;
-    return code !== undefined
-      ? { message: cause.message, code }
-      : { message: cause.message };
+    const error: ArtifactsError =
+      code !== undefined
+        ? { message: cause.message, code }
+        : { message: cause.message };
+    return status === 413 ? { ...error, status: 413 } : error;
   }
   return { message: String(cause) };
 }

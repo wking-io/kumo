@@ -16,6 +16,8 @@ export interface ArtifactsError {
    * `ArtifactsNotFoundError` normalize to `"REF_NOT_FOUND"` and `"NOT_FOUND"`.
    */
   code?: string | number;
+  /** HTTP status preserved when relevant (e.g. `413` for size-limited index walks). */
+  status?: number;
 }
 
 /** One page of a list. */

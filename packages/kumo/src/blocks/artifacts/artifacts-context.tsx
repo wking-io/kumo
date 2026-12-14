@@ -18,11 +18,17 @@ import { Button, LinkButton, type ButtonProps } from "../../components/button";
 import { cn } from "../../utils/cn";
 import { useLinkComponent } from "../../utils/link-provider";
 import { Authors } from "./artifacts-authors";
-import { useArtifactsData, useLoader } from "./artifacts-data";
+import {
+  useArtifactsData,
+  useLoader,
+  type ArtifactsResource,
+  type FolderWalkSnapshot,
+} from "./artifacts-data";
 import { useLabels } from "./artifacts-labels";
 import { LayerCard } from "../../components/layer-card";
 import { ArtifactsErrorState } from "./artifacts-shared";
 import type {
+  ArtifactsError,
   ArtifactsLocation,
   ArtifactsProps,
   ArtifactsRepoLocation,
@@ -33,6 +39,7 @@ import {
   formatLocation,
   isCreateLocation,
   isAccessDenied,
+  isSizeLimitError,
   resolveLocation,
 } from "./artifacts-utils";
 
@@ -361,23 +368,101 @@ export function useDirectory(path: string, active = true) {
   return cached ? { data: cached } : result;
 }
 
-/** A failed index can still be searched by walking the revision’s folders. */
-export function useFileSearch(query: string) {
-  const { target, location, queries, folders, generation, labels } =
-    useArtifactsView();
+export interface ArtifactsFileSearchResult extends ArtifactsResource<
+  readonly string[]
+> {
+  /** True once every file path at this revision is known. */
+  complete: boolean;
+  /** Number of folders read so far when walking folders incrementally. */
+  foldersRead: number;
+  /** True while a background folder-walk batch is in flight. */
+  walking: boolean;
+  /** Walk another batch of folders when the walk paused incomplete. */
+  keepSearching?: (() => void) | undefined;
+  /** Transient error (non-413) from `paths` or folder walking, for inline retry. */
+  inlineError?: ArtifactsError | undefined;
+  /** Retry the failed `paths` index and/or failed folder walk. */
+  retryInline?: (() => void) | undefined;
+  /** True while an inline retry is in progress. */
+  retrying?: boolean | undefined;
+}
+
+/** A failed index degrades quietly to searching cached folders and walking in batches. */
+export function useFileSearch(
+  query: string,
+): ArtifactsFileSearchResult | undefined {
+  const { target, location, queries, folders } = useArtifactsView();
   const paths = queries.paths;
-  const fallback = paths?.error && !paths.data;
-  const results = useLoader(
-    fallback
-      ? (args, { signal }) =>
-          folders.search(args, signal, labels.searchTooLarge)
-      : undefined,
-    target && location && query.trim()
-      ? { ...target, ref: location.ref }
-      : null,
-    generation,
+  const fallback = Boolean(paths?.error && !paths.data);
+  const hasQuery = query.trim() !== "";
+  const [walkSource, setWalkSource] = useState(folders);
+  const [walk, setWalk] = useState<FolderWalkSnapshot>(() =>
+    folders.peekWalk(),
   );
-  return fallback ? results : paths;
+  const [walkGen, setWalkGen] = useState(0);
+  if (walkSource !== folders) {
+    setWalkSource(folders);
+    setWalk(folders.peekWalk());
+  }
+
+  const active = Boolean(fallback && target && location && hasQuery);
+  const revision = target && location ? { ...target, ref: location.ref } : null;
+  const revisionKey = revision ? JSON.stringify(revision) : null;
+
+  useEffect(() => {
+    if (!active || !revision) return undefined;
+    const controller = new AbortController();
+    void folders.walk(revision, controller.signal, (next) => {
+      if (!controller.signal.aborted) setWalk(next);
+    });
+    return () => {
+      controller.abort();
+    };
+    // revisionKey captures target + ref stably without restarting on object identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, folders, revisionKey, walkGen]);
+
+  if (!fallback) {
+    if (!paths) return undefined;
+    return {
+      ...paths,
+      complete: paths.data !== undefined,
+      foldersRead: 0,
+      walking: false,
+    };
+  }
+
+  const pathsTransientError =
+    paths?.error && !isSizeLimitError(paths.error) ? paths.error : undefined;
+  const walkTransientError =
+    walk.error && !isSizeLimitError(walk.error) ? walk.error : undefined;
+  const inlineError =
+    walkTransientError ?? (!walk.complete ? pathsTransientError : undefined);
+  const retryInline = inlineError
+    ? () => {
+        if (pathsTransientError) void paths?.refetch?.();
+        if (walkTransientError || hasQuery) setWalkGen((n) => n + 1);
+      }
+    : undefined;
+  const keepSearching =
+    !walk.complete && !walkTransientError
+      ? () => setWalkGen((n) => n + 1)
+      : undefined;
+
+  return {
+    data: walk.paths,
+    complete: walk.complete,
+    foldersRead: walk.foldersRead,
+    walking: walk.walking,
+    isLoading: false,
+    isFetching: walk.walking || Boolean(paths?.isFetching),
+    keepSearching,
+    inlineError,
+    retryInline,
+    retrying:
+      Boolean(paths?.isFetching) ||
+      (Boolean(walkTransientError) && walk.walking),
+  };
 }
 
 /**

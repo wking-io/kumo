@@ -13,6 +13,10 @@ export function isAccessDenied(error?: ArtifactsError | null) {
   return error?.code === "FORBIDDEN" || String(error?.code) === "403";
 }
 
+export function isSizeLimitError(error?: ArtifactsError | null) {
+  return error?.status === 413 || String(error?.code) === "413";
+}
+
 /** A location with every field filled in, as the parts read it. */
 export interface ArtifactsResolvedLocation {
   /** With several namespaces: the repository's namespace. */

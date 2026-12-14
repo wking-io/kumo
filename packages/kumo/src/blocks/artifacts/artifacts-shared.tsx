@@ -21,7 +21,7 @@ import { Input } from "../../components/input";
 import { InputGroup } from "../../components/input-group";
 import { LayerDialog } from "../../components/layer-dialog";
 import { Loader, SkeletonLine } from "../../components/loader";
-import { findPaths, isAccessDenied } from "./artifacts-utils";
+import { findPaths, isAccessDenied, isSizeLimitError } from "./artifacts-utils";
 import { cn } from "../../utils/cn";
 import type { ArtifactsLoadedList, ArtifactsResource } from "./artifacts-data";
 import { useLabels } from "./artifacts-labels";
@@ -399,7 +399,8 @@ export function ArtifactsErrorState({
       : code === "404" || code === "NOT_FOUND"
         ? labels.missingResource
         : labels.temporarilyUnavailable;
-  const retry = !denied && code !== "SEARCH_LIMIT" && onRetry;
+  const retry =
+    !denied && !isSizeLimitError(error) && code !== "SEARCH_LIMIT" && onRetry;
   return (
     <div className="w-full min-w-0" role="alert">
       <ArtifactsEmpty
@@ -880,35 +881,100 @@ export function ArtifactsSearchMorph({
  */
 export const STATIC_BADGE_CLASSES = "[a:hover_&]:ring-0";
 
+/** Compact inline retry for transient file-list failures (never shown for 413 size limits). */
+export function ArtifactsFileListRetry({
+  onRetry,
+  retrying,
+  className,
+}: {
+  onRetry?: (() => void) | undefined;
+  retrying?: boolean | undefined;
+  className?: string | undefined;
+}) {
+  const labels = useLabels();
+  return (
+    <div
+      role="status"
+      className={cn(
+        "flex flex-wrap items-center justify-center gap-2 border-t border-kumo-hairline px-4 py-2 text-xs text-kumo-subtle",
+        className,
+      )}
+    >
+      <span>{labels.fileListInlineError}</span>
+      {onRetry && (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          loading={Boolean(retrying)}
+          onClick={onRetry}
+        >
+          {labels.tryAgain}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 /** Both pickers page through the same ranking, including matches past the first 50. */
 export function ArtifactsMatches({
   paths,
   query,
   row,
   listRef,
+  complete = true,
+  foldersRead = 0,
+  walking = false,
+  onKeepSearching,
 }: {
   paths: readonly string[] | undefined;
   query: string;
   row: (path: string) => ReactNode;
   listRef?: Ref<HTMLUListElement>;
+  complete?: boolean | undefined;
+  foldersRead?: number | undefined;
+  walking?: boolean | undefined;
+  onKeepSearching?: (() => void) | undefined;
 }) {
   const labels = useLabels();
   const matches = useMemo(() => findPaths(paths ?? [], query), [paths, query]);
   const [limit, setLimit] = useState(50);
-  if (!matches.length)
+  if (!matches.length) {
+    if (!complete) {
+      return (
+        <ArtifactsEmpty
+          icon={<MagnifyingGlassIcon size={32} />}
+          title={labels.noMatchInFolders(foldersRead)}
+          contents={
+            onKeepSearching && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={walking}
+                onClick={onKeepSearching}
+              >
+                {labels.keepSearching}
+              </Button>
+            )
+          }
+        />
+      );
+    }
     return (
       <ArtifactsEmpty
         icon={<MagnifyingGlassIcon size={32} />}
         title={labels.noFileMatches(query.trim())}
       />
     );
+  }
   const visible = matches.slice(0, limit);
   return (
     <>
       <ul ref={listRef} className={LIST_CLASSES} data-artifacts-rows="">
         {visible.map(row)}
       </ul>
-      <div className={cn(FOOTER_CLASSES, "flex-wrap gap-3")}>
+      <div className={cn(FOOTER_CLASSES, "flex-wrap items-center gap-3")}>
         <span role="status" className="text-xs text-kumo-subtle">
           {labels.matchCount(visible.length, matches.length)}
         </span>
@@ -919,6 +985,17 @@ export function ArtifactsMatches({
             onClick={() => setLimit(limit + 50)}
           >
             {labels.showMore}
+          </Button>
+        )}
+        {!complete && onKeepSearching && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            loading={walking}
+            onClick={onKeepSearching}
+          >
+            {labels.keepSearching}
           </Button>
         )}
       </div>

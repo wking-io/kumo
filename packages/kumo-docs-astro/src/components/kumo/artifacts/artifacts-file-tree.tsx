@@ -31,6 +31,7 @@ import type { ArtifactsResource } from "./artifacts-data";
 import { useCurrentRef } from "./artifacts-refs";
 import {
   ArtifactsFileLabel,
+  ArtifactsFileListRetry,
   ArtifactsMatches,
   ArtifactsSheetGroup,
   ArtifactsSheetSearch,
@@ -40,7 +41,13 @@ import {
   SHEET_ROW_CLASSES,
   SKELETON_WIDTHS,
 } from "./artifacts-shared";
-import { baseName, joinPath, parentPath, refLabel } from "./artifacts-utils";
+import {
+  baseName,
+  isSizeLimitError,
+  joinPath,
+  parentPath,
+  refLabel,
+} from "./artifacts-utils";
 
 /** `a/b/c.ts` → `["a", "a/b"]`: the folders to open so `c.ts` shows. */
 function ancestorsOf(path: string | null | undefined) {
@@ -183,20 +190,22 @@ function FileTreeToasts({
                 >
                   {labels.dismiss}
                 </Toast.Close>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className={cn(
-                    "min-w-[74px] justify-center fill-kumo-danger pb-px text-kumo-danger ring-kumo-danger/50 hover:bg-kumo-danger/10 hover:text-kumo-danger! hover:ring-kumo-danger/50! disabled:opacity-70",
-                    sheet &&
-                      "min-h-[34px] min-w-[84px] text-base leading-[1.33333]",
-                  )}
-                  onClick={() => void resource?.refetch?.()}
-                  aria-busy={busy || undefined}
-                  disabled={busy || !resource?.refetch}
-                >
-                  {busy ? labels.retrying : labels.tryAgain}
-                </Button>
+                {!isSizeLimitError(resource?.error) && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className={cn(
+                      "min-w-[74px] justify-center fill-kumo-danger pb-px text-kumo-danger ring-kumo-danger/50 hover:bg-kumo-danger/10 hover:text-kumo-danger! hover:ring-kumo-danger/50! disabled:opacity-70",
+                      sheet &&
+                        "min-h-[34px] min-w-[84px] text-base leading-[1.33333]",
+                    )}
+                    onClick={() => void resource?.refetch?.()}
+                    aria-busy={busy || undefined}
+                    disabled={busy || !resource?.refetch}
+                  >
+                    {busy ? labels.retrying : labels.tryAgain}
+                  </Button>
+                )}
               </div>
             </Toast.Content>
           </Toast.Root>
@@ -262,12 +271,6 @@ export function ArtifactsFileTree({
       )}
     >
       <Toast.Provider timeout={0} limit={1}>
-        {pathIndex?.error && (
-          <FileListError
-            title={labels.readFileListFailed}
-            resource={pathIndex}
-          />
-        )}
         <ul
           className="relative m-0 min-h-0 flex-1 [scrollbar-width:thin] list-none overflow-auto overscroll-contain p-1.5"
           data-artifacts-rows=""
@@ -564,7 +567,7 @@ function FileSheetBody({
   onPick: () => void;
 }) {
   const { location, labels, recentFiles } = useArtifactsView();
-  const pathIndex = useFileIndex();
+  useFileIndex();
   const [base, setDir] = useState(start);
   const [query, setQuery] = useState("");
   const searching = query.trim() !== "";
@@ -583,28 +586,30 @@ function FileSheetBody({
   }, [base, folder?.data]);
   if (!location) return null;
 
-  const resource: ArtifactsResource<unknown> | undefined = searching
-    ? search
-    : folder;
-  const pending = resourceState(resource, {
-    title: searching
-      ? labels.readFileListFailed
-      : base
-        ? labels.openFolderFailed(base)
-        : labels.listFilesFailed,
-    loadingLabel: labels.readingFileList,
-    skeleton: (
-      <div className="grid gap-4 py-3">
-        {SKELETON_WIDTHS.slice(0, 6).map((width, index) => (
-          <ArtifactsSkeletonText
-            key={index}
-            width={width / 2}
-            delay={index * 0.08}
-          />
-        ))}
-      </div>
-    ),
-  });
+  const sheetSkeleton = (
+    <div className="grid gap-4 py-3">
+      {SKELETON_WIDTHS.slice(0, 6).map((width, index) => (
+        <ArtifactsSkeletonText
+          key={index}
+          width={width / 2}
+          delay={index * 0.08}
+        />
+      ))}
+    </div>
+  );
+  const pending = searching
+    ? search?.isLoading
+      ? resourceState(search, {
+          title: labels.readFileListFailed,
+          loadingLabel: labels.readingFileList,
+          skeleton: sheetSkeleton,
+        })
+      : null
+    : resourceState(folder, {
+        title: base ? labels.openFolderFailed(base) : labels.listFilesFailed,
+        loadingLabel: labels.readingFileList,
+        skeleton: sheetSkeleton,
+      });
 
   const go = (next: string) => {
     moved.current = true;
@@ -634,7 +639,9 @@ function FileSheetBody({
   );
 
   const recent = recentFiles
-    .filter((path) => path !== current && (!paths || known.has(path)))
+    .filter(
+      (path) => path !== current && (!search?.complete || known.has(path)),
+    )
     .slice(0, 3);
   const { folders, files, extra, total } = folderEntries(
     folder?.data,
@@ -661,12 +668,24 @@ function FileSheetBody({
         {pending ?? (
           <div ref={rows} data-artifacts-rows="">
             {searching ? (
-              <ArtifactsMatches
-                key={query}
-                query={query}
-                paths={paths}
-                row={(path) => fileRow(path, parentPath(path))}
-              />
+              <>
+                <ArtifactsMatches
+                  key={query}
+                  query={query}
+                  paths={paths}
+                  complete={search?.complete}
+                  foldersRead={search?.foldersRead}
+                  walking={search?.walking}
+                  onKeepSearching={search?.keepSearching}
+                  row={(path) => fileRow(path, parentPath(path))}
+                />
+                {search?.inlineError && (
+                  <ArtifactsFileListRetry
+                    onRetry={search.retryInline}
+                    retrying={search.retrying}
+                  />
+                )}
+              </>
             ) : (
               <>
                 <ArtifactsSheetGroup title={labels.recentFiles}>
@@ -716,12 +735,6 @@ function FileSheetBody({
         )}
       </div>
       <Toast.Provider timeout={0} limit={1}>
-        {pathIndex?.error && (
-          <FileListError
-            title={labels.readMobileTreeFailed}
-            resource={pathIndex}
-          />
-        )}
         <FileTreeToasts sheet hidden={searching} />
       </Toast.Provider>
     </div>

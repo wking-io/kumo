@@ -194,6 +194,7 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   cancelSearch: "Cancel search",
   readFileListFailed: "Full file tree unavailable",
   readMobileTreeFailed: "Full tree unavailable",
+  fileListInlineError: "Couldn’t read the file list.",
   fileNotifications: "File notifications",
   dismiss: "Dismiss",
   retrying: "Retrying…",
@@ -203,6 +204,9 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   fileCount: (count: number) =>
     `${count} file${count === 1 ? "" : "s"}. Type part of a name.`,
   noFileMatches: (query: string) => `No file matches “${query}”`,
+  noMatchInFolders: (count: number) =>
+    `No match in the ${count.toLocaleString("en-US")} ${count === 1 ? "folder" : "folders"} read so far`,
+  keepSearching: "Keep searching",
 
   // Commits
   loadCommitsFailed: "Couldn’t load the history",

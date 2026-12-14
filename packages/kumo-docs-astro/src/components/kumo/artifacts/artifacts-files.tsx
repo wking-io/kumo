@@ -41,6 +41,7 @@ import {
 import {
   ArtifactsEmpty,
   ArtifactsErrorState,
+  ArtifactsFileListRetry,
   ArtifactsMatches,
   ArtifactsFileLabel,
   ArtifactsSkeleton,
@@ -977,15 +978,16 @@ export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
     finderQuery: query,
   } = useArtifacts();
   const list = useRef<HTMLUListElement>(null);
-  const paths = useFileSearch(query);
-  const idle = !paths && !query.trim();
-  const known = useMemo(() => new Set(paths?.data), [paths?.data]);
+  const search = useFileSearch(query);
+  const idle = !search && !query.trim();
+  const known = useMemo(() => new Set(search?.data), [search?.data]);
   if (!location) return null;
-  const status = idle ? "ready" : statusOf(paths, (all) => all.length === 0);
-  const count = paths?.data?.length ?? 0;
+  const status = idle ? "ready" : statusOf(search, (all) => all.length === 0);
+  const count = search?.data?.length ?? 0;
   const recent = recentFiles
     .filter(
-      (path) => path !== location.file && (!paths?.data || known.has(path)),
+      (path) =>
+        path !== location.file && (!search?.complete || known.has(path)),
     )
     .slice(0, 5);
   const row = (path: string) => {
@@ -1039,9 +1041,8 @@ export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
   };
 
   const body =
-    (idle
-      ? null
-      : resourceState(paths, {
+    (search?.isLoading
+      ? resourceState(search, {
           title: labels.readFileListFailed,
           loadingLabel: labels.readingFileList,
           skeleton: (
@@ -1049,7 +1050,8 @@ export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
               <ArtifactsSkeletonText width={100} className="w-48" />
             </div>
           ),
-        })) ??
+        })
+      : null) ??
     (query.trim() === "" ? (
       <>
         {/* Before anything is typed: the files opened lately, then the count. */}
@@ -1064,17 +1066,35 @@ export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
           </>
         )}
         <p className="m-0 px-4 py-6 text-center text-sm text-pretty text-kumo-subtle">
-          {idle ? labels.findFileByName : labels.fileCount(count)}
+          {search?.complete ? labels.fileCount(count) : labels.findFileByName}
         </p>
+        {search?.inlineError && (
+          <ArtifactsFileListRetry
+            onRetry={search.retryInline}
+            retrying={search.retrying}
+          />
+        )}
       </>
     ) : (
-      <ArtifactsMatches
-        key={query}
-        query={query}
-        paths={paths?.data}
-        row={row}
-        listRef={list}
-      />
+      <>
+        <ArtifactsMatches
+          key={query}
+          query={query}
+          paths={search?.data}
+          complete={search?.complete}
+          foldersRead={search?.foldersRead}
+          walking={search?.walking}
+          onKeepSearching={search?.keepSearching}
+          row={row}
+          listRef={list}
+        />
+        {search?.inlineError && (
+          <ArtifactsFileListRetry
+            onRetry={search.retryInline}
+            retrying={search.retrying}
+          />
+        )}
+      </>
     ));
 
   return (

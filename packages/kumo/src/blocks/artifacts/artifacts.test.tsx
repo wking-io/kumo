@@ -656,9 +656,11 @@ describe("Artifacts", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Files: src/main.ts" }));
     const sheet = await screen.findByRole("dialog");
-    await within(sheet).findByRole("heading", {
-      name: ARTIFACTS_DEFAULT_LABELS.readMobileTreeFailed,
-    });
+    expect(
+      within(sheet).queryByRole("heading", {
+        name: ARTIFACTS_DEFAULT_LABELS.readMobileTreeFailed,
+      }),
+    ).toBeNull();
     fireEvent.click(await within(sheet).findByText("other.ts"));
     expect(open).toHaveBeenCalledWith(
       expect.objectContaining({ file: "src/other.ts" }),
@@ -771,30 +773,38 @@ describe("Artifacts", () => {
       .mockReturnValueOnce(retry);
     await renderBlock({ location: { repo: "site" }, paths, file: read });
     const sidebar = within(screen.getByRole("navigation", { name: "Files" }));
-    await sidebar.findByRole("heading", {
-      name: ARTIFACTS_DEFAULT_LABELS.readFileListFailed,
-    });
+    expect(
+      sidebar.queryByRole("heading", {
+        name: ARTIFACTS_DEFAULT_LABELS.readFileListFailed,
+      }),
+    ).toBeNull();
     expect(sidebar.getByRole("button", { name: "src" })).toBeTruthy();
     expect(sidebar.getByText("README.md")).toBeTruthy();
     expect(screen.getAllByText("src")).toHaveLength(1);
     const heading = screen.getByRole("heading", { name: "Site" });
     expect(heading.closest('[data-artifacts-part="file-view"]')).toBeTruthy();
-    fireEvent.click(sidebar.getByRole("button", { name: "Try again" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Find a file by name" }),
+    );
+    const finder = within(
+      document.querySelector<HTMLElement>("[data-artifacts-part=finder]")!,
+    );
+    await finder.findByText(ARTIFACTS_DEFAULT_LABELS.fileListInlineError);
+    fireEvent.click(finder.getByRole("button", { name: "Try again" }));
     expect(sidebar.getByRole("button", { name: "src" })).toBeTruthy();
     await act(async () => finish(["README.md", "recovered.txt"]));
     await sidebar.findByText("recovered.txt");
     await waitFor(() =>
       expect(
-        sidebar.queryByRole("heading", {
-          name: ARTIFACTS_DEFAULT_LABELS.readFileListFailed,
-        }),
+        finder.queryByText(ARTIFACTS_DEFAULT_LABELS.fileListInlineError),
       ).toBeNull(),
     );
-    expect(screen.getByRole("heading", { name: "Site" })).toBe(heading);
+    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
+    expect(screen.getByRole("heading", { name: "Site" })).toBeTruthy();
     expect(read).toHaveBeenCalledTimes(1);
   });
 
-  it("expands folders in place when the full index is unavailable", async () => {
+  it("expands folders in place without an error banner when the full index is unavailable", async () => {
     await renderBlock({
       defaultLocation: { repo: "site" },
       paths: async () => {
@@ -810,10 +820,10 @@ describe("Artifacts", () => {
     fireEvent.click(await sidebar.findByRole("button", { name: "notes.txt" }));
     await screen.findByText("Notes");
     expect(
-      sidebar.getByRole("heading", {
+      sidebar.queryByRole("heading", {
         name: ARTIFACTS_DEFAULT_LABELS.readFileListFailed,
       }),
-    ).toBeTruthy();
+    ).toBeNull();
     expect(sidebar.getByRole("button", { name: "notes.txt" })).toBeTruthy();
   });
 
@@ -1363,6 +1373,13 @@ describe("Artifacts", () => {
     expect(
       toError(Object.assign(new Error("Denied"), { code: "FORBIDDEN" })),
     ).toEqual({ message: "Denied", code: "FORBIDDEN" });
+    expect(
+      toError(
+        named("ArtifactsError", "Too many folders", {
+          status: 413,
+        }),
+      ),
+    ).toEqual({ message: "Too many folders", status: 413 });
   });
 
   it("offers only Back to repositories when opening a repo fails with SDK status 403", async () => {
@@ -1577,32 +1594,112 @@ describe("Artifacts", () => {
     expect(signal?.aborted).toBe(true);
   });
 
-  it("does not start hundreds of requests or report no matches for an oversized folder search", async () => {
+  it("pauses folder search at a batch cap with an honest empty state and continues on Keep searching", async () => {
     const root = [
-      ...tree,
-      ...Array.from({ length: 256 }, (_, i) => ({
+      { name: "README.md", type: "blob" as const },
+      ...Array.from({ length: 70 }, (_, i) => ({
         type: "tree" as const,
         name: "dir" + i,
       })),
     ];
-    const list = vi.fn(async () => root);
+    const list = vi.fn(async ({ path }: { path: string }) => {
+      if (!path) return root;
+      if (path === "dir68")
+        return [{ type: "blob" as const, name: "nested.ts" }];
+      return [];
+    });
     await renderBlock({
       location: { repo: "site" },
-      paths: failedIndex,
+      paths: async () => {
+        throw Object.assign(new Error("Tree exceeds 1000 folders"), {
+          status: 413,
+        });
+      },
       tree: list,
+    });
+    const sidebar = within(screen.getByRole("navigation", { name: "Files" }));
+    expect(
+      sidebar.queryByText(ARTIFACTS_DEFAULT_LABELS.readFileListFailed),
+    ).toBeNull();
+    expect(sidebar.queryByRole("button", { name: "Try again" })).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Find a file by name" }),
+    );
+    const finder = within(
+      document.querySelector<HTMLElement>("[data-artifacts-part=finder]")!,
+    );
+    expect(
+      finder.queryByText(ARTIFACTS_DEFAULT_LABELS.readFileListFailed),
+    ).toBeNull();
+    expect(
+      finder.queryByText(ARTIFACTS_DEFAULT_LABELS.fileListInlineError),
+    ).toBeNull();
+    expect(finder.queryByRole("button", { name: "Try again" })).toBeNull();
+
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "nested" },
+    });
+    await finder.findByText(ARTIFACTS_DEFAULT_LABELS.noMatchInFolders(65));
+    expect(finder.queryByText(/No file matches/)).toBeNull();
+    expect(finder.queryByRole("button", { name: "Try again" })).toBeNull();
+    // Root (1) + first batch (64) = 65 folder reads, not all 71.
+    expect(list).toHaveBeenCalledTimes(65);
+
+    fireEvent.click(
+      finder.getByRole("button", {
+        name: ARTIFACTS_DEFAULT_LABELS.keepSearching,
+      }),
+    );
+    await finder.findByText("nested.ts");
+    expect(list).toHaveBeenCalledTimes(71);
+  });
+
+  it("surfaces matches incrementally as folders are walked in the background", async () => {
+    let resolveSlow!: (entries: { name: string; type: "blob" }[]) => void;
+    const slow = new Promise<{ name: string; type: "blob" }[]>((resolve) => {
+      resolveSlow = resolve;
+    });
+    await renderBlock({
+      location: { repo: "site" },
+      paths: async () => {
+        throw Object.assign(new Error("Too large"), { status: 413 });
+      },
+      tree: async ({ path }) => {
+        if (!path)
+          return [
+            { name: "README.md", type: "blob" },
+            { name: "dir0", type: "tree" },
+            { name: "dir1", type: "tree" },
+            { name: "dir2", type: "tree" },
+            { name: "dir3", type: "tree" },
+            { name: "dir4", type: "tree" },
+          ];
+        if (path === "dir0") return [{ name: "wave1-match.ts", type: "blob" }];
+        if (path === "dir4") return slow;
+        return [];
+      },
     });
     fireEvent.click(
       screen.getByRole("button", { name: "Find a file by name" }),
     );
     fireEvent.change(screen.getByRole("searchbox"), {
-      target: { value: "nested" },
+      target: { value: "match" },
     });
-    await screen.findByText(ARTIFACTS_DEFAULT_LABELS.searchTooLarge);
-    expect(screen.queryByText(/No file matches/)).toBeNull();
-    expect(list).toHaveBeenCalledTimes(1);
+    const finder = within(
+      document.querySelector<HTMLElement>("[data-artifacts-part=finder]")!,
+    );
+    // Wave 1 (dir0..dir3) surfaces wave1-match.ts while wave 2 (dir4) is still pending.
+    await finder.findByText("wave1-match.ts");
+    expect(finder.queryByText("wave2-match.ts")).toBeNull();
+    // Resolving wave 2 surfaces wave2-match.ts incrementally.
+    await act(async () =>
+      resolveSlow([{ name: "wave2-match.ts", type: "blob" }]),
+    );
+    await finder.findByText("wave2-match.ts");
   });
 
-  it("reports an incomplete search and retries failed folders without losing the preview", async () => {
+  it("reports an incomplete search with inline retry and retries failed folders without losing the preview", async () => {
     let offline = true;
     await renderBlock({
       defaultLocation: { repo: "site" },
@@ -1622,7 +1719,10 @@ describe("Artifacts", () => {
     const finder = within(
       document.querySelector<HTMLElement>("[data-artifacts-part=finder]")!,
     );
-    await finder.findByText(ARTIFACTS_DEFAULT_LABELS.readFileListFailed);
+    await finder.findByText(ARTIFACTS_DEFAULT_LABELS.fileListInlineError);
+    expect(
+      finder.queryByText(ARTIFACTS_DEFAULT_LABELS.readFileListFailed),
+    ).toBeNull();
     expect(screen.queryByText(/No file matches/)).toBeNull();
     offline = false;
     fireEvent.click(finder.getByRole("button", { name: "Try again" }));
