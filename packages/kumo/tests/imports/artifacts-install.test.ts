@@ -41,7 +41,7 @@ it("excludes tooling from installs and invalidates metadata for part and example
 });
 
 // The PR and React compatibility jobs both run this suite with the built package.
-it("installs the packed block without init and compiles the CLI and SDK examples in a strict consumer", () => {
+it("installs the packed block without init and compiles the CLI, SDK and docs examples in a strict consumer", () => {
   const cwd = mkdtempSync(join(tmpdir(), "kumo-artifacts-"));
   onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
   const modules = join(cwd, "node_modules");
@@ -161,6 +161,39 @@ it("installs the packed block without init and compiles the CLI and SDK examples
      // @ts-expect-error a file route must always have its reader
      const invalid: ArtifactsProps = incomplete;`,
   );
+  // Compile the docs page's TS and TSX fences too, except ```tsx partial
+  // fragments. A leading `// name.tsx` comment names the file to import.
+  const fences = [
+    ...readFileSync(
+      "../kumo-docs-astro/src/pages/blocks/artifacts.mdx",
+      "utf8",
+    ).matchAll(/```(tsx?)(.*)\n([\s\S]*?)\n```/g),
+  ].filter(([, , meta]) => !/\bpartial\b/.test(meta));
+  expect(fences.length).toBeGreaterThan(0);
+  fences.forEach(([, lang, , code], i) => {
+    const name = /^\/\/ ([\w-]+\.tsx?)\n/.exec(code)?.[1];
+    writeFileSync(join(cwd, "src", name ?? `docs-${i}.${lang}`), code);
+  });
+  // Third-party modules the fences import, typed only where a fence needs it.
+  writeFileSync(
+    join(cwd, "src/docs-modules.d.ts"),
+    `declare module "@cloudflare/artifacts-sdk/server" {
+       export type ArtifactsWorkerBinding = unknown;
+       export function handleArtifacts(request: Request, options: object): Promise<Response>;
+     }
+     declare module "next/link";
+     declare module "next/navigation";
+     declare module "react-router";
+     declare module "yaml";
+     declare module "smol-toml";
+     declare module "mermaid" {
+       const mermaid: {
+         initialize(config: object): void;
+         render(id: string, text: string): Promise<{ svg: string }>;
+       };
+       export default mermaid;
+     }`,
+  );
   writeFileSync(
     join(cwd, "tsconfig.json"),
     JSON.stringify({
@@ -168,7 +201,10 @@ it("installs the packed block without init and compiles the CLI and SDK examples
         target: "ES2022",
         module: "ESNext",
         moduleResolution: "bundler",
-        paths: { "@cloudflare/artifacts-sdk/react": ["./src/sdk-react.ts"] },
+        paths: {
+          "@cloudflare/artifacts-sdk/react": ["./src/sdk-react.ts"],
+          "@/*": ["./src/*"],
+        },
         jsx: "react-jsx",
         noEmit: true,
         skipLibCheck: true,

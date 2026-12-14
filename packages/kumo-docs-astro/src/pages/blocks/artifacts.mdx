@@ -282,7 +282,9 @@ const AppLink = forwardRef<HTMLAnchorElement, LinkComponentProps>(
 );
 AppLink.displayName = "AppLink";
 
-export function RepoBrowser(data: Partial<ArtifactsProps>) {
+export function RepoBrowser(
+  data: Omit<ArtifactsProps, "location" | "getHref" | "onLocationChange">,
+) {
   const router = useRouter();
   const pathname = usePathname();
   const location = parseLocation(useSearchParams().toString());
@@ -330,7 +332,9 @@ const AppLink = forwardRef<HTMLAnchorElement, LinkComponentProps>(
 );
 AppLink.displayName = "AppLink";
 
-export function RepoBrowser(data: Partial<ArtifactsProps>) {
+export function RepoBrowser(
+  data: Omit<ArtifactsProps, "location" | "getHref" | "onLocationChange">,
+) {
   const [params, setParams] = useSearchParams();
   return (
     <LinkProvider component={AppLink}>
@@ -510,7 +514,7 @@ export function readRepositories(
     Every text file can open as code with <code>plain: true</code> in its location.
   </p>
 
-```tsx
+```tsx partial
 // Add this entry to the previews array in artifacts-previews.tsx.
 {
   id: "todo",
@@ -871,8 +875,8 @@ export function AnsiLogPreview({ text }: ArtifactsPreviewInput) {
       else if (code === 1) bold = true;
       else if (code === 22) bold = false;
       else if (code === 39) colour = "";
-      else if (code >= 30 && code <= 37) colour = COLOURS[code - 30];
-      else if (code >= 90 && code <= 97) colour = COLOURS[code - 90];
+      else if (code >= 30 && code <= 37) colour = COLOURS[code - 30] ?? "";
+      else if (code >= 90 && code <= 97) colour = COLOURS[code - 90] ?? "";
     }
     last = match.index + match[0].length;
   }
@@ -916,7 +920,7 @@ export function AnsiLogPreview({ text }: ArtifactsPreviewInput) {
     For example, set the default directory to a lookup from your app.
   </p>
 
-```tsx
+```tsx partial
 const people = new Map([["sam@example.com", { name: "Sam", href: "/team/sam" }]]);
 export const AuthorDirectory = createContext<Directory>({
   getAuthor: ({ email }) => people.get(email.toLowerCase()),
