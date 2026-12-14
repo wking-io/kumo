@@ -15,6 +15,7 @@ import { dirname, join, resolve } from "node:path";
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { getBlockFiles } from "../../scripts/component-registry/utils";
 import { hashRegistryInputs } from "../../scripts/component-registry/cache";
+import { builtins } from "../../src/blocks/artifacts/artifacts-previews";
 import type { ComponentRegistry } from "../../src/registry/types";
 
 const DOCS_PAGE = "../kumo-docs-astro/src/pages/blocks/artifacts.mdx";
@@ -282,4 +283,42 @@ it("keeps file and symbol names in the Artifacts docs and JSDoc real", () => {
     }
   }
   expect(wrong, "Artifacts docs out of step with the block").toEqual([]);
+});
+
+it("keeps the built-in preview table in artifacts.mdx in step with builtins", () => {
+  const table = readFileSync(DOCS_PAGE, "utf8").match(
+    /\| Built-in \(`id`\) \| Files \| Needs \| Shows \|\n\|.*\n((?:\|.*\n)+)/,
+  )?.[1];
+  expect(table, "artifacts.mdx has no built-in preview table").toBeDefined();
+  const rows = table!
+    .trim()
+    .split("\n")
+    .map((row) =>
+      row
+        .replaceAll("`", "")
+        .split("|")
+        .slice(1, -1)
+        .map((cell) => cell.trim()),
+    );
+  expect(rows.map(([id]) => id)).toEqual(
+    Object.values(builtins).map((preview) => preview.id),
+  );
+  const pdfMib = readFileSync(
+    "src/blocks/artifacts/artifacts-previews.tsx",
+    "utf8",
+  ).match(/const MAX_PDF_MIB = (\d+);/)?.[1];
+  for (const [id, extensions, needs, shows] of rows) {
+    const preview = builtins[id as keyof typeof builtins];
+    expect(
+      extensions.split(", ").map((ext) => ext.slice(1)),
+      `${id} files`,
+    ).toEqual(preview.match.extensions);
+    expect(needs, `${id} needs`).toBe(
+      "needs" in preview ? preview.needs : "text",
+    );
+    if ("maxBytes" in preview || id === "pdf") {
+      const mib = "maxBytes" in preview ? preview.maxBytes / 2 ** 20 : pdfMib;
+      expect(shows, `${id} size limit`).toContain(`up to ${mib} MiB`);
+    }
+  }
 });
