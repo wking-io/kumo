@@ -63,6 +63,7 @@ export const CATEGORY_MAP: Record<string, string> = {
   surface: "Layout",
   // Navigation
   "command-palette": "Navigation",
+  "file-tree": "Navigation",
   menubar: "Navigation",
   pagination: "Navigation",
   tabs: "Navigation",

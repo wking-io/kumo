@@ -1,3 +1,4 @@
+import { indexFileTree } from "@cloudflare/kumo";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   ArtifactsError,
@@ -131,27 +132,6 @@ export function useRepositorySearch(
 }
 
 type Entries = readonly ArtifactsTreeEntry[];
-
-/** Derive direct children once per index, for the sidebar and mobile picker. */
-function directories(paths: readonly string[]) {
-  const folders = new Map<string, ArtifactsTreeEntry[]>([["", []]]);
-  for (const path of new Set(paths)) {
-    const parts = path.split("/");
-    const name = parts.pop();
-    if (!name) continue;
-    let base = "";
-    for (const part of parts) {
-      const next = joinPath(base, part);
-      if (!folders.has(next)) {
-        folders.get(base)!.push({ name: part, type: "tree" });
-        folders.set(next, []);
-      }
-      base = next;
-    }
-    folders.get(base)!.push({ name, type: "blob" });
-  }
-  return folders;
-}
 
 // Bound work for providers without a recursive listing, including malformed
 // providers that return the root for every folder. Never report partial matches.
@@ -293,7 +273,7 @@ export function useArtifactsData(
     paused: !files || !showIndex,
   });
   const index = useMemo(
-    () => paths?.data && directories(paths.data),
+    () => paths?.data && indexFileTree(paths.data),
     [paths?.data],
   );
   const folder = revision && location && { ...revision, path: location.path };

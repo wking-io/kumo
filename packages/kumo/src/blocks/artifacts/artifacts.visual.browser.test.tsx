@@ -204,10 +204,10 @@ test("switching between highlighted code, plain files, and JSON source keeps the
     root.querySelector('[data-artifacts-part="file-view"] .kumo-shiki code')
       ?.textContent;
   await expect.poll(source).toBe(files["app.ts"]);
-  await tree.getByRole("button", { name: "notes.txt" }).click();
+  await tree.getByRole("treeitem", { name: "notes.txt" }).click();
   await expect.element(screen.getByText("Unformatted text")).toBeVisible();
   expect(source()).toBeUndefined();
-  await tree.getByRole("button", { name: "data.json" }).click();
+  await tree.getByRole("treeitem", { name: "data.json" }).click();
   await screen.getByRole("tab", { name: "Code" }).click();
   await expect.poll(source).toBe(files["data.json"]);
   await screen.getByRole("tab", { name: "Preview" }).click();
@@ -234,7 +234,7 @@ test("the desktop file sidebar gives its width to the open file and restores exp
     name: "Collapse file sidebar",
   });
   const expand = screen.getByRole("button", { name: "Expand file sidebar" });
-  await sidebar.getByRole("button", { name: "docs" }).click();
+  await sidebar.getByRole("treeitem", { name: "docs" }).click();
   await expect.element(sidebar.getByText("guide.md")).toBeVisible();
   const before = viewer.element().getBoundingClientRect();
   const column = document.getElementById(
@@ -856,6 +856,11 @@ test("the error toast stays below the scrolling file tree and retries in place",
   const retry = sidebar.getByRole("button", { name: "Try again" });
   const heading = screen.getByRole("heading", { name: "Build notes" });
   await expect.element(message).toBeVisible();
+  // The virtual tree starts at the selected README near the end.
+  await expect
+    .element(sidebar.getByRole("treeitem", { name: "README.md" }))
+    .toBeVisible();
+  sidebar.getByRole("tree").element().scrollTop = 0;
   await expect.element(sidebar.getByText("src")).toBeVisible();
   await expect.element(heading).toBeVisible();
   const before = heading.element().getBoundingClientRect();
@@ -942,7 +947,7 @@ test("a folder failure offers its own retry in the same sidebar slot", async () 
     name: "Full file tree unavailable",
   });
   await expect.element(indexError).toBeVisible();
-  await sidebar.getByRole("button", { name: "src" }).click();
+  await sidebar.getByRole("treeitem", { name: "src" }).click();
   const folderError = sidebar.getByRole("heading", {
     name: "Couldn’t open src",
   });
@@ -1445,14 +1450,14 @@ test("filenames keep one middle ellipsis and their full suffix across tree, brea
     </div>,
   );
   const sidebar = screen.getByRole("navigation", { name: "Files" });
-  const item = sidebar.getByRole("button", { name });
+  const item = sidebar.getByRole("treeitem", { name });
   await expect.element(item).toBeVisible();
   const panel = item.element().closest("[data-artifacts-root]")!.parentElement!;
 
   await expect
     .poll(() => filenameFits(item.element(), ".module.css"))
     .toBe(true);
-  const archive = sidebar.getByRole("button", {
+  const archive = sidebar.getByRole("treeitem", {
     name: "cloudflare-daily-backup.tar.gz",
   });
   await expect
@@ -1664,7 +1669,9 @@ test("on-demand folders keep search and navigation on both sides of 640px", asyn
     .toBeVisible();
   const search = sheet.getByRole("searchbox");
   await search.fill("guide");
-  await expect.element(sheet.getByText("guide.md")).toBeVisible();
+  await expect
+    .element(sheet.getByRole("button", { name: "docs/guide.md", exact: true }))
+    .toBeVisible();
   await search.fill("");
   await sheet.getByRole("button", { name: "stripe.ts" }).click();
   expect(tree).toHaveBeenCalledWith(
@@ -1683,18 +1690,20 @@ test("on-demand folders keep search and navigation on both sides of 640px", asyn
   await sidebar.click();
   const folder = screen.getByRole("navigation", { name: "Files" });
   await expect
-    .element(folder.getByRole("button", { name: "pricing.ts" }))
+    .element(folder.getByRole("treeitem", { name: "pricing.ts" }))
     .toBeVisible();
   await expect
-    .element(folder.getByRole("button", { name: "docs" }))
+    .element(folder.getByRole("treeitem", { name: "docs" }))
     .toHaveAttribute("aria-expanded", "false");
-  await folder.getByRole("button", { name: "pricing.ts" }).click();
+  await folder.getByRole("treeitem", { name: "pricing.ts" }).click();
   await expect
     .poll(() => (trail.element() as HTMLElement).innerText)
     .toContain("pricing.ts");
   await screen.getByRole("button", { name: "Find a file by name" }).click();
   await screen.getByRole("searchbox").fill("guide");
-  await expect.element(screen.getByText("guide.md")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "docs/guide.md", exact: true }))
+    .toBeVisible();
   expect(tree).toHaveBeenCalledTimes(4);
 }, 10000);
 
@@ -2277,3 +2286,201 @@ test("long hidden scopes leave room for readable repository names on phones", as
     expect(row.textContent).not.toContain(scope);
   }
 });
+
+test("a distant current file stays selected in Code and keyboard navigation crosses virtual windows", async () => {
+  await page.viewport(1100, 720);
+  const entries = Array.from(
+    { length: 10001 },
+    (_, i) => "src/feature-" + i + ".md",
+  );
+  const screen = await render(
+    <Artifacts
+      defaultLocation={{ repo: "docs", file: entries.at(-1)! }}
+      paths={async () => entries}
+      file={async ({ path }) => ({
+        path,
+        file: { contents: "# Selected file" },
+      })}
+    />,
+  );
+  const tree = screen.getByRole("tree");
+  const last = tree.getByRole("treeitem", {
+    name: "feature-10000.md",
+    exact: true,
+  });
+  await expect.element(last).toBeVisible();
+  await expect.poll(() => tree.element().scrollTop).toBeGreaterThan(200000);
+  expect(
+    tree.element().querySelectorAll('[role="treeitem"]').length,
+  ).toBeLessThan(60);
+  expect(tree.element().querySelectorAll('[tabindex="0"]')).toHaveLength(1);
+  await screen.getByRole("tab", { name: "Code" }).click();
+  await expect.element(last).toHaveAttribute("aria-current", "page");
+  (last.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Home}");
+  const src = tree.getByRole("treeitem", { name: "src", exact: true });
+  await expect.element(src).toHaveFocus();
+  await userEvent.keyboard("{ArrowRight}");
+  await expect
+    .element(tree.getByRole("treeitem", { name: "feature-0.md", exact: true }))
+    .toHaveFocus();
+  await userEvent.keyboard("{End}");
+  await expect.element(last).toHaveFocus();
+  await userEvent.keyboard("{ArrowLeft}");
+  await expect.element(src).toHaveFocus();
+  expect(tree.element().scrollTop).toBe(0);
+}, 10000);
+
+test("compact folders fit the sidebar and at most two parents stick when scrolling", async () => {
+  await page.viewport(1100, 700);
+  const root = "examples/web/src/components/settings/account/payments/history";
+  const entries = Array.from(
+    { length: 400 },
+    (_, i) => root + "/payment-" + i + ".tsx",
+  );
+  const screen = await render(
+    <Artifacts
+      defaultLocation={{ repo: "docs", file: entries[0]! }}
+      paths={async () => entries}
+      file={async ({ path }) => ({ path, file: { contents: "export {}" } })}
+    />,
+  );
+  const tree = screen.getByRole("tree");
+  await expect
+    .element(tree.getByRole("treeitem", { name: "payment-0.tsx", exact: true }))
+    .toBeVisible();
+  const el = tree.element();
+  const groups = Array.from(
+    el.querySelectorAll<HTMLElement>("[aria-expanded]"),
+  );
+  expect(groups.length).toBeGreaterThanOrEqual(2);
+  expect(groups.length).toBeLessThan(8);
+  expect(groups.map((node) => node.getAttribute("aria-label")).join("/")).toBe(
+    root,
+  );
+  for (const node of groups) {
+    const label = node.querySelector<HTMLElement>(".truncate")!;
+    expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth + 1);
+  }
+  el.scrollTop = 3200;
+  await expect.poll(() => el.querySelectorAll("[data-sticky]").length).toBe(2);
+  const sticky = el.querySelectorAll<HTMLElement>("[data-sticky]");
+  expect(sticky[0]!.getBoundingClientRect().top).toBeCloseTo(
+    el.getBoundingClientRect().top,
+    0,
+  );
+  expect(sticky[1]!.getBoundingClientRect().top).toBeCloseTo(
+    sticky[0]!.getBoundingClientRect().bottom,
+    0,
+  );
+  sticky[1]!.click();
+  await expect.poll(() => el.scrollTop).toBe(0);
+});
+
+for (const filter of [false, true]) {
+  test(`slash and fuzzy search reveal a file without opening it, filter=${filter}`, async () => {
+    await page.viewport(1050, 750);
+    const read = vi.fn(async ({ path }: { path: string }) => ({
+      path,
+      file: { contents: "# Keep this page" },
+    }));
+    const screen = await render(
+      <div style={{ width: filter ? 850 : 640 }}>
+        <Artifacts
+          defaultLocation={{ repo: "docs", file: "README.md" }}
+          filterTreeOnSearch={filter}
+          paths={async () => [
+            "README.md",
+            "src/components/payment-card.tsx",
+            "src/other.ts",
+          ]}
+          file={read}
+        />
+      </div>,
+    );
+    const title = screen.getByRole("heading", { name: "Keep this page" });
+    await expect.element(title).toBeVisible();
+    const original = title.element();
+    const button = screen.getByRole("button", { name: "Find a file by name" });
+    (button.element() as HTMLElement).focus();
+    await userEvent.keyboard("/");
+    const field = screen.getByRole("searchbox");
+    await expect.element(field).toHaveFocus();
+    await userEvent.keyboard("src/comp pymcrd");
+    await expect.element(field).toHaveValue("src/comp pymcrd");
+    const reveal = screen.getByRole("button", {
+      name: "Reveal src/components/payment-card.tsx in file tree",
+    });
+    await expect.element(reveal).toBeInTheDocument();
+    const pane = reveal.element().closest('[data-artifacts-part="finder"]')!;
+    expect(pane.querySelectorAll("mark").length).toBeGreaterThan(2);
+    if (filter)
+      expect(screen.getByRole("tree").element().textContent).not.toContain(
+        "README",
+      );
+    await reveal.click();
+    const result = screen
+      .getByRole("tree")
+      .getByRole("treeitem", { name: "payment-card.tsx" });
+    await expect.element(result).toHaveFocus();
+    expect(read).toHaveBeenCalledOnce();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(title).toBeVisible();
+    expect(title.element()).toBe(original);
+    await expect.element(button).toHaveFocus();
+    await expect
+      .element(
+        screen.getByRole("tree").getByRole("treeitem", { name: "README.md" }),
+      )
+      .toHaveAttribute("aria-current", "page");
+  }, 10000);
+}
+
+test("large folder lists and the phone picker can reach every file without Show all", async () => {
+  await page.viewport(1080, 790);
+  const files = Array.from({ length: 2001 }, (_, i) => "doc-" + i + ".md");
+  const screen = await render(
+    <div style={{ width: 900, height: 600 }}>
+      <Artifacts
+        defaultLocation={{ repo: "docs" }}
+        paths={async () => files}
+        tree={async () =>
+          files.map((name) => ({ name, type: "blob" as const }))
+        }
+        file={async ({ path }) => ({ path, file: { contents: "# " + path } })}
+      />
+    </div>,
+  );
+  const list = screen.getByRole("button", { name: "doc-0.md", exact: true });
+  await expect.element(list).toBeVisible();
+  const container = list
+    .element()
+    .closest("[data-artifacts-root]")!.parentElement!;
+  (list.element() as HTMLElement).focus();
+  await userEvent.keyboard("{End}");
+  const last = screen.getByRole("button", { name: "doc-2000.md", exact: true });
+  await expect.element(last).toHaveFocus();
+  await last.click();
+  await expect
+    .element(screen.getByRole("heading", { name: "doc-2000.md", exact: true }))
+    .toBeVisible();
+  container.style.width = "390px";
+  const picker = screen.getByRole("button", { name: "Files: doc-2000.md" });
+  await expect.element(picker).toBeVisible();
+  (picker.element() as HTMLElement).focus();
+  await userEvent.keyboard("/");
+  const sheet = page.getByRole("dialog", { name: "Files" });
+  await expect.element(sheet).toBeVisible();
+  const current = sheet.getByRole("button", {
+    name: "doc-2000.md",
+    exact: true,
+  });
+  await expect.element(current).toBeVisible();
+  const pane = current.element().closest("[data-directory-scroll]")!;
+  expect(pane.querySelectorAll("li").length).toBeLessThan(70);
+  expect(pane.scrollTop).toBeGreaterThan(50000);
+  pane.scrollTop = 0;
+  await expect
+    .element(sheet.getByRole("button", { name: "doc-0.md", exact: true }))
+    .toBeVisible();
+}, 10000);

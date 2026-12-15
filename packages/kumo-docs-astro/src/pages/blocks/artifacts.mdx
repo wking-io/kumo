@@ -460,6 +460,24 @@ export default function App() {
     reset local state. Recreating an inline loader alone does not trigger a request.
   </p>
 
+### Find and reveal files
+
+  <p>
+    Press <kbd>/</kbd> while browsing files to search. Type part of a filename,
+    an abbreviation such as <code>pymcrd</code> for <code>payment-card.tsx</code>,
+    or a folder followed by a space and a filename. Recent files win ties.
+    On desktop, use the tree button on a result to reveal it without opening it.
+    Escape brings back the original preview. Pass <code>filterTreeOnSearch</code>
+    to narrow the sidebar to matching paths while searching.
+  </p>
+
+  <p>
+    The <a href="/components/file-tree">File Tree</a> combines single-child
+    folders when they fit and pins up to two ancestors while scrolling.
+    Use the arrow keys to navigate, type a name to move focus, then press Enter
+    to open a file. Selection stays on the open file when switching views.
+  </p>
+
 ### Previews and code
 
   <p>

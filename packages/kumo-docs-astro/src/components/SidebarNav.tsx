@@ -56,6 +56,7 @@ const componentItems: NavItem[] = [
   { label: "Dialog", href: "/components/dialog" },
   { label: "Dropdown", href: "/components/dropdown" },
   { label: "Empty", href: "/components/empty" },
+  { label: "File Tree", href: "/components/file-tree" },
   { label: "Flow", href: "/components/flow" },
   { label: "Grid", href: "/components/grid" },
   { label: "Inline Copy Text", href: "/components/inline-copy-text" },

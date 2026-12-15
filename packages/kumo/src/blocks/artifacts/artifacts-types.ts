@@ -419,6 +419,8 @@ export interface ArtifactsLoaders {
 }
 
 export interface ArtifactsProps extends ArtifactsLoaders {
+  /** Narrow the desktop sidebar to matching paths while the file finder is open. */
+  filterTreeOnSearch?: boolean;
   /** Omit to use the server's default. Several namespaces share one list. */
   namespace?: string | readonly string[];
   className?: string;

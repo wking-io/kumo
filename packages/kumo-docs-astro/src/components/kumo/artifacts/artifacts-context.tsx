@@ -87,6 +87,10 @@ function useArtifactsState(props: ArtifactsProps) {
   const current = controlled ? (props.location ?? null) : ownLocation;
   const [finderAt, setFinderAt] = useState<string | null>(null);
   const sidebarId = useId();
+  const [treeRequest, setTreeRequest] = useState<{
+    path: string;
+    place: string;
+  } | null>(null);
   // Resizing a panel should not overwrite the user's choice at either width.
   const [toolbarMode, setToolbarMode] = useState<"wide" | "narrow" | "mobile">(
     "wide",
@@ -139,6 +143,8 @@ function useArtifactsState(props: ArtifactsProps) {
   const place = formatLocation(withNamespace(current));
   const finderOpen = finderAt !== null && finderAt === place;
   if (finderAt !== null && !finderOpen) setFinderAt(null);
+  if (treeRequest && (!finderOpen || treeRequest.place !== place))
+    setTreeRequest(null);
   const setFinderOpen = useCallback(
     (open: boolean) => {
       setFinderAt(open ? place : null);
@@ -265,6 +271,12 @@ function useArtifactsState(props: ArtifactsProps) {
     finderOpen,
     setFinderOpen,
     sidebarId,
+    treeRequest,
+    setTreeRequest,
+    revealInTree: (path: string) => {
+      setSidebarOpen(true);
+      setTreeRequest({ path, place });
+    },
     toolbarMode,
     setToolbarMode,
     sidebarOpen,

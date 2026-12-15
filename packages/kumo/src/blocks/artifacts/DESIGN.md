@@ -120,6 +120,17 @@ The sidebar toggle and branch picker stay on the left. The file menu
 stays on the right and acts on the open file. Search results appear
 beside the tree, which can be toggled without clearing the query.
 
+The Kumo FileTree renders a window of visible entries. It compacts known
+single-child directories to fit the available width and pins at most two
+ancestors. Selection follows the file path across Preview and Code. Arrow
+keys and type-ahead move focus independently. Tab enters or leaves the tree.
+The phone picker keeps its drill-down layout.
+
+Slash opens file search. Match folder words literally and allow ordered
+abbreviations in filenames. Use recency to break ties. Reveal in file tree
+expands and focuses a result without opening it. Set `filterTreeOnSearch`
+to filter the sidebar while keeping the original tree mounted for Escape.
+
 Switching tabs pauses hidden resources. Each loader keeps one result keyed by
 its arguments. Returning to the same revision reuses the result and applies
 any missed refresh. Token lists reload on entry because actions can change them.
@@ -228,7 +239,7 @@ CSV and TSV previews show up to 1,000 data rows. JSON previews show up to
 1,000 entries per array or object. A pinned footer shows the count and
 downloads the complete file.
 
-Large folders and files within the byte limit show a capped result first.
+Large folder lists and the phone sheet render a window of entries as you scroll.
 For code longer than 5,000 lines, Show all renders the remaining lines.
 Code uses Kumo's Shiki renderer in both themes. The visible file's extension
 selects the grammar. Unknown extensions and expanded files above 5,000 lines

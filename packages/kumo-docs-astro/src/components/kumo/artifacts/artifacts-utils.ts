@@ -157,27 +157,70 @@ export function downloadFile(data: ArtifactsFile) {
   if (!data.url) URL.revokeObjectURL(url);
 }
 
-/**
- * Finds files by name. Every word of the query must appear in the path, in
- * any order and case. Matches in the file name rank above matches only in
- * its folders, and shorter paths above longer ones.
- */
-export function findPaths(paths: readonly string[], query: string): string[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
-  const matches: { path: string; rank: number }[] = [];
+/** A fuzzy token matches in order, within one filename. Folder terms stay literal. */
+function subsequence(name: string, word: string, positions?: Set<number>) {
+  if (word.length < 2) return false;
+  let at = -1;
+  for (const character of word) {
+    at = name.indexOf(character, at + 1);
+    if (at === -1) return false;
+  }
+  if (positions) {
+    // Walk backwards from the first possible end for a tighter match.
+    for (const character of Array.from(word).reverse()) {
+      at = name.lastIndexOf(character, at);
+      positions.add(at--);
+    }
+  }
+  return true;
+}
+
+/** Highlight literal words and the letters that matched a filename abbreviation. */
+export function matchPositions(text: string, query: string, fuzzy: boolean) {
+  const lower = text.toLowerCase();
+  const result = new Set<number>();
+  for (const word of query.toLowerCase().split(/\s+/).filter(Boolean)) {
+    const start = lower.indexOf(word);
+    if (start >= 0) {
+      for (let i = start; i < start + word.length; i++) result.add(i);
+    } else if (fuzzy) subsequence(lower, word, result);
+  }
+  return result;
+}
+
+/** Exact filenames and literal matches outrank abbreviations. Recency breaks ties. */
+export function findPaths(
+  paths: readonly string[],
+  query: string,
+  recent: readonly string[] = [],
+): string[] {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const matches: { path: string; rank: number; recent: number }[] = [];
   for (const path of paths) {
     const lower = path.toLowerCase();
-    if (!words.every((word) => lower.includes(word))) continue;
     const name = baseName(lower);
-    const inName = words.every((word) => name.includes(word));
-    const startsName = name.startsWith(words[0] ?? "");
-    matches.push({
-      path,
-      rank: (startsName ? 0 : inName ? 1 : 2) * 10_000 + path.length,
-    });
+    let rank = name === words[0] ? 0 : name.startsWith(words[0]!) ? 1 : 2;
+    for (const word of words) {
+      if (name.includes(word)) continue;
+      if (lower.includes(word)) rank = Math.max(rank, 3);
+      else if (subsequence(name, word)) rank = 4;
+      else {
+        rank = -1;
+        break;
+      }
+    }
+    if (rank < 0) continue;
+    const index = recent.indexOf(path);
+    matches.push({ path, rank, recent: index < 0 ? recent.length : index });
   }
-  matches.sort((a, b) => a.rank - b.rank || (a.path < b.path ? -1 : 1));
+  matches.sort(
+    (a, b) =>
+      a.rank - b.rank ||
+      a.recent - b.recent ||
+      a.path.length - b.path.length ||
+      (a.path < b.path ? -1 : 1),
+  );
   return matches.map((match) => match.path);
 }
 
