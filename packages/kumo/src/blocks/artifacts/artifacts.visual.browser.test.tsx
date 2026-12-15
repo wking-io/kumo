@@ -2792,6 +2792,14 @@ test("Compare view renders branch compare and empty-repo Nothing to compare stat
   await expect
     .element(screen.getByRole("tab", { name: "Compare" }))
     .toHaveAttribute("aria-selected", "true");
+  // Repo tab order: Files, Compare, Commits.
+  const repoTabs = Array.from(
+    screen.container
+      .querySelector('[data-artifacts-part="repo-tabs"]')!
+      .querySelectorAll<HTMLElement>('[role="tab"]'),
+  ).map((el) => el.textContent?.trim());
+  expect(repoTabs).toEqual(["Files", "Compare", "Commits"]);
+
   await expect
     .element(screen.getByRole("tab", { name: "Split" }))
     .toHaveAttribute("aria-selected", "true");
@@ -2804,6 +2812,35 @@ test("Compare view renders branch compare and empty-repo Nothing to compare stat
   await expect
     .element(screen.getByRole("button", { name: /Swap/i }))
     .not.toBeInTheDocument();
+
+  // Single consolidated toolbar row (no second redundant toolbar inside diff-list).
+  const toolbars = screen.container.querySelectorAll(
+    '[data-artifacts-part="diff-toolbar"]',
+  );
+  expect(toolbars).toHaveLength(1);
+  const diffListEl = screen.container.querySelector<HTMLElement>(
+    '[data-artifacts-part="diff-list"]',
+  )!;
+  expect(
+    diffListEl.querySelector('[data-artifacts-part="diff-toolbar"]'),
+  ).toBeNull();
+
+  // Flush full-width diff area: zero outer padding on diff-list, zero border-radius on diff-file cards.
+  const diffListStyle = getComputedStyle(diffListEl);
+  expect(diffListStyle.paddingLeft).toBe("0px");
+  expect(diffListStyle.paddingTop).toBe("0px");
+  const firstDiffFile = diffListEl.querySelector<HTMLElement>(
+    '[data-artifacts-part="diff-file"]',
+  )!;
+  expect(getComputedStyle(firstDiffFile).borderTopLeftRadius).toBe("0px");
+
+  // Diagonal 45-degree hatching on split-diff empty filler cells.
+  const emptyCell =
+    screen.container.querySelector<HTMLElement>("[data-diff-empty]")!;
+  expect(emptyCell).toBeTruthy();
+  expect(getComputedStyle(emptyCell).backgroundImage).toContain(
+    "repeating-linear-gradient",
+  );
 
   // Compare ref picker renders "feature/gift-cards" cleanly without premature middle truncation.
   const headPicker = screen
@@ -2840,6 +2877,9 @@ test("Compare view renders branch compare and empty-repo Nothing to compare stat
   await page.viewport(1100, 780);
   await nextFrame();
   await screen.getByRole("tab", { name: /Commits\s*1/ }).click();
+  await expect
+    .element(screen.getByRole("tab", { name: "Split" }))
+    .not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("button", { name: "Add compare view" }))
     .toBeVisible();

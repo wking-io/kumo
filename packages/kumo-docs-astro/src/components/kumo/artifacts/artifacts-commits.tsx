@@ -4,7 +4,7 @@ import {
   CodeIcon,
   GitCommitIcon,
 } from "@phosphor-icons/react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Badge, buttonVariants, Link, cn } from "@cloudflare/kumo";
 import { useAuthor, type ArtifactsShownAuthor } from "./artifacts-authors";
 import {
@@ -13,7 +13,11 @@ import {
   useArtifactsCommitDiff,
   useArtifactsView,
 } from "./artifacts-context";
-import { ArtifactsDiffBrowser } from "./artifacts-diff";
+import {
+  ArtifactsDiffBrowser,
+  ArtifactsDiffToolbar,
+  type ArtifactsDiffListHandle,
+} from "./artifacts-diff";
 import {
   ArtifactsEmpty,
   ArtifactsErrorState,
@@ -36,6 +40,7 @@ import type {
   ArtifactsChangedFile,
   ArtifactsCommit,
   ArtifactsCommitDiff,
+  ArtifactsDiffMode,
   ArtifactsPerson,
 } from "./artifacts-types";
 import { messageBody, shortHash, subject, toMillis } from "./artifacts-utils";
@@ -661,6 +666,9 @@ function CommitDiffFiles({
   parent: string | undefined;
 }) {
   const { labels } = useArtifactsView();
+  const [mode, setMode] = useState<ArtifactsDiffMode>("split");
+  const [anyExpanded, setAnyExpanded] = useState(true);
+  const diffs = useRef<ArtifactsDiffListHandle>(null);
   const data = resource.data;
   if (!data) return null;
   // Nothing to diff: the same honest notes as the path list.
@@ -678,11 +686,27 @@ function CommitDiffFiles({
   return (
     <section aria-label={labels.changedFiles}>
       {staleError(resource, labels.loadDiffFailed)}
-      <ArtifactsDiffBrowser
+      <ArtifactsDiffToolbar
         files={data.files}
         stats={data.stats}
         truncated={data.truncated}
         omittedFiles={data.omittedFiles}
+        mode={mode}
+        onModeChange={setMode}
+        anyExpanded={anyExpanded}
+        onExpandAll={() => diffs.current?.expandAll()}
+        onCollapseAll={() => diffs.current?.collapseAll()}
+      />
+      <ArtifactsDiffBrowser
+        ref={diffs}
+        files={data.files}
+        stats={data.stats}
+        truncated={data.truncated}
+        omittedFiles={data.omittedFiles}
+        mode={mode}
+        onModeChange={setMode}
+        hideToolbar
+        onAnyExpandedChange={setAnyExpanded}
       />
     </section>
   );

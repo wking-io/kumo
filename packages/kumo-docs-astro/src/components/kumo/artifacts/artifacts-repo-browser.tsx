@@ -102,7 +102,7 @@ export interface ArtifactsRepoBrowserProps {
 
 /**
  * The view for the current place in a repository: Files, a file, the
- * finder, Commits, one commit, Compare, or Tokens. Use it in your own layout
+ * finder, Compare, Commits, one commit, or Tokens. Use it in your own layout
  * instead of copying the switch.
  */
 export function ArtifactsRepoContent() {
@@ -572,11 +572,11 @@ export function ArtifactsRepoHeader({
 }
 
 // =============================================================================
-// RepoTabs: Files, Commits, Compare, Tokens
+// RepoTabs: Files, Compare, Commits, Tokens
 // =============================================================================
 
 /**
- * Files, Commits, Compare (when the root has `compare`) and Tokens (when it
+ * Files, Compare (when the root has `compare`), Commits, and Tokens (when it
  * has `tokens`), as Kumo underline tabs. With `getHref` each tab is a link.
  */
 export function ArtifactsRepoTabs({ className }: { className?: string }) {
@@ -598,14 +598,14 @@ export function ArtifactsRepoTabs({ className }: { className?: string }) {
     label: string;
     icon: typeof FolderIcon;
   }[] = [{ value: "files", label: labels.files, icon: FolderIcon }];
+  if (hasCompare) {
+    items.push({ value: "compare", label: labels.compare, icon: GitDiffIcon });
+  }
   items.push({
     value: "commits",
     label: labels.commits,
     icon: GitCommitIcon,
   });
-  if (hasCompare) {
-    items.push({ value: "compare", label: labels.compare, icon: GitDiffIcon });
-  }
   if (props.tokens) {
     items.push({ value: "tokens", label: labels.tokens, icon: LockSimpleIcon });
   }

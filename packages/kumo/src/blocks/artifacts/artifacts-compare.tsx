@@ -1,5 +1,5 @@
 import { ArrowLeftIcon, GitDiffIcon } from "@phosphor-icons/react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Badge } from "../../components/badge";
 import { Tabs } from "../../components/tabs";
 import { cn } from "../../utils/cn";
@@ -9,7 +9,11 @@ import {
   useArtifactsCompare,
   useArtifactsView,
 } from "./artifacts-context";
-import { ArtifactsDiffBrowser } from "./artifacts-diff";
+import {
+  ArtifactsDiffBrowser,
+  ArtifactsDiffToolbar,
+  type ArtifactsDiffListHandle,
+} from "./artifacts-diff";
 import { ArtifactsRefPicker } from "./artifacts-repo-browser";
 import {
   ArtifactsEmpty,
@@ -23,7 +27,7 @@ import {
   staleError,
   statusOf,
 } from "./artifacts-shared";
-import type { ArtifactsError } from "./artifacts-types";
+import type { ArtifactsDiffMode, ArtifactsError } from "./artifacts-types";
 
 /**
  * What the SDK's `compare` rejects with when there is nothing to compare,
@@ -89,6 +93,9 @@ export function ArtifactsCompare({ className }: ArtifactsCompareProps) {
   const { location, labels, navigate, repoState } = useArtifactsView();
   const compare = useArtifactsCompare();
   const [view, setView] = useState<"files" | "commits">("files");
+  const [mode, setMode] = useState<ArtifactsDiffMode>("split");
+  const [anyExpanded, setAnyExpanded] = useState(true);
+  const diffs = useRef<ArtifactsDiffListHandle>(null);
   const status = statusOf(compare);
   const focus = useArrivalFocus(status !== "loading" || !compare);
   if (location?.tab !== "compare") return null;
@@ -132,47 +139,59 @@ export function ArtifactsCompare({ className }: ArtifactsCompareProps) {
       body = empty(labels.compareEmptyHint);
     } else {
       const shown = commits && view === "commits" ? "commits" : "files";
+      const tabs = commits ? (
+        <Tabs
+          variant="underline"
+          size="sm"
+          aria-label={labels.compareViews}
+          listClassName="h-10 border-b-0 pt-2"
+          value={shown}
+          onValueChange={(value) =>
+            setView(value === "commits" ? "commits" : "files")
+          }
+          tabs={[
+            {
+              value: "files",
+              className: "text-kumo-default",
+              label: (
+                <span className="inline-flex items-center gap-1.5">
+                  {labels.compareFiles}
+                  <CountBadge
+                    count={data.files.length + (data.omittedFiles ?? 0)}
+                    more={Boolean(data.truncated && !data.omittedFiles)}
+                  />
+                </span>
+              ),
+            },
+            {
+              value: "commits",
+              className: "text-kumo-default",
+              label: (
+                <span className="inline-flex items-center gap-1.5">
+                  {labels.compareCommits}
+                  <CountBadge count={commits.length} />
+                </span>
+              ),
+            },
+          ]}
+        />
+      ) : undefined;
       body = (
         <>
           {staleError(compare, labels.compareFailed)}
-          {commits && (
-            <Tabs
-              variant="underline"
-              size="sm"
-              aria-label={labels.compareViews}
-              listClassName="h-9.5 px-3 pt-2"
-              className="border-b border-kumo-hairline"
-              value={shown}
-              onValueChange={(value) =>
-                setView(value === "commits" ? "commits" : "files")
-              }
-              tabs={[
-                {
-                  value: "files",
-                  className: "text-kumo-default",
-                  label: (
-                    <span className="inline-flex items-center gap-1.5">
-                      {labels.compareFiles}
-                      <CountBadge
-                        count={data.files.length + (data.omittedFiles ?? 0)}
-                        more={Boolean(data.truncated && !data.omittedFiles)}
-                      />
-                    </span>
-                  ),
-                },
-                {
-                  value: "commits",
-                  className: "text-kumo-default",
-                  label: (
-                    <span className="inline-flex items-center gap-1.5">
-                      {labels.compareCommits}
-                      <CountBadge count={commits.length} />
-                    </span>
-                  ),
-                },
-              ]}
-            />
-          )}
+          <ArtifactsDiffToolbar
+            files={data.files}
+            stats={data.stats}
+            truncated={data.truncated}
+            omittedFiles={data.omittedFiles}
+            mode={mode}
+            onModeChange={setMode}
+            anyExpanded={anyExpanded}
+            onExpandAll={() => diffs.current?.expandAll()}
+            onCollapseAll={() => diffs.current?.collapseAll()}
+            leading={tabs}
+            hideControls={shown !== "files"}
+          />
           {shown === "commits" && commits ? (
             <section aria-label={labels.commitsAhead(commits.length)}>
               <ul className={LIST_CLASSES} data-artifacts-rows="">
@@ -186,10 +205,15 @@ export function ArtifactsCompare({ className }: ArtifactsCompareProps) {
           ) : (
             <section aria-label={labels.changedFiles}>
               <ArtifactsDiffBrowser
+                ref={diffs}
                 files={data.files}
                 stats={data.stats}
                 truncated={data.truncated}
                 omittedFiles={data.omittedFiles}
+                mode={mode}
+                onModeChange={setMode}
+                hideToolbar
+                onAnyExpandedChange={setAnyExpanded}
               />
             </section>
           )}

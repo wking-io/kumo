@@ -3039,6 +3039,13 @@ describe("Artifacts", () => {
     expect(
       screen.getByRole("tab", { name: "Compare", selected: true }),
     ).toBeTruthy();
+    // Compare sits before Commits in the repository tab bar.
+    const repoTabs = within(
+      document.querySelector('[data-artifacts-part="repo-tabs"]')!,
+    )
+      .getAllByRole("tab")
+      .map((el) => el.textContent?.trim());
+    expect(repoTabs).toEqual(["Files", "Compare", "Commits"]);
     const headPicker = screen.getByRole("combobox", { name: "Compare" });
     expect(headPicker.textContent).toBe("feature/gift-cards");
     expect(
@@ -3049,7 +3056,21 @@ describe("Artifacts", () => {
     ).toBeNull();
     expect(screen.queryByRole("tab", { name: "Direct" })).toBeNull();
     expect(await screen.findByText("added line")).toBeTruthy();
+    // Single consolidated toolbar above the diff browser (none inside diff-list).
+    expect(
+      document.querySelectorAll('[data-artifacts-part="diff-toolbar"]'),
+    ).toHaveLength(1);
+    expect(
+      document
+        .querySelector('[data-artifacts-part="diff-list"]')!
+        .querySelector('[data-artifacts-part="diff-toolbar"]'),
+    ).toBeNull();
+    // Split empty filler cell uses 45-degree diagonal hatching.
+    const filler = document.querySelector<HTMLElement>("[data-diff-empty]")!;
+    expect(filler).toBeTruthy();
+    expect(filler.style.backgroundImage).toContain("repeating-linear-gradient");
     fireEvent.click(screen.getByRole("tab", { name: /Commits\s*1/ }));
+    expect(screen.queryByRole("tab", { name: "Split" })).toBeNull();
     expect(
       within(screen.getByRole("region", { name: "1 commit" })).getByText(
         "Commit b",

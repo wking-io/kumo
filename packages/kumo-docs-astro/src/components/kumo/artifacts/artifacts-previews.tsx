@@ -976,7 +976,7 @@ function patchFiles(text: string): ArtifactsDiffFile[] {
 
 function PatchPreview({ text }: ArtifactsPreviewInput) {
   const files = useMemo(() => patchFiles(text), [text]);
-  return <ArtifactsDiffList files={files} className="p-4" />;
+  return <ArtifactsDiffList files={files} />;
 }
 
 // =============================================================================

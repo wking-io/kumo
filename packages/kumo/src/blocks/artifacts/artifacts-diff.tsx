@@ -1702,6 +1702,9 @@ function UnifiedRow({ row, context }: { row: DiffRow; context: RowContext }) {
   );
 }
 
+const SPLIT_EMPTY_HATCH =
+  "repeating-linear-gradient(-45deg, transparent 0 5px, var(--color-kumo-hairline) 5px 6px)";
+
 function SplitHalf({
   row,
   side,
@@ -1728,8 +1731,9 @@ function SplitHalf({
     return (
       <div
         aria-hidden
-        className="bg-kumo-recessed"
-        style={{ height: LINE_HEIGHT }}
+        data-diff-empty=""
+        className="bg-kumo-base"
+        style={{ height: LINE_HEIGHT, backgroundImage: SPLIT_EMPTY_HATCH }}
       />
     );
   }
@@ -2136,7 +2140,7 @@ function DiffModeTabs({
 }
 
 const HEADER =
-  "sticky top-0 z-10 flex min-h-10 items-center gap-2 bg-kumo-elevated px-3 py-1.5 text-kumo-default";
+  "sticky top-0 z-10 flex min-h-10 items-center gap-2 bg-kumo-elevated px-4 py-1.5 text-kumo-default";
 
 export interface ArtifactsDiffProps extends Omit<
   ArtifactsRenderDiffInput,
@@ -2199,7 +2203,7 @@ const AUTO_EXPAND_LIST_SIZE = 10;
 const AUTO_EXPAND_FILES = 5;
 /** A file counts as small enough to open by itself up to this many changed lines. */
 const SMALL_FILE_LINES = 400;
-const HEADER_HEIGHT = 42;
+const HEADER_HEIGHT = 41;
 
 function initiallyExpanded(files: readonly ArtifactsDiffFile[]) {
   const open = new Set<string>();
@@ -2215,6 +2219,113 @@ function initiallyExpanded(files: readonly ArtifactsDiffFile[]) {
     }
   }
   return open;
+}
+
+export interface ArtifactsDiffToolbarProps {
+  files: readonly ArtifactsDiffFile[];
+  stats?: ArtifactsDiffStats | undefined;
+  truncated?: boolean | undefined;
+  omittedFiles?: number | undefined;
+  mode: ArtifactsDiffMode;
+  onModeChange: (mode: ArtifactsDiffMode) => void;
+  anyExpanded: boolean;
+  onExpandAll: () => void;
+  onCollapseAll: () => void;
+  /** Optional leading content, such as Compare's Files changed / Commits tabs. */
+  leading?: ReactNode;
+  /** Hide diff-only controls while keeping `leading` rendered. */
+  hideControls?: boolean | undefined;
+  className?: string | undefined;
+}
+
+/**
+ * Single flush hairline toolbar for diff views: optional leading tabs,
+ * changed-file count and diff stats, Unified/Split toggle, and Collapse/Expand all.
+ */
+export function ArtifactsDiffToolbar({
+  files,
+  stats,
+  truncated,
+  omittedFiles,
+  mode,
+  onModeChange,
+  anyExpanded,
+  onExpandAll,
+  onCollapseAll,
+  leading,
+  hideControls = false,
+  className,
+}: ArtifactsDiffToolbarProps) {
+  const labels = useLabels();
+  const totals = useMemo(
+    () =>
+      stats ?? {
+        filesChanged: files.length,
+        additions: files.reduce((sum, file) => sum + file.additions, 0),
+        deletions: files.reduce((sum, file) => sum + file.deletions, 0),
+      },
+    [stats, files],
+  );
+  // Loader stats cover only the files listed, so a truncated list never
+  // claims to be the whole change.
+  const fileCount = !truncated
+    ? labels.filesChanged(totals.filesChanged)
+    : omittedFiles
+      ? labels.filesChanged(files.length + omittedFiles)
+      : labels.filesChangedAtLeast(files.length);
+
+  return (
+    <div
+      data-artifacts-part="diff-toolbar"
+      className={cn(
+        "flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-kumo-hairline px-4",
+        !leading && "py-1.5",
+        className,
+      )}
+    >
+      {leading}
+      {!hideControls && (
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-x-3 gap-y-1.5",
+            leading
+              ? "ml-auto py-1.5 @max-[640px]/artifacts:ml-0 @max-[640px]/artifacts:w-full"
+              : "min-w-0 flex-1",
+          )}
+        >
+          <span className="text-xs font-medium text-kumo-default">
+            {fileCount}
+          </span>
+          <DiffStatsText
+            additions={totals.additions}
+            deletions={totals.deletions}
+          />
+          <span
+            className={cn(
+              "flex items-center gap-2",
+              leading ? "@max-[640px]/artifacts:ml-auto" : "ml-auto",
+            )}
+          >
+            <DiffModeTabs mode={mode} onChange={onModeChange} />
+            {files.length > 0 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={
+                  anyExpanded
+                    ? ArrowsInLineVerticalIcon
+                    : ArrowsOutLineVerticalIcon
+                }
+                onClick={anyExpanded ? onCollapseAll : onExpandAll}
+              >
+                {anyExpanded ? labels.collapseAllFiles : labels.expandAllFiles}
+              </Button>
+            )}
+          </span>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function estimateHeight(file: ArtifactsDiffFile, expanded: boolean) {
@@ -2249,6 +2360,7 @@ function diffInput(
 const DiffFileCard = memo(function DiffFileCard({
   file,
   expanded,
+  isLast,
   onToggle,
   mode,
   onModeChange,
@@ -2256,6 +2368,7 @@ const DiffFileCard = memo(function DiffFileCard({
 }: {
   file: ArtifactsDiffFile;
   expanded: boolean;
+  isLast: boolean;
   onToggle: (path: string) => void;
   mode: ArtifactsDiffMode;
   onModeChange: (mode: ArtifactsDiffMode) => void;
@@ -2264,16 +2377,11 @@ const DiffFileCard = memo(function DiffFileCard({
   const bodyId = useId();
   const Caret = expanded ? CaretDownIcon : CaretRightIcon;
   return (
-    <div
-      data-artifacts-part="diff-file"
-      className="rounded-lg border border-kumo-hairline bg-kumo-base"
-    >
+    <div data-artifacts-part="diff-file" className="bg-kumo-base">
       <div
         className={cn(
           HEADER,
-          expanded
-            ? "rounded-t-lg border-b border-kumo-hairline"
-            : "rounded-lg",
+          (expanded || !isLast) && "border-b border-kumo-hairline",
         )}
       >
         <button
@@ -2294,7 +2402,10 @@ const DiffFileCard = memo(function DiffFileCard({
         <DiffStatsText additions={file.additions} deletions={file.deletions} />
       </div>
       {expanded && (
-        <div id={bodyId}>
+        <div
+          id={bodyId}
+          className={cn(!isLast && "border-b border-kumo-hairline")}
+        >
           <Lines {...diffInput(file, mode, onModeChange)} />
         </div>
       )}
@@ -2316,6 +2427,10 @@ export interface ArtifactsDiffListProps {
   omittedFiles?: number | undefined;
   /** Opens this file and scrolls to it whenever it changes. */
   jumpToPath?: string | null | undefined;
+  /** Hide the built-in toolbar when an enclosing view renders a consolidated toolbar. */
+  hideToolbar?: boolean | undefined;
+  /** Notifies an enclosing consolidated toolbar when expanded state changes. */
+  onAnyExpandedChange?: ((anyExpanded: boolean) => void) | undefined;
   className?: string | undefined;
 }
 
@@ -2345,6 +2460,8 @@ export const ArtifactsDiffList = forwardRef<
     truncated,
     omittedFiles,
     jumpToPath,
+    hideToolbar = false,
+    onAnyExpandedChange,
     className,
   },
   ref,
@@ -2494,15 +2611,6 @@ export const ArtifactsDiffList = forwardRef<
     collapseAll,
   ]);
 
-  const totals = useMemo(
-    () =>
-      stats ?? {
-        filesChanged: files.length,
-        additions: files.reduce((sum, file) => sum + file.additions, 0),
-        deletions: files.reduce((sum, file) => sum + file.deletions, 0),
-      },
-    [stats, files],
-  );
   const languages = useMemo(
     () => [
       ...new Set(
@@ -2515,15 +2623,13 @@ export const ArtifactsDiffList = forwardRef<
     [files],
   );
   const anyExpanded = expanded.size > 0;
-  // Loader stats cover only the files listed, so a truncated list never
-  // claims to be the whole change.
-  const fileCount = !truncated
-    ? labels.filesChanged(totals.filesChanged)
-    : omittedFiles
-      ? labels.filesChanged(files.length + omittedFiles)
-      : labels.filesChangedAtLeast(files.length);
+  const anyExpandedChange = useRef(onAnyExpandedChange);
+  anyExpandedChange.current = onAnyExpandedChange;
+  useEffect(() => {
+    anyExpandedChange.current?.(anyExpanded);
+  }, [anyExpanded]);
 
-  const cards = files.map((file) => {
+  const cards = files.map((file, index) => {
     const open = expanded.has(file.path);
     const mounted = !virtual || near.has(file.path) || jump?.path === file.path;
     return (
@@ -2545,6 +2651,7 @@ export const ArtifactsDiffList = forwardRef<
           <DiffFileCard
             file={file}
             expanded={open}
+            isLast={index === files.length - 1}
             onToggle={toggle}
             mode={mode}
             onModeChange={changeMode}
@@ -2559,34 +2666,23 @@ export const ArtifactsDiffList = forwardRef<
     <div
       ref={list}
       data-artifacts-part="diff-list"
-      className={cn("flex min-w-0 flex-col gap-3", className)}
+      className={cn("flex min-w-0 flex-col gap-0", className)}
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="text-sm text-kumo-default">{fileCount}</span>
-        <DiffStatsText
-          additions={totals.additions}
-          deletions={totals.deletions}
+      {!hideToolbar && (
+        <ArtifactsDiffToolbar
+          files={files}
+          stats={stats}
+          truncated={truncated}
+          omittedFiles={omittedFiles}
+          mode={mode}
+          onModeChange={changeMode}
+          anyExpanded={anyExpanded}
+          onExpandAll={expandAll}
+          onCollapseAll={collapseAll}
         />
-        <span className="ml-auto flex items-center gap-2">
-          <DiffModeTabs mode={mode} onChange={changeMode} />
-          {files.length > 0 && (
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={
-                anyExpanded
-                  ? ArrowsInLineVerticalIcon
-                  : ArrowsOutLineVerticalIcon
-              }
-              onClick={anyExpanded ? collapseAll : expandAll}
-            >
-              {anyExpanded ? labels.collapseAllFiles : labels.expandAllFiles}
-            </Button>
-          )}
-        </span>
-      </div>
+      )}
       {truncated && (
-        <p className="text-xs text-kumo-subtle">
+        <p className="m-0 border-b border-kumo-hairline px-4 py-2 text-xs text-kumo-subtle">
           {labels.diffTruncated(files.length, omittedFiles)}
         </p>
       )}
@@ -2605,12 +2701,21 @@ export const ArtifactsDiffList = forwardRef<
  * screens: choosing one opens it and scrolls to it. The commit and compare
  * views use it.
  */
-export function ArtifactsDiffBrowser({
-  className,
-  ...list
-}: ArtifactsDiffListProps) {
+export const ArtifactsDiffBrowser = forwardRef<
+  ArtifactsDiffListHandle,
+  ArtifactsDiffListProps
+>(function ArtifactsDiffBrowser({ className, ...list }, ref) {
   const labels = useLabels();
   const diffs = useRef<ArtifactsDiffListHandle>(null);
+  useImperativeHandle(
+    ref,
+    () => ({
+      scrollToPath: (path) => diffs.current?.scrollToPath(path),
+      expandAll: () => diffs.current?.expandAll(),
+      collapseAll: () => diffs.current?.collapseAll(),
+    }),
+    [],
+  );
   const nav = list.files.length > 1;
   const paths = useMemo(
     () => list.files.map((file) => file.path),
@@ -2679,7 +2784,7 @@ export function ArtifactsDiffBrowser({
           </div>
         </nav>
       )}
-      <ArtifactsDiffList ref={diffs} {...list} className="p-4" />
+      <ArtifactsDiffList ref={diffs} {...list} />
     </div>
   );
-}
+});
