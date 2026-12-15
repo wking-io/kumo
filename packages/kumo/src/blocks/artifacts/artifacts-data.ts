@@ -350,6 +350,8 @@ export function useArtifactsData(
   location: ArtifactsResolvedLocation | null,
   showIndex: boolean,
   generation: number,
+  /** A part on screen reads the open commit's full diff. */
+  showCommitDiff = false,
 ) {
   const repo = useLoader(loaders.repo, requested, generation);
   // Losing repository access invalidates every dependent request, including
@@ -366,9 +368,21 @@ export function useArtifactsData(
     (head) => ({ ref: head.hash }),
     location?.tab !== "commits" || Boolean(location.commit),
   );
-  const commit = useLoader(
-    loaders.commit,
-    target && location?.commit ? { ...target, hash: location.commit } : null,
+  const commitArgs =
+    target && location?.commit ? { ...target, hash: location.commit } : null;
+  const commit = useLoader(loaders.commit, commitArgs, generation);
+  // Diffs are heavy. Only load one while a part that shows it is mounted.
+  const commitDiff = useLoader(loaders.commitDiff, commitArgs, generation, {
+    paused: !showCommitDiff,
+  });
+  const base = location?.base ?? "";
+  const head = location?.head ?? "";
+  // The same revision on both sides has nothing to compare: skip the request.
+  const compare = useLoader(
+    loaders.compare,
+    target && location?.tab === "compare" && base !== head
+      ? { ...target, base, head, mode: location.compareMode ?? "branch" }
+      : null,
     generation,
   );
   const tokens = useTokens(
@@ -424,6 +438,8 @@ export function useArtifactsData(
     refs,
     commits,
     commit,
+    commitDiff,
+    compare,
     paths,
     tree,
     file,

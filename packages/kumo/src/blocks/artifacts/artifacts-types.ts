@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 
 /**
  * Structural types for the fields the Artifacts block reads. Loaders can return
@@ -146,6 +146,126 @@ export interface ArtifactsCommitDetail {
   files?: readonly ArtifactsChangedFile[];
   /** The parent is not stored (a shallow import), so `files` lists every file as added. */
   parentMissing?: boolean;
+  /** True when limits left out some changed files, so `files` is incomplete. */
+  truncated?: boolean | undefined;
+  /** How many changed files were left out, when known. */
+  omittedFiles?: number | undefined;
+}
+
+/** What a compare loader gets. */
+export interface ArtifactsCompareArgs extends ArtifactsRepoTarget {
+  /** Base branch, tag, or commit hash. Empty string for the default branch. */
+  base: string;
+  /** Head branch, tag, or commit hash. Empty string for the default branch. */
+  head: string;
+  /**
+   * `"branch"` (default): three-dot (`base...head`) PR-style diff from the
+   * merge base, with `commits` only on `head`.
+   * `"commit"`: two-dot (`base..head`) direct tree diff between two revisions.
+   */
+  mode?: "branch" | "commit" | undefined;
+}
+
+export type ArtifactsDiffFileKind = "text" | "binary" | "too_large";
+
+/** One side of a diffed file. Matches `ArtifactsFile["file"]` and SDK `ArtifactFileContents`. */
+export interface ArtifactsDiffFileContents {
+  readonly contents: string;
+  readonly name?: string | undefined;
+  readonly cacheKey?: string | undefined;
+  readonly lang?: string | undefined;
+}
+
+/** One file in a commit diff or compare result. */
+export interface ArtifactsDiffFile {
+  path: string;
+  oldPath?: string | undefined;
+  status: "added" | "modified" | "deleted" | "renamed";
+  kind: ArtifactsDiffFileKind;
+  additions: number;
+  deletions: number;
+  /** Standard unified diff patch string. */
+  patch: string;
+  /** Full decoded text of each side when available (enables context expansion and full-file highlighting). */
+  oldFile?: ArtifactsDiffFileContents | undefined;
+  newFile?: ArtifactsDiffFileContents | undefined;
+  oldHash?: string | null | undefined;
+  newHash?: string | null | undefined;
+  oldMode?: string | null | undefined;
+  newMode?: string | null | undefined;
+  isBinary?: boolean | undefined;
+  /** True when the diff fell back to a coarse delete+insert hunk (e.g. >2,500-line changed span). */
+  approximate?: boolean | undefined;
+}
+
+export interface ArtifactsDiffStats {
+  filesChanged: number;
+  additions: number;
+  deletions: number;
+}
+
+/** One commit with full per-file diffs against its first parent. */
+export interface ArtifactsCommitDiff {
+  commit: ArtifactsCommit;
+  /** The first parent, or `null` for a root commit / missing shallow parent. */
+  parent?: { hash: string } | null | undefined;
+  /** True when the parent commit is not stored (shallow import), so all files show as added. */
+  parentMissing?: boolean | undefined;
+  files: readonly ArtifactsDiffFile[];
+  /** True when limits (`maxFiles`) omitted additional changed files. */
+  truncated?: boolean | undefined;
+  /** Count of omitted files when known. */
+  omittedFiles?: number | undefined;
+  /** Aggregate stats over `files` when precomputed by the loader. */
+  stats?: ArtifactsDiffStats | undefined;
+}
+
+/** Diff between two revisions (`base...head` in branch mode or `base..head` in commit mode). */
+export interface ArtifactsCompareDiff {
+  base: ArtifactsCommit;
+  head: ArtifactsCommit;
+  files: readonly ArtifactsDiffFile[];
+  /** Present in `"branch"` mode: the `git merge-base` commit. */
+  mergeBase?: ArtifactsCommit | undefined;
+  /** Present in `"branch"` mode: tip commit of `base`. */
+  baseTip?: ArtifactsCommit | undefined;
+  /** Present in `"branch"` mode: commits only on `head`, oldest first. */
+  commits?: readonly ArtifactsCommit[] | undefined;
+  truncated?: boolean | undefined;
+  omittedFiles?: number | undefined;
+  stats?: ArtifactsDiffStats | undefined;
+}
+
+/** How a diff lays out its lines: one column, or old and new side by side. */
+export type ArtifactsDiffMode = "unified" | "split";
+
+/**
+ * What a diff renderer gets for one file: the `renderDiff` prop, or a
+ * component in `DiffView`. The block draws the file header; this draws the
+ * lines.
+ */
+export interface ArtifactsRenderDiffInput {
+  /** Path from the repository root after the change; its extension names the language. */
+  path: string;
+  /** The path before a rename. */
+  oldPath?: string | undefined;
+  status: ArtifactsDiffFile["status"];
+  /** Default `"text"`. */
+  kind?: ArtifactsDiffFileKind | undefined;
+  /** A unified diff patch for the file. Without one, the diff is computed from the contents. */
+  patch?: string | undefined;
+  /** The full text before the change, when known. With `newContents`, enables context expansion. */
+  oldContents?: string | undefined;
+  /** The full text after the change, when known. */
+  newContents?: string | undefined;
+  oldMode?: string | null | undefined;
+  newMode?: string | null | undefined;
+  additions?: number | undefined;
+  deletions?: number | undefined;
+  /** The patch is a coarse delete+insert span, not an exact line diff. */
+  approximate?: boolean | undefined;
+  mode: ArtifactsDiffMode;
+  onModeChange?: ((mode: ArtifactsDiffMode) => void) | undefined;
 }
 
 export type ArtifactsTokenScope = "read" | "write";
@@ -171,7 +291,7 @@ export interface ArtifactsNewToken {
 }
 
 /** The repository tabs. */
-export type ArtifactsTab = "files" | "commits" | "tokens";
+export type ArtifactsTab = "files" | "commits" | "tokens" | "compare";
 
 /**
  * A place in the block: a repository and where in it
@@ -213,6 +333,12 @@ export interface ArtifactsRepoLocation {
   plain?: boolean | undefined;
   /** The open commit, on the commits tab. */
   commit?: string | null;
+  /** On the compare tab: the branch, tag or commit to compare against. Empty for the default branch. */
+  base?: string;
+  /** On the compare tab: the branch, tag or commit with the changes. Empty for the default branch. */
+  head?: string;
+  /** On the compare tab: `"branch"` (default) diffs from the merge base, `"commit"` diffs the two trees directly. */
+  compareMode?: "branch" | "commit";
 }
 
 /** What the create form submits. */
@@ -435,6 +561,10 @@ export interface ArtifactsLoaders {
   commit: ArtifactsLoader<ArtifactsCommitDetail, ArtifactsCommitArgs>;
   /** Authorized token metadata. Omit when the viewer cannot list tokens. */
   tokens?: ArtifactsListLoader<ArtifactsToken, ArtifactsRepoTarget>;
+  /** Full commit diff against the first parent. Omit to show changed file paths only (via `commit`). */
+  commitDiff?: ArtifactsLoader<ArtifactsCommitDiff, ArtifactsCommitArgs>;
+  /** Compare two branches, tags, or commits. Omit to hide the compare UI. */
+  compare?: ArtifactsLoader<ArtifactsCompareDiff, ArtifactsCompareArgs>;
 }
 
 export interface ArtifactsProps extends ArtifactsLoaders {
@@ -498,4 +628,9 @@ export interface ArtifactsProps extends ArtifactsLoaders {
   allowWriteTokens?: boolean;
   /** Shows Revoke on active tokens. */
   onRevokeToken?: (id: string, target: ArtifactsRepoTarget) => Promise<void>;
+  /**
+   * Draws a file's diff lines instead of the built-in viewer, such as one
+   * built on another diff library. The block keeps drawing file headers.
+   */
+  renderDiff?: ComponentType<ArtifactsRenderDiffInput>;
 }

@@ -236,6 +236,56 @@ export const ARTIFACTS_DEFAULT_LABELS = {
     renamed: "Renamed",
   },
 
+  // Diffs
+  diffLayout: "Diff layout",
+  diffUnified: "Unified",
+  diffSplit: "Split",
+  /** The diff lines' accessible name. */
+  changesTo: (name: string) => `Changes to ${name}`,
+  diffOldSide: (name: string) => `${name} before`,
+  diffNewSide: (name: string) => `${name} after`,
+  lineAdded: "Added",
+  lineRemoved: "Removed",
+  diffStats: (additions: number, deletions: number) =>
+    `${additions.toLocaleString("en-US")} addition${additions === 1 ? "" : "s"}, ${deletions.toLocaleString("en-US")} deletion${deletions === 1 ? "" : "s"}`,
+  renamedFrom: (path: string) => `Renamed from ${path}`,
+  expandUp: "Show 20 lines above",
+  expandDown: "Show 20 lines below",
+  expandAll: "Show all hidden lines",
+  hiddenLines: (count: number) =>
+    `${count.toLocaleString("en-US")} hidden line${count === 1 ? "" : "s"}`,
+  diffBinary: "Binary file not shown.",
+  diffTooLarge: "This diff is too large to show.",
+  diffModeOnly: (from: string, to: string) =>
+    `File mode changed from ${from} to ${to}.`,
+  diffRenameOnly: "File renamed without changes.",
+  diffEmpty: "No content changes.",
+  approximateDiff: "Approximate",
+  approximateDiffNote:
+    "This change spans too many lines to compare exactly, so it shows as removed and re-added lines.",
+  diffTruncated: (shown: number, omitted?: number) =>
+    omitted
+      ? `Showing ${shown.toLocaleString("en-US")} changed files. ${omitted.toLocaleString("en-US")} more were left out.`
+      : `Showing the first ${shown.toLocaleString("en-US")} changed files. More were left out.`,
+  collapseAllFiles: "Collapse all",
+  expandAllFiles: "Expand all",
+  loadDiffFailed: "Couldn’t load the changes",
+
+  // Compare
+  compare: "Compare",
+  compareTitle: "Compare changes",
+  compareBase: "Base",
+  compareHead: "Compare",
+  compareSwap: "Swap base and compare",
+  compareModeBranch: "Since they diverged",
+  compareModeCommit: "Direct",
+  compareFailed: "Couldn’t compare these revisions",
+  compareEmpty: "Nothing to compare",
+  compareEmptyHint:
+    "These revisions are identical. Choose a different branch, tag or commit.",
+  commitsAhead: (count: number) =>
+    `${count.toLocaleString("en-US")} commit${count === 1 ? "" : "s"}`,
+
   // Tokens
   loadTokensFailed: "Couldn’t load tokens",
   noTokens: "No tokens yet",

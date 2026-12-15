@@ -52,9 +52,14 @@ const formats = new Map([
   ["patch", "diff"],
 ]);
 
-function ArtifactsCode({ path, contents, lines }: ArtifactsRenderCodeInput) {
+/** The bundled Shiki language for a path's extension, or `null`. */
+export function codeLanguage(path: string) {
   const extension = /\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? "";
-  const lang = normalizeLanguage(formats.get(extension) ?? extension);
+  return normalizeLanguage(formats.get(extension) ?? extension);
+}
+
+function ArtifactsCode({ path, contents, lines }: ArtifactsRenderCodeInput) {
+  const lang = codeLanguage(path);
   if (typeof lang !== "string" || lines.length > MAX_LINES) {
     return <ArtifactsPlainCode lines={lines} />;
   }

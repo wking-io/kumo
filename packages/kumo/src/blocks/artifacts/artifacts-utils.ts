@@ -43,6 +43,12 @@ export interface ArtifactsResolvedLocation {
   /** The open file shows its Code instead of its Preview. */
   plain: boolean;
   commit: string | null;
+  /** Compare tab only: the base revision, `""` for the default branch. */
+  base?: string;
+  /** Compare tab only: the head revision, `""` for the default branch. */
+  head?: string;
+  /** Compare tab only. */
+  compareMode?: "branch" | "commit";
 }
 
 /** Fills in a location's defaults: the files tab, the default branch, the root folder. */
@@ -62,6 +68,15 @@ export function resolveLocation(
     file,
     plain: Boolean(file && location.plain),
     commit: tab === "commits" ? (location.commit ?? null) : null,
+    // Other tabs leave these out, so their parsed locations stay unchanged.
+    ...(tab === "compare" && {
+      base: location.base ?? "",
+      head: location.head ?? "",
+      compareMode:
+        location.compareMode === "commit"
+          ? ("commit" as const)
+          : ("branch" as const),
+    }),
   };
 }
 
@@ -100,6 +115,9 @@ export function formatLocation(location: ArtifactsLocation | null): string {
   } else {
     parts.push(`tab=${resolved.tab}`);
     if (resolved.commit) parts.push(`commit=${encode(resolved.commit)}`);
+    if (resolved.base) parts.push(`base=${encode(resolved.base)}`);
+    if (resolved.head) parts.push(`head=${encode(resolved.head)}`);
+    if (resolved.compareMode === "commit") parts.push("mode=commit");
   }
   return parts.join("&");
 }
@@ -118,7 +136,9 @@ export function parseLocation(query: string): ArtifactsLocation | null {
   if (!repo) return null;
   const requested = params.get("tab");
   const tab: ArtifactsTab =
-    requested === "commits" || requested === "tokens" ? requested : "files";
+    requested === "commits" || requested === "tokens" || requested === "compare"
+      ? requested
+      : "files";
   return resolveLocation({
     ...scoped,
     repo,
@@ -128,6 +148,9 @@ export function parseLocation(query: string): ArtifactsLocation | null {
     file: params.get("file") || null,
     plain: params.get("plain") === "1",
     commit: params.get("commit") || null,
+    base: params.get("base") ?? "",
+    head: params.get("head") ?? "",
+    compareMode: params.get("mode") === "commit" ? "commit" : "branch",
   });
 }
 
