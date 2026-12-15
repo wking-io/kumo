@@ -16,7 +16,7 @@ import { Link } from "../../components/link";
 import { Table } from "../../components/table";
 import { cn } from "../../utils/cn";
 import { ArtifactsLink, useArtifactsView } from "./artifacts-context";
-import { useLabels } from "./artifacts-labels";
+import { useLabels, type ArtifactsLabels } from "./artifacts-labels";
 import {
   ArtifactsEmpty,
   ArtifactsLoading,
@@ -253,7 +253,7 @@ const MarkdownContent = memo(function MarkdownContent({
         className,
       )}
     >
-      {renderBlocks(source, labels.image, (href, children, key) => {
+      {renderBlocks(source, labels, (href, children, key) => {
         if (/^(https?:|mailto:)/i.test(href)) {
           return (
             <Link
@@ -357,14 +357,15 @@ const splitRow = (line: string) =>
 /** Block Markdown: headings, paragraphs, lists, code fences, quotes, rules and tables. */
 function renderBlocks(
   source: string,
-  imageLabel: string,
+  labels: ArtifactsLabels,
   link: LinkRenderer,
 ): ReactNode[] {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   let i = 0;
   const key = () => `b${blocks.length}`;
-  const inline = (text: string) => renderInline(text, link, key(), imageLabel);
+  const inline = (text: string) =>
+    renderInline(text, link, key(), labels.image);
 
   while (i < lines.length) {
     const line = lines[i]!;
@@ -384,9 +385,11 @@ function renderBlocks(
       blocks.push(
         <pre
           key={key()}
+          role="region"
+          aria-label={labels.code}
           // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
           tabIndex={0}
-          className="my-4 overflow-auto rounded-md bg-kumo-recessed p-3 font-mono text-xs leading-5 wrap-normal ring ring-kumo-hairline"
+          className="my-4 overflow-auto rounded-md bg-kumo-recessed p-3 font-mono text-xs leading-5 wrap-normal ring ring-kumo-hairline focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset"
         >
           <code>{code.join("\n")}</code>
         </pre>,
@@ -426,7 +429,7 @@ function renderBlocks(
           key={key()}
           className="my-4 border-l-2 border-kumo-line pl-4 text-kumo-subtle"
         >
-          {renderBlocks(quote.join("\n"), imageLabel, link)}
+          {renderBlocks(quote.join("\n"), labels, link)}
         </blockquote>,
       );
       continue;
@@ -477,7 +480,11 @@ function renderBlocks(
       blocks.push(
         <div
           key={key()}
-          className="my-4 overflow-x-auto rounded-md wrap-normal ring ring-kumo-hairline"
+          role="region"
+          aria-label={labels.table}
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
+          tabIndex={0}
+          className="my-4 overflow-x-auto rounded-md wrap-normal ring ring-kumo-hairline focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset"
         >
           <Table>
             <Table.Header>
@@ -731,7 +738,13 @@ function DelimitedTable({ text, path, file }: ArtifactsPreviewInput) {
   const columns = Math.max(head.length, ...shown.map((row) => row.length));
   return (
     <>
-      <div className="overflow-x-auto">
+      <div
+        role="region"
+        aria-label={labels.contentsOf(baseName(path))}
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
+        tabIndex={0}
+        className="overflow-x-auto focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset"
+      >
         <Table>
           <Table.Header>
             <Table.Row>
@@ -901,7 +914,13 @@ function JsonTree({ text, path, file }: ArtifactsPreviewInput) {
   const limit = useMemo(() => jsonLimit(value), [value]);
   return (
     <>
-      <div className="overflow-x-auto px-4 py-3 font-mono text-xs leading-5">
+      <div
+        role="region"
+        aria-label={labels.contentsOf(baseName(path))}
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
+        tabIndex={0}
+        className="overflow-x-auto px-4 py-3 font-mono text-xs leading-5 focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset"
+      >
         <JsonNode value={value} depth={0} />
       </div>
       {limit.hidden > 0 && (

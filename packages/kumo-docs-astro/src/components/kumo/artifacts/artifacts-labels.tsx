@@ -187,6 +187,7 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   readmeFailed: (name: string) => `Couldn’t load ${name}`,
   showAllEntries: (count: number) => `Show all ${count.toLocaleString()}`,
   image: "Image",
+  table: "Table",
   noMessage: "(no message)",
 
   // Finder

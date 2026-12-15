@@ -2602,6 +2602,44 @@ describe("Artifacts", () => {
     expect(screen.getAllByText("Download")).toHaveLength(1);
   });
 
+  it("makes every scroll container in text previews keyboard-focusable with a label", async () => {
+    const wide = "x".repeat(200);
+    const cases: [string, string][] = [
+      ["wide.csv", `a,b,c\n${wide},${wide},${wide}`],
+      ["wide.json", JSON.stringify({ wide, nested: { wide } })],
+      [
+        "wide.md",
+        `| a | b |\n| - | - |\n| ${wide} | ${wide} |\n\n\`\`\`\n${wide}\n\`\`\``,
+      ],
+      ["wide.txt", `export const wide = "${wide}";`],
+    ];
+    const missing: string[] = [];
+    for (const [path, contents] of cases) {
+      await openFile(path, contents);
+      const view = document.querySelector('[data-artifacts-part="file-view"]')!;
+      const panes = [...view.querySelectorAll("*")].filter((el) =>
+        /\boverflow(?:-[xy])?-auto\b/.test(el.getAttribute("class") ?? ""),
+      );
+      expect(panes.length, `${path} scroll panes`).toBeGreaterThan(0);
+      for (const pane of panes) {
+        const tag = pane.tagName.toLowerCase();
+        if (pane.getAttribute("tabindex") !== "0") {
+          missing.push(`${path} <${tag}> missing tabIndex=0`);
+        }
+        const labelledBy = pane.getAttribute("aria-labelledby");
+        const name =
+          pane.getAttribute("aria-label")?.trim() ||
+          (labelledBy
+            ? document.getElementById(labelledBy)?.textContent?.trim()
+            : "");
+        if (!name) {
+          missing.push(`${path} <${tag}> missing accessible name`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
   it.each(["metadata", "header", "body"])(
     "enforces the PDF preview limit using %s",
     async (source) => {
