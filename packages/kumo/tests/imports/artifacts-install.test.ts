@@ -250,12 +250,17 @@ it("keeps file and symbol names in the Artifacts docs and JSDoc real", () => {
       ),
     ]),
   );
-  // Docs may also name the SDK's own types, such as its errors, from SDK.md.
+  // Docs may also name SDK types from SDK.md or error names normalized in toError.
   const known = new Set([
     ...[...exported.values()].flatMap((names) => [...names]),
     ...(readFileSync("src/blocks/artifacts/SDK.md", "utf8").match(
       /\bArtifacts\w*/g,
     ) ?? []),
+    ...[
+      ...(files.get("artifacts-data.ts") ?? "").matchAll(
+        /"(Artifacts\w*Error)"/g,
+      ),
+    ].map(([, name]) => name),
   ]);
   const docs: [string, string][] = [
     ["artifacts.mdx", readFileSync(DOCS_PAGE, "utf8")],
