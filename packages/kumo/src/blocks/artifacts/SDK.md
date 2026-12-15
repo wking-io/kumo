@@ -1,7 +1,7 @@
 # Artifacts SDK integration contract
 
 ```tsx
-import { useArtifactsLoaders } from "@cloudflare/artifacts-sdk/react";
+import { useArtifactsLoaders } from "@cloudflare/artifacts/react";
 import { Artifacts } from "./components/kumo/artifacts/artifacts";
 
 export default function Repositories() {
@@ -11,7 +11,7 @@ export default function Repositories() {
 ```
 
 ```tsx
-import { ArtifactsProvider } from "@cloudflare/artifacts-sdk/react";
+import { ArtifactsProvider } from "@cloudflare/artifacts/react";
 import Repositories from "./Repositories";
 
 export default function App() {
@@ -105,7 +105,7 @@ export interface ArtifactsLoaders {
   commit: Load<Target & { hash: string }, Detail>;
 }
 
-// Exported from `@cloudflare/artifacts-sdk/react`.
+// Exported from `@cloudflare/artifacts/react`.
 export declare function useArtifactsLoaders(): ArtifactsLoaders & {
   namespace?: string;
 };

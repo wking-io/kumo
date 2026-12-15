@@ -367,7 +367,7 @@ export function RepoBrowser(
 ## Recipe: the Artifacts SDK
 
   <p>
-    Install <code>@cloudflare/artifacts-sdk</code>, wrap the block in
+    Install <code>@cloudflare/artifacts</code>, wrap the block in
     <code> ArtifactsProvider</code> with your endpoint and namespace, and mount
     the SDK’s read-only Worker handler on an authenticated
     <code> /api/artifacts</code> route.
@@ -378,7 +378,7 @@ export function RepoBrowser(
 import {
   ArtifactsProvider,
   useArtifactsLoaders,
-} from "@cloudflare/artifacts-sdk/react";
+} from "@cloudflare/artifacts/react";
 import { Artifacts } from "./components/kumo/artifacts/artifacts";
 
 function Repositories() {
@@ -407,7 +407,7 @@ export default function App() {
   </p>
   <p>
     On your Worker, mount <code>handleArtifacts</code> from
-    <code> @cloudflare/artifacts-sdk/server</code> behind your app’s access
+    <code> @cloudflare/artifacts/server</code> behind your app’s access
     check and map each namespace to its Artifacts binding.
   </p>
 
@@ -416,7 +416,7 @@ export default function App() {
 import {
   handleArtifacts,
   type ArtifactsWorkerBinding,
-} from "@cloudflare/artifacts-sdk/server";
+} from "@cloudflare/artifacts/server";
 
 export function readRepositories(
   request: Request,

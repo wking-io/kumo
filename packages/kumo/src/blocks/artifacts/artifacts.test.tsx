@@ -4265,7 +4265,7 @@ describe("Artifacts", () => {
 
       expect(screen.getByText("tok_2")).toBeTruthy();
 
-      // Async loader props returning readonly arrays directly (as @cloudflare/artifacts-sdk does).
+      // Async loader props returning readonly arrays directly (as @cloudflare/artifacts does).
       await rerender(
         <Artifacts
           namespace={frozenNamespaces}

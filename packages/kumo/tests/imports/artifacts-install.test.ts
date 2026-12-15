@@ -156,7 +156,7 @@ it("installs the packed block without init and compiles the CLI, SDK and docs ex
   // JSX spread permits extra keys. Check that every loader is still a prop.
   writeFileSync(
     join(cwd, "src/compatibility.ts"),
-    `import type { ArtifactsLoaders } from "@cloudflare/artifacts-sdk/react";
+    `import type { ArtifactsLoaders } from "@cloudflare/artifacts/react";
      import type { ArtifactsError, ArtifactsProps } from "./components/kumo/artifacts/artifacts";
      declare const loaders: ArtifactsLoaders;
      const props: ArtifactsProps = loaders;
@@ -183,7 +183,7 @@ it("installs the packed block without init and compiles the CLI, SDK and docs ex
   // Third-party modules the fences import, typed only where a fence needs it.
   writeFileSync(
     join(cwd, "src/docs-modules.d.ts"),
-    `declare module "@cloudflare/artifacts-sdk/server" {
+    `declare module "@cloudflare/artifacts/server" {
        export type ArtifactsWorkerBinding = unknown;
        export function handleArtifacts(request: Request, options: object): Promise<Response>;
      }
@@ -208,7 +208,7 @@ it("installs the packed block without init and compiles the CLI, SDK and docs ex
         module: "ESNext",
         moduleResolution: "bundler",
         paths: {
-          "@cloudflare/artifacts-sdk/react": ["./src/sdk-react.ts"],
+          "@cloudflare/artifacts/react": ["./src/sdk-react.ts"],
           "@/*": ["./src/*"],
         },
         jsx: "react-jsx",
