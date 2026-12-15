@@ -90,4 +90,25 @@ describe("FileTree", () => {
     fireEvent.click(item("a.ts"));
     expect(select).toHaveBeenCalledWith("src/a.ts");
   });
+  it("stretches button rows and gives custom renderLabel flexible width", () => {
+    render(
+      <FileTree
+        paths={["src/CheckoutSummary.tsx"]}
+        defaultExpandAll
+        renderLabel={({ directory, label }) =>
+          directory ? undefined : <span data-testid="custom">{label}</span>
+        }
+        renderTrailing={({ directory }) =>
+          directory ? null : <span>+12 −4</span>
+        }
+      />,
+    );
+    const row = item("CheckoutSummary.tsx");
+    expect(row.tagName).toBe("BUTTON");
+    expect(row.className).toContain("w-[calc(100%-0.75rem)]");
+    const custom = screen.getByTestId("custom");
+    expect(custom.parentElement?.className).toContain("min-w-0");
+    expect(custom.parentElement?.className).toContain("flex-1");
+    expect(item("src").textContent).toBe("src");
+  });
 });

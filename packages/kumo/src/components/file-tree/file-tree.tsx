@@ -412,7 +412,7 @@ export const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(
                   paddingLeft: 8 + Math.min(row.depth * 12, 84),
                 },
                 className: cn(
-                  "absolute inset-x-1.5 flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md pr-2 text-left text-kumo-default no-underline hover:bg-kumo-tint focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset",
+                  "absolute inset-x-1.5 flex w-[calc(100%-0.75rem)] min-w-0 cursor-pointer items-center gap-1.5 rounded-md pr-2 text-left text-kumo-default no-underline hover:bg-kumo-tint focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset",
                   offset !== undefined && "z-1 bg-kumo-base",
                   isSelected && "bg-kumo-tint font-medium",
                 ),
@@ -420,6 +420,7 @@ export const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(
                 onKeyDown: (event: KeyboardEvent<HTMLElement>) =>
                   keyDown(event, i),
               };
+              const customLabel = renderLabel?.(row);
               const trailing = renderTrailing?.(row);
               const contents = (
                 <>
@@ -447,7 +448,9 @@ export const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(
                         className="size-4 shrink-0 text-kumo-subtle"
                       />
                     ))}
-                  {renderLabel?.(row) ?? (
+                  {customLabel !== undefined ? (
+                    <span className="min-w-0 flex-1">{customLabel}</span>
+                  ) : (
                     <span className="min-w-0 flex-1 truncate">{row.label}</span>
                   )}
                   {trailing != null && trailing !== false && (

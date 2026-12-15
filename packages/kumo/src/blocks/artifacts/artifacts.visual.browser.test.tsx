@@ -2801,6 +2801,9 @@ test("Compare view renders branch compare and empty-repo Nothing to compare stat
   await expect
     .element(screen.getByRole("tab", { name: "Direct" }))
     .not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: /Swap/i }))
+    .not.toBeInTheDocument();
 
   // Compare ref picker renders "feature/gift-cards" cleanly without premature middle truncation.
   const headPicker = screen
@@ -2813,10 +2816,10 @@ test("Compare view renders branch compare and empty-repo Nothing to compare stat
   const labelSpan = headPicker.querySelector("span.truncate") as HTMLElement;
   expect(labelSpan.scrollWidth).toBeLessThanOrEqual(labelSpan.clientWidth + 1);
 
-  // Changed-files sidebar uses Kumo FileTree at 256px (w-64) matching the main Files sidebar.
+  // Changed-files sidebar uses Kumo FileTree at 288px (18rem) to fit tree nesting + trailing diff stats.
   const nav = screen.getByRole("navigation", { name: "Changed files" });
   await expect.element(nav).toBeVisible();
-  expect(Math.round(nav.element().getBoundingClientRect().width)).toBe(256);
+  expect(Math.round(nav.element().getBoundingClientRect().width)).toBe(288);
   const compareTreeItem = nav.getByRole("treeitem", { name: "compare.ts" });
   await expect.element(compareTreeItem).toBeVisible();
   expect(compareTreeItem.element().textContent).toContain("+1");
@@ -2870,4 +2873,105 @@ test("Compare view renders branch compare and empty-repo Nothing to compare stat
   await expect.element(heading).toBeVisible();
   expectNoInnerCard(heading.element(), "repo-browser");
   await expect.element(emptyScreen.getByRole("alert")).not.toBeInTheDocument();
+});
+
+test("Compare FileTree sidebar stretches button rows and does not prematurely truncate CheckoutSummary.tsx", async () => {
+  await page.viewport(1100, 780);
+  const headCommit = {
+    hash: "d".repeat(40),
+    message: "Update checkout summary",
+    author: { name: "Maya Chen", email: "maya@example.com" },
+    committedAt: "2026-01-02T00:00:00Z",
+  };
+  const longName =
+    "ExtremelyLongCheckoutOrderConfirmationSummaryViewComponent.tsx";
+  const screen = await render(
+    <Artifacts
+      defaultLocation={{
+        repo: "site",
+        tab: "compare",
+        base: "main",
+        head: "feature/checkout",
+      }}
+      refs={async () => ({
+        defaultBranch: "main",
+        branches: [
+          { name: "main", hash: "a".repeat(40) },
+          { name: "feature/checkout", hash: headCommit.hash },
+        ],
+        tags: [],
+      })}
+      compare={async () => ({
+        base: {
+          hash: "a".repeat(40),
+          message: "Base commit",
+          author: { name: "Maya Chen", email: "maya@example.com" },
+          committedAt: "2026-01-01T00:00:00Z",
+        },
+        head: headCommit,
+        commits: [headCommit],
+        files: [
+          {
+            path: "src/app.ts",
+            status: "modified",
+            kind: "text",
+            additions: 2,
+            deletions: 1,
+            patch:
+              "diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1,2 @@\n-old\n+new\n+line\n",
+          },
+          {
+            path: "src/components/CheckoutSummary.tsx",
+            status: "modified",
+            kind: "text",
+            additions: 12,
+            deletions: 4,
+            patch:
+              "diff --git a/src/components/CheckoutSummary.tsx b/src/components/CheckoutSummary.tsx\n--- a/src/components/CheckoutSummary.tsx\n+++ b/src/components/CheckoutSummary.tsx\n@@ -1 +1 @@\n-old\n+new\n",
+          },
+          {
+            path: `src/components/${longName}`,
+            status: "added",
+            kind: "text",
+            additions: 12,
+            deletions: 4,
+            patch: `diff --git a/src/components/${longName} b/src/components/${longName}\n--- /dev/null\n+++ b/src/components/${longName}\n@@ -0,0 +1 @@\n+export const x = 1;\n`,
+          },
+        ],
+      })}
+    />,
+  );
+
+  const nav = screen.getByRole("navigation", { name: "Changed files" });
+  await expect.element(nav).toBeVisible();
+  const tree = nav
+    .getByRole("tree", { name: "Changed files" })
+    .element() as HTMLElement;
+  const checkoutItem = nav
+    .getByRole("treeitem", { name: "CheckoutSummary.tsx" })
+    .element() as HTMLElement;
+  const longItem = nav
+    .getByRole("treeitem", { name: longName })
+    .element() as HTMLElement;
+
+  await nextFrame();
+  await nextFrame();
+
+  const treeWidth = tree.clientWidth;
+  const checkoutWidth = checkoutItem.getBoundingClientRect().width;
+  const shortEl = checkoutItem.querySelector(
+    '[data-artifacts-part="short-filename"]',
+  );
+
+  // <button> treeitem should stretch to calc(100% - 12px) (inset-x-1.5 = 6px each side)
+  expect(checkoutItem.tagName).toBe("BUTTON");
+  expect(checkoutWidth).toBeCloseTo(treeWidth - 12, 0);
+  // CheckoutSummary.tsx fits at 288px sidebar width and must not be truncated
+  expect(shortEl).toBeNull();
+  // Genuinely over-long filename should still middle-truncate
+  await expect
+    .poll(() =>
+      longItem.querySelector('[data-artifacts-part="short-filename"]'),
+    )
+    .toBeTruthy();
 });

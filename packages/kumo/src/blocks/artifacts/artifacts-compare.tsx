@@ -1,11 +1,6 @@
-import {
-  ArrowLeftIcon,
-  ArrowsLeftRightIcon,
-  GitDiffIcon,
-} from "@phosphor-icons/react";
+import { ArrowLeftIcon, GitDiffIcon } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
 import { Badge } from "../../components/badge";
-import { Button } from "../../components/button";
 import { Tabs } from "../../components/tabs";
 import { cn } from "../../utils/cn";
 import { ArtifactsCommitRow } from "./artifacts-commits";
@@ -85,7 +80,7 @@ function CountBadge({
 export type ArtifactsCompareProps = { className?: string };
 
 /**
- * Compare two branches, tags or commits: a base and compare picker and Swap.
+ * Compare two branches, tags or commits using base and compare pickers.
  * Shows changes since the merge base (`base...head`, with commits only on the
  * compare side) as diffs with a file tree beside them on wide screens. Reads
  * `compare`.
@@ -237,16 +232,6 @@ export function ArtifactsCompare({ className }: ArtifactsCompareProps) {
             className="w-auto max-w-64 min-w-32"
           />
         </span>
-        <Button
-          size="sm"
-          shape="square"
-          variant="ghost"
-          icon={<ArrowsLeftRightIcon />}
-          aria-label={labels.compareSwap}
-          title={labels.compareSwap}
-          disabled={base === head}
-          onClick={() => go({ base: head, head: base })}
-        />
       </div>
       {body}
     </div>

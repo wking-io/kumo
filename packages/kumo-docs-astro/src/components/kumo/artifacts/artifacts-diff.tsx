@@ -2629,7 +2629,7 @@ export function ArtifactsDiffBrowser({
       className={cn(
         "min-w-0",
         nav &&
-          "@min-[1024px]/artifacts:grid @min-[1024px]/artifacts:grid-cols-[16rem_minmax(0,1fr)]",
+          "@min-[1024px]/artifacts:grid @min-[1024px]/artifacts:grid-cols-[18rem_minmax(0,1fr)]",
         className,
       )}
     >
