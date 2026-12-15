@@ -1294,29 +1294,51 @@ function scheduleIdle(run: (timeLeft: () => number) => void): () => void {
   return () => clearTimeout(id);
 }
 
-/** Feeds Kumo's highlighter to the diff rows once it is ready. */
-function HighlightBridge({ children }: { children: ReactNode }) {
+/** Feeds Kumo's highlighter to `DiffHighlighting` without wrapping the diff tree. */
+function HighlightBridge({
+  onChange,
+}: {
+  onChange: (highlight: Highlight | null) => void;
+}) {
   const { highlight, isReady } = useShikiHighlighter();
-  return (
-    <DiffHighlight.Provider value={isReady ? highlight : null}>
-      {children}
-    </DiffHighlight.Provider>
-  );
+  const active = isReady ? highlight : null;
+  useEffect(() => {
+    onChange(active);
+    return () => onChange(null);
+  }, [active, onChange]);
+  return null;
 }
 
-/** Loads Shiki with the given languages; diffs inside highlight with it. */
+/**
+ * Loads Shiki with the given languages when `enabled`; diffs inside highlight
+ * with it. Children stay mounted in the same tree position when `enabled`
+ * toggles so disclosure focus and scroll state are preserved.
+ */
 function DiffHighlighting({
   languages,
+  enabled = true,
   children,
 }: {
   languages: readonly LanguageInput[];
+  enabled?: boolean;
   children: ReactNode;
 }) {
-  if (!languages.length) return <>{children}</>;
+  const [highlight, setHighlight] = useState<Highlight | null>(null);
+  const onChange = useCallback(
+    (next: Highlight | null) => setHighlight(() => next),
+    [],
+  );
   return (
-    <ShikiProvider engine="javascript" languages={[...languages]}>
-      <HighlightBridge>{children}</HighlightBridge>
-    </ShikiProvider>
+    <>
+      {enabled && languages.length > 0 && (
+        <ShikiProvider engine="javascript" languages={[...languages]}>
+          <HighlightBridge onChange={onChange} />
+        </ShikiProvider>
+      )}
+      <DiffHighlight.Provider value={highlight}>
+        {children}
+      </DiffHighlight.Provider>
+    </>
   );
 }
 
@@ -1386,8 +1408,9 @@ function markText(
 
 /** Files with more rows than this render only the rows near the viewport. */
 const VIRTUALIZE_ROWS = 200;
-const OVERSCAN_ROWS = 40;
-const INITIAL_ROWS = 80;
+const OVERSCAN_ROWS_UNIFIED = 32;
+const OVERSCAN_ROWS_SPLIT = 20;
+const INITIAL_ROWS = 60;
 
 function scrollParent(element: HTMLElement): HTMLElement | null {
   for (let node = element.parentElement; node; node = node.parentElement) {
@@ -1418,11 +1441,12 @@ function rowAt(offsets: Int32Array, y: number) {
   return found;
 }
 
-/** The rows to render: those on screen, plus `OVERSCAN_ROWS` either side. */
+/** The rows to render: those on screen, plus `overscan` either side. */
 function useRowWindow(
   ref: RefObject<HTMLElement | null>,
   offsets: Int32Array,
   enabled: boolean,
+  overscan: number,
 ): readonly [number, number] {
   const count = offsets.length - 1;
   const [range, setRange] = useState<readonly [number, number]>(() => [
@@ -1442,10 +1466,10 @@ function useRowWindow(
       const bottom =
         Math.min(view?.bottom ?? window.innerHeight, window.innerHeight) -
         rect.top;
-      const from = Math.max(0, rowAt(offsets, top) - OVERSCAN_ROWS);
+      const from = Math.max(0, rowAt(offsets, top) - overscan);
       const to = Math.min(
         count,
-        rowAt(offsets, Math.max(top, bottom)) + 1 + OVERSCAN_ROWS,
+        rowAt(offsets, Math.max(top, bottom)) + 1 + overscan,
       );
       setRange((previous) =>
         previous[0] === from && previous[1] === to ? previous : [from, to],
@@ -1466,7 +1490,7 @@ function useRowWindow(
       window.removeEventListener("scroll", schedule, { capture: true });
       window.removeEventListener("resize", schedule);
     };
-  }, [ref, offsets, enabled, count]);
+  }, [ref, offsets, enabled, count, overscan]);
   return enabled
     ? [Math.min(range[0], count), Math.min(range[1], count)]
     : [0, count];
@@ -1791,7 +1815,12 @@ export function ArtifactsDiffLines(input: ArtifactsRenderDiffInput) {
   }, [rows]);
   const body = useRef<HTMLDivElement>(null);
   const virtual = rows.length > VIRTUALIZE_ROWS;
-  const [first, last] = useRowWindow(body, offsets, virtual);
+  const [first, last] = useRowWindow(
+    body,
+    offsets,
+    virtual,
+    mode === "split" ? OVERSCAN_ROWS_SPLIT : OVERSCAN_ROWS_UNIFIED,
+  );
   const visible = virtual ? rows.slice(first, last) : rows;
 
   // Syntax highlighting
@@ -2541,11 +2570,12 @@ export const ArtifactsDiffList = forwardRef<
           {labels.diffTruncated(files.length, omittedFiles)}
         </p>
       )}
-      {Lines === ArtifactsDiffLines && anyExpanded ? (
-        <DiffHighlighting languages={languages}>{cards}</DiffHighlighting>
-      ) : (
-        cards
-      )}
+      <DiffHighlighting
+        languages={languages}
+        enabled={Lines === ArtifactsDiffLines && anyExpanded}
+      >
+        {cards}
+      </DiffHighlighting>
     </div>
   );
 });

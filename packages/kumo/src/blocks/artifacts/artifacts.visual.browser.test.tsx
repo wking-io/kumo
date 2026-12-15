@@ -3,6 +3,11 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "vitest-browser-react";
 import { Artifacts } from "./tests/fixture";
 import { AuthorDirectory } from "./artifacts-authors";
+import {
+  ArtifactsDiff,
+  computeFileDiff,
+  formatUnifiedPatch,
+} from "./artifacts-diff";
 
 test("the default code view highlights syntax in both themes without widening the phone", async () => {
   await page.viewport(390, 800);
@@ -2484,3 +2489,324 @@ test("large folder lists and the phone picker can reach every file without Show 
     .element(sheet.getByRole("button", { name: "doc-0.md", exact: true }))
     .toBeVisible();
 }, 10000);
+
+function nextFrame() {
+  return new Promise<number>((resolve) =>
+    requestAnimationFrame((timestamp) => resolve(timestamp)),
+  );
+}
+
+function build5000LineDiff() {
+  const oldLines: string[] = [];
+  const newLines: string[] = [];
+  for (let i = 0; i < 5000; i++) {
+    const offset = i % 100;
+    if (offset >= 10 && offset < 35) {
+      oldLines.push(`export const metric_${i} = legacyValue(${i}, "v1");`);
+      newLines.push(`export const metric_${i} = updatedValue(${i}, "v2");`);
+    } else {
+      const line = `export function step_${i}(n: number): number { return n + ${i}; }`;
+      oldLines.push(line);
+      newLines.push(line);
+    }
+  }
+  const oldContents = oldLines.join("\n") + "\n";
+  const newContents = newLines.join("\n") + "\n";
+  const parsed = computeFileDiff(oldContents, newContents);
+  const patch = formatUnifiedPatch({
+    ...parsed,
+    oldPath: "src/large-module.ts",
+    newPath: "src/large-module.ts",
+    path: "src/large-module.ts",
+  });
+  return {
+    patch,
+    additions: parsed.additions,
+    deletions: parsed.deletions,
+  };
+}
+
+for (const mode of ["unified", "split"] as const) {
+  test(`5,000-line ${mode} diff stays virtualized across scroll positions`, async () => {
+    await page.viewport(1280, 800);
+    const { patch, additions, deletions } = build5000LineDiff();
+    const mountStart = performance.now();
+    const screen = await render(
+      <div
+        data-testid="diff-scroller"
+        style={{ height: 560, overflowY: "auto" }}
+      >
+        <ArtifactsDiff
+          path="src/large-module.ts"
+          status="modified"
+          kind="text"
+          patch={patch}
+          additions={additions}
+          deletions={deletions}
+          mode={mode}
+        />
+      </div>,
+    );
+    const region = screen.container.querySelector<HTMLElement>(
+      '[data-artifacts-part="diff-lines"]',
+    )!;
+    await expect.element(region).toBeVisible();
+    const mountMs = performance.now() - mountStart;
+
+    const scroller = screen
+      .getByTestId("diff-scroller")
+      .element() as HTMLElement;
+    const countNodes = () => region.querySelectorAll("*").length;
+
+    await nextFrame();
+    const topNodes = countNodes();
+    expect(topNodes).toBeLessThanOrEqual(1500);
+    expect(region.textContent).toContain("metric_10");
+
+    const maxScroll = scroller.scrollHeight - scroller.clientHeight;
+    expect(maxScroll).toBeGreaterThan(10_000);
+
+    // Drive smooth programmatic scroll across the container via requestAnimationFrame.
+    const steps = 16;
+    const deltas: number[] = [];
+    let midNodes = 0;
+    for (let step = 1; step <= steps; step++) {
+      const before = await nextFrame();
+      scroller.scrollTop = Math.round((maxScroll * step) / steps);
+      const after = await nextFrame();
+      deltas.push(after - before);
+      if (step === steps / 2) {
+        await nextFrame();
+        midNodes = countNodes();
+      }
+    }
+    await nextFrame();
+    const bottomNodes = countNodes();
+
+    expect(midNodes).toBeLessThanOrEqual(1500);
+    expect(bottomNodes).toBeLessThanOrEqual(1500);
+    expect(region.textContent).toContain("metric_4934");
+    expect(region.textContent).not.toContain("metric_10");
+
+    const sorted = [...deltas].sort((a, b) => a - b);
+    const p95 = sorted[Math.floor(sorted.length * 0.95)]!;
+    console.info(
+      `[browser:5000-line:${mode}] mount=${mountMs.toFixed(1)}ms nodes(top/50%/100%)=${topNodes}/${midNodes}/${bottomNodes} p95Frame=${p95.toFixed(1)}ms`,
+    );
+  }, 15000);
+}
+
+test("300-file commit diff virtualizes cards, expands a file, and jumps to file #250", async () => {
+  await page.viewport(1280, 800);
+  const hash = "c".repeat(40);
+  const files = Array.from({ length: 300 }, (_, i) => {
+    const path = `src/mod-${i}.ts`;
+    return {
+      path,
+      status: "modified" as const,
+      kind: "text" as const,
+      additions: 1,
+      deletions: 1,
+      patch: [
+        `diff --git a/${path} b/${path}`,
+        `--- a/${path}`,
+        `+++ b/${path}`,
+        "@@ -1,2 +1,2 @@",
+        ` // file ${i}`,
+        `-export const version = ${i};`,
+        `+export const version = ${i + 1};`,
+        "",
+      ].join("\n"),
+    };
+  });
+
+  const screen = await render(
+    <Artifacts
+      defaultLocation={{ repo: "site", tab: "commits", commit: hash }}
+      commit={async () => ({
+        commit: {
+          hash,
+          message: "Bulk refactor across 300 modules",
+          author: { name: "Sam", email: "sam@example.com" },
+          committedAt: "2026-01-01T00:00:00Z",
+        },
+      })}
+      commitDiff={async () => ({
+        commit: {
+          hash,
+          message: "Bulk refactor across 300 modules",
+          author: { name: "Sam", email: "sam@example.com" },
+          committedAt: "2026-01-01T00:00:00Z",
+        },
+        parent: null,
+        files,
+      })}
+    />,
+  );
+
+  await expect.element(screen.getByText("300 files changed")).toBeVisible();
+  const diffList = screen.container.querySelector<HTMLElement>(
+    '[data-artifacts-part="diff-list"]',
+  )!;
+  const diffBrowser = screen.container.querySelector<HTMLElement>(
+    '[data-artifacts-part="diff-browser"]',
+  )!;
+  const initialDiffListNodes = diffList.querySelectorAll("*").length;
+  const initialDiffBrowserNodes = diffBrowser.querySelectorAll("*").length;
+  console.info(
+    `[browser:300-file] initialNodes(diff-list)=${initialDiffListNodes} initialNodes(diff-browser)=${initialDiffBrowserNodes}`,
+  );
+  expect(initialDiffListNodes).toBeLessThanOrEqual(2500);
+
+  // Expand the first file card and confirm diff rows render without unmounting the card.
+  const firstCard = diffList.querySelector<HTMLElement>(
+    '[data-diff-path="src/mod-0.ts"]',
+  )!;
+  const firstToggle = firstCard.querySelector<HTMLButtonElement>(
+    "button[aria-expanded]",
+  )!;
+  expect(firstToggle.getAttribute("aria-expanded")).toBe("false");
+  firstToggle.focus();
+  firstToggle.click();
+  await expect
+    .poll(() => firstCard.querySelector('[data-artifacts-part="diff-lines"]'))
+    .toBeTruthy();
+  expect(firstToggle).toHaveFocus();
+  expect(firstCard.textContent).toContain("export const version = 1;");
+
+  // Jump to file #250 via the changed-files navigation sidebar.
+  const nav = screen.getByRole("navigation", { name: "Changed files" });
+  const targetNavButton = nav.getByRole("button", { name: /mod-249\.ts/ });
+  await targetNavButton.click();
+
+  const targetWrapper = diffList.querySelector<HTMLElement>(
+    '[data-diff-path="src/mod-249.ts"]',
+  )!;
+  await expect
+    .poll(() =>
+      targetWrapper.querySelector('[data-artifacts-part="diff-lines"]'),
+    )
+    .toBeTruthy();
+  expect(targetWrapper.textContent).toContain("export const version = 250;");
+  await expect
+    .poll(() => {
+      const rect = targetWrapper.getBoundingClientRect();
+      return rect.top >= -1 && rect.top < window.innerHeight;
+    })
+    .toBe(true);
+}, 15000);
+
+test("a .patch file preview has a single region landmark and renders diff content", async () => {
+  await page.viewport(1024, 780);
+  const patch = [
+    "diff --git a/src/app.ts b/src/app.ts",
+    "--- a/src/app.ts",
+    "+++ b/src/app.ts",
+    "@@ -1,2 +1,2 @@",
+    " export const name = 'kumo';",
+    "-export const enabled = false;",
+    "+export const enabled = true;",
+    "",
+  ].join("\n");
+  const screen = await render(
+    <Artifacts
+      defaultLocation={{ repo: "site", file: "fix.patch" }}
+      file={async ({ path }) => ({ path, file: { contents: patch } })}
+    />,
+  );
+  const regions = screen.getByRole("region", { name: "Contents of fix.patch" });
+  await expect.element(regions).toBeVisible();
+  expect(regions.elements()).toHaveLength(1);
+  expect(regions.element().textContent).toContain(
+    "export const enabled = true;",
+  );
+});
+
+test("Compare view renders branch compare and empty-repo Nothing to compare state", async () => {
+  await page.viewport(1100, 780);
+  const headCommit = {
+    hash: "d".repeat(40),
+    message: "Add compare view",
+    author: { name: "Maya Chen", email: "maya@example.com" },
+    committedAt: "2026-01-02T00:00:00Z",
+  };
+  const screen = await render(
+    <Artifacts
+      defaultLocation={{
+        repo: "site",
+        tab: "compare",
+        base: "main",
+        head: "feature",
+      }}
+      refs={async () => ({
+        defaultBranch: "main",
+        branches: [
+          { name: "main", hash: "a".repeat(40) },
+          { name: "feature", hash: headCommit.hash },
+        ],
+        tags: [],
+      })}
+      compare={async () => ({
+        base: {
+          hash: "a".repeat(40),
+          message: "Base commit",
+          author: { name: "Maya Chen", email: "maya@example.com" },
+          committedAt: "2026-01-01T00:00:00Z",
+        },
+        head: headCommit,
+        commits: [headCommit],
+        files: [
+          {
+            path: "src/compare.ts",
+            status: "added",
+            kind: "text",
+            additions: 1,
+            deletions: 0,
+            patch:
+              "diff --git a/src/compare.ts b/src/compare.ts\n--- /dev/null\n+++ b/src/compare.ts\n@@ -0,0 +1 @@\n+export const compared = true;\n",
+          },
+        ],
+      })}
+    />,
+  );
+  await expect
+    .element(screen.getByRole("tab", { name: "Compare" }))
+    .toHaveAttribute("aria-selected", "true");
+  await expect
+    .element(screen.getByText("export const compared = true;"))
+    .toBeVisible();
+  await screen.getByRole("tab", { name: /Commits\s*1/ }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Add compare view" }))
+    .toBeVisible();
+
+  await screen.unmount();
+
+  const emptyScreen = await render(
+    <Artifacts
+      defaultLocation={{
+        repo: "empty-repo",
+        tab: "compare",
+        base: "main",
+        head: "feature",
+      }}
+      refs={async () => ({
+        defaultBranch: "main",
+        branches: [{ name: "main", hash: "a".repeat(40) }],
+        tags: [],
+      })}
+      compare={async () => {
+        throw Object.assign(new Error("Nothing to compare"), {
+          name: "ArtifactsNotFoundError",
+          code: "NOT_FOUND",
+        });
+      }}
+    />,
+  );
+  const heading = emptyScreen.getByRole("heading", {
+    name: "Nothing to compare",
+  });
+  await expect.element(heading).toBeVisible();
+  expectNoInnerCard(heading.element(), "repo-browser");
+  await expect.element(emptyScreen.getByRole("alert")).not.toBeInTheDocument();
+});
