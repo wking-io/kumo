@@ -385,7 +385,7 @@ function renderBlocks(
       blocks.push(
         <pre
           key={key()}
-          role="region"
+          role="group"
           aria-label={labels.code}
           // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
           tabIndex={0}
@@ -480,7 +480,7 @@ function renderBlocks(
       blocks.push(
         <div
           key={key()}
-          role="region"
+          role="group"
           aria-label={labels.table}
           // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
           tabIndex={0}
@@ -739,8 +739,8 @@ function DelimitedTable({ text, path, file }: ArtifactsPreviewInput) {
   return (
     <>
       <div
-        role="region"
-        aria-label={labels.contentsOf(baseName(path))}
+        role="group"
+        aria-label={labels.table}
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
         tabIndex={0}
         className="overflow-x-auto focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset"
@@ -915,8 +915,8 @@ function JsonTree({ text, path, file }: ArtifactsPreviewInput) {
   return (
     <>
       <div
-        role="region"
-        aria-label={labels.contentsOf(baseName(path))}
+        role="group"
+        aria-label={labels.preview}
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
         tabIndex={0}
         className="overflow-x-auto px-4 py-3 font-mono text-xs leading-5 focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none focus-visible:ring-inset"

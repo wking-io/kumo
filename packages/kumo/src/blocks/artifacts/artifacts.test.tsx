@@ -2729,6 +2729,7 @@ describe("Artifacts", () => {
     const wide = "x".repeat(200);
     const cases: [string, string][] = [
       ["wide.csv", `a,b,c\n${wide},${wide},${wide}`],
+      ["wide.tsv", `a\tb\tc\n${wide}\t${wide}\t${wide}`],
       ["wide.json", JSON.stringify({ wide, nested: { wide } })],
       [
         "wide.md",
@@ -2739,6 +2740,10 @@ describe("Artifacts", () => {
     const missing: string[] = [];
     for (const [path, contents] of cases) {
       await openFile(path, contents);
+      expect(
+        screen.getAllByRole("region", { name: `Contents of ${path}` }),
+        `${path} contents region`,
+      ).toHaveLength(1);
       const view = document.querySelector('[data-artifacts-part="file-view"]')!;
       const panes = [...view.querySelectorAll("*")].filter((el) =>
         /\boverflow(?:-[xy])?-auto\b/.test(el.getAttribute("class") ?? ""),
