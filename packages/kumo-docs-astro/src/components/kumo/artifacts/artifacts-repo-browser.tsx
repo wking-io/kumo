@@ -71,7 +71,12 @@ import {
 } from "./artifacts-shared";
 import { ArtifactsTokens } from "./artifacts-tokens";
 import type { ArtifactsTab } from "./artifacts-types";
-import { baseName, formatLocation, refLabel } from "./artifacts-utils";
+import {
+  baseName,
+  formatLocation,
+  quotaErrorMessage,
+  refLabel,
+} from "./artifacts-utils";
 
 /**
  * One row, always 44px: Kumo's smallest breadcrumbs are 40px, so with padding
@@ -1311,7 +1316,7 @@ function RefError({
   return (
     <Banner
       variant="error"
-      description={labels.refsFailed}
+      description={quotaErrorMessage(error) ?? labels.refsFailed}
       action={
         onRetry ? (
           <Banner.Action variant="secondary" onClick={onRetry}>

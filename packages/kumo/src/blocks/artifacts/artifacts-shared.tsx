@@ -21,7 +21,12 @@ import { Input } from "../../components/input";
 import { InputGroup } from "../../components/input-group";
 import { LayerDialog } from "../../components/layer-dialog";
 import { Loader, SkeletonLine } from "../../components/loader";
-import { findPaths, isAccessDenied, isSizeLimitError } from "./artifacts-utils";
+import {
+  findPaths,
+  isAccessDenied,
+  isSizeLimitError,
+  quotaErrorMessage,
+} from "./artifacts-utils";
 import { cn } from "../../utils/cn";
 import type { ArtifactsLoadedList, ArtifactsResource } from "./artifacts-data";
 import { useLabels } from "./artifacts-labels";
@@ -392,13 +397,16 @@ export function ArtifactsErrorState({
   const labels = useLabels();
   const code = String(error?.code);
   const denied = isAccessDenied(error);
+  const quotaMessage = quotaErrorMessage(error);
   const description = denied
     ? labels.accessDenied
-    : code === "SEARCH_LIMIT"
-      ? labels.searchTooLarge
-      : code === "404" || code === "NOT_FOUND"
-        ? labels.missingResource
-        : labels.temporarilyUnavailable;
+    : quotaMessage
+      ? quotaMessage
+      : code === "SEARCH_LIMIT"
+        ? labels.searchTooLarge
+        : code === "404" || code === "NOT_FOUND"
+          ? labels.missingResource
+          : labels.temporarilyUnavailable;
   const retry =
     !denied && !isSizeLimitError(error) && code !== "SEARCH_LIMIT" && onRetry;
   return (
@@ -439,11 +447,13 @@ export function ArtifactsErrorState({
 /** Use a banner only alongside retained data. */
 export function ArtifactsErrorBanner({
   title,
+  error,
   onRetry,
   retrying,
   className,
 }: ArtifactsErrorProps) {
   const labels = useLabels();
+  const quotaMessage = quotaErrorMessage(error);
   return (
     <div className={cn("p-4", className)}>
       <Banner
@@ -454,6 +464,7 @@ export function ArtifactsErrorBanner({
         title={
           onRetry ? labels.refreshFailed : (title ?? labels.somethingWentWrong)
         }
+        {...(quotaMessage && { description: quotaMessage })}
         action={
           onRetry && (
             <Banner.Action

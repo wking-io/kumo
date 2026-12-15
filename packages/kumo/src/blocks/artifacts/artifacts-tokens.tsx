@@ -10,6 +10,7 @@ import { LayerDialog } from "../../components/layer-dialog";
 import { cn } from "../../utils/cn";
 import { SheetAction } from "./artifacts-actions";
 import { useArrivalFocus, useArtifactsView } from "./artifacts-context";
+import { toError } from "./artifacts-data";
 import { useLabels } from "./artifacts-labels";
 import {
   ArtifactsEmpty,
@@ -24,7 +25,7 @@ import {
   staleError,
   statusOf,
 } from "./artifacts-shared";
-import type { ArtifactsToken } from "./artifacts-types";
+import type { ArtifactsError, ArtifactsToken } from "./artifacts-types";
 
 const TOKEN_ROW = cn(
   ROW_CLASSES,
@@ -148,7 +149,7 @@ export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
     );
   const pending = Boolean(tokens?.revoking);
   const confirmation = tokens?.revoking ?? confirming;
-  const [failure, setFailure] = useState(false);
+  const [failure, setFailure] = useState<ArtifactsError | null>(null);
   const status = statusOf(tokens, (list) => list.length === 0);
   const focus = useArrivalFocus(status !== "loading" || !props.tokens);
 
@@ -166,17 +167,17 @@ export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
   const closeSheet = () => {
     setSheetId(null);
     setConfirming(null);
-    setFailure(false);
+    setFailure(null);
   };
 
   const revoke = async (id: string) => {
     if (pending || !tokens) return;
-    setFailure(false);
+    setFailure(null);
     try {
       await tokens.revoke(id);
       closeSheet();
-    } catch {
-      setFailure(true);
+    } catch (cause) {
+      setFailure(toError(cause));
     }
   };
 
@@ -189,7 +190,7 @@ export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
       <>
         {staleError(tokens, labels.loadTokensFailed)}
         {failure && !selected && (
-          <ArtifactsErrorBanner title={labels.revokeFailed} />
+          <ArtifactsErrorBanner title={labels.revokeFailed} error={failure} />
         )}
         {sortedTokens.length === 0 ? (
           <ArtifactsEmpty
@@ -222,7 +223,7 @@ export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
                         disabled={pending}
                         onClick={(event) => {
                           trigger.current = event.currentTarget;
-                          setFailure(false);
+                          setFailure(null);
                           setConfirming(null);
                           setSheetId(token.id);
                         }}
@@ -238,7 +239,7 @@ export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
                           }
                           disabled={pending}
                           onClick={() => {
-                            setFailure(false);
+                            setFailure(null);
                             setConfirming(
                               confirmation === token.id ? null : token.id,
                             );
@@ -338,7 +339,10 @@ export function ArtifactsTokens({ className }: ArtifactsTokensProps) {
                   </>
                 )}
                 {failure && (
-                  <ArtifactsErrorBanner title={labels.revokeFailed} />
+                  <ArtifactsErrorBanner
+                    title={labels.revokeFailed}
+                    error={failure}
+                  />
                 )}
               </>
             )}

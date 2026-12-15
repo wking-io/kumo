@@ -32,7 +32,11 @@ import {
   useArrivalFocus,
   useArtifactsView,
 } from "./artifacts-context";
-import { useRepositories, useRepositorySearch } from "./artifacts-data";
+import {
+  toError,
+  useRepositories,
+  useRepositorySearch,
+} from "./artifacts-data";
 import {
   ArtifactsEmpty,
   ArtifactsErrorState,
@@ -58,6 +62,7 @@ import {
   httpsRemote,
   NAME_MAX_LENGTH,
   NAME_PATTERN,
+  quotaErrorMessage,
   toMillis,
 } from "./artifacts-utils";
 
@@ -454,9 +459,9 @@ function ArtifactsCreateRepo({
           createLocation?.namespace !== undefined) && { namespace }),
         repo: created.name,
       });
-    } catch {
+    } catch (cause) {
       if (submission.current !== request) return;
-      setError(labels.somethingWentWrong);
+      setError(quotaErrorMessage(toError(cause)) ?? labels.somethingWentWrong);
       setPending(false);
     }
   };

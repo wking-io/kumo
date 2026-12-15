@@ -1381,6 +1381,126 @@ describe("Artifacts", () => {
         }),
       ),
     ).toEqual({ message: "Too many folders", status: 413 });
+    expect(
+      toError(
+        namedError("ArtifactsUnauthorizedError", "  Storage limit exceeded  ", {
+          status: 403,
+          code: 10308,
+        }),
+      ),
+    ).toEqual({
+      message: "Storage limit exceeded",
+      code: 10308,
+      status: 403,
+    });
+    expect(
+      toError(
+        namedError(
+          "ArtifactsUnauthorizedError",
+          "Repository count limit reached",
+          {
+            status: 403,
+            code: 10309,
+          },
+        ),
+      ),
+    ).toEqual({
+      message: "Repository count limit reached",
+      code: 10309,
+      status: 403,
+    });
+    expect(
+      toError(
+        namedError("ArtifactsRateLimitError", "Daily operation limit reached", {
+          status: 429,
+          code: 10307,
+        }),
+      ),
+    ).toEqual({
+      message: "Daily operation limit reached",
+      code: 10307,
+      status: 429,
+    });
+  });
+
+  it("surfaces quota error messages in ArtifactsErrorState instead of generic access denied", async () => {
+    const repo = vi.fn().mockRejectedValue(
+      namedError(
+        "ArtifactsUnauthorizedError",
+        "Account storage quota exceeded",
+        {
+          status: 403,
+          code: 10308,
+        },
+      ),
+    );
+    await renderBlock({
+      defaultLocation: { repo: "site" },
+      repo,
+      getHref: (next) => "#" + formatLocation(next),
+    });
+    const alert = within(await screen.findByRole("alert"));
+    expect(alert.getByText("Account storage quota exceeded")).toBeTruthy();
+    expect(
+      alert.queryByText(ARTIFACTS_DEFAULT_LABELS.permissionDenied),
+    ).toBeNull();
+    expect(alert.queryByText(ARTIFACTS_DEFAULT_LABELS.accessDenied)).toBeNull();
+  });
+
+  it("surfaces quota error messages in create and fork banners while keeping non-quota 403 generic", async () => {
+    const onCreateRepo = vi
+      .fn()
+      .mockRejectedValueOnce(
+        namedError(
+          "ArtifactsUnauthorizedError",
+          "Maximum number of repositories reached",
+          { status: 403, code: 10309 },
+        ),
+      )
+      .mockRejectedValueOnce(
+        namedError("ArtifactsUnauthorizedError", "Internal token rejected", {
+          status: 403,
+          code: 10000,
+        }),
+      );
+    await renderBlock({
+      defaultLocation: { view: "create" },
+      onCreateRepo,
+    });
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "new-repo" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create repository" }));
+    expect(
+      await screen.findByText("Maximum number of repositories reached"),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Create repository" }));
+    expect(
+      await screen.findByText(ARTIFACTS_DEFAULT_LABELS.somethingWentWrong),
+    ).toBeTruthy();
+    expect(screen.queryByText("Internal token rejected")).toBeNull();
+
+    cleanup();
+
+    const onForkRepo = vi.fn().mockRejectedValue(
+      namedError("ArtifactsRateLimitError", "Daily operations limit exceeded", {
+        status: 429,
+        code: 10307,
+      }),
+    );
+    await renderBlock({
+      defaultLocation: { repo: "site" },
+      onForkRepo,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Repository actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Fork" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Fork repository" }),
+    );
+    expect(
+      await screen.findByText("Daily operations limit exceeded"),
+    ).toBeTruthy();
   });
 
   it("offers only Back to repositories when opening a repo fails with SDK status 403", async () => {

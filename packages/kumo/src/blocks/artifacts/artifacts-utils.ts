@@ -17,6 +17,20 @@ export function isSizeLimitError(error?: ArtifactsError | null) {
   return error?.status === 413 || String(error?.code) === "413";
 }
 
+export function isQuotaErrorCode(code: unknown): code is 10307 | 10308 | 10309 {
+  return code === 10307 || code === 10308 || code === 10309;
+}
+
+export function isQuotaError(error?: ArtifactsError | null) {
+  return isQuotaErrorCode(error?.code);
+}
+
+export function quotaErrorMessage(error?: ArtifactsError | null) {
+  if (!isQuotaError(error)) return undefined;
+  const message = error?.message.trim();
+  return message || undefined;
+}
+
 /** A location with every field filled in, as the parts read it. */
 export interface ArtifactsResolvedLocation {
   /** With several namespaces: the repository's namespace. */

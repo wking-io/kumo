@@ -14,6 +14,7 @@ export interface ArtifactsError {
    * or `ArtifactsIsDirectoryError` on a failed `file` load opens the folder
    * instead. SDK errors named `ArtifactsRefNotFoundError` and
    * `ArtifactsNotFoundError` normalize to `"REF_NOT_FOUND"` and `"NOT_FOUND"`.
+   * Quota codes `10307`, `10308`, and `10309` surface `message` directly.
    */
   code?:
     | "FORBIDDEN"
@@ -22,9 +23,12 @@ export interface ArtifactsError {
     | "IS_DIRECTORY"
     | 403
     | 404
+    | 10307
+    | 10308
+    | 10309
     | (string & {})
     | (number & {});
-  /** HTTP status preserved when relevant (e.g. `413` for size-limited index walks). */
+  /** HTTP status preserved when relevant (e.g. `413` for size-limited index walks, or `403`/`429` for quota errors). */
   status?: number;
 }
 

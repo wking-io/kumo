@@ -31,6 +31,7 @@ import { Loader } from "../../components/loader";
 import { Popover } from "../../components/popover";
 import { cn } from "../../utils/cn";
 import { useActionLifetime, useArtifactsView } from "./artifacts-context";
+import { toError } from "./artifacts-data";
 import {
   canDownload,
   FileDetails,
@@ -54,6 +55,7 @@ import {
   httpsRemote,
   NAME_MAX_LENGTH,
   NAME_PATTERN,
+  quotaErrorMessage,
 } from "./artifacts-utils";
 
 /** Kumo Button props the action parts pass to their trigger. */
@@ -515,8 +517,8 @@ function ForkDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
       setPending(false);
       close();
       navigate({ repo: fork.name });
-    } catch {
-      setError(labels.somethingWentWrong);
+    } catch (cause) {
+      setError(quotaErrorMessage(toError(cause)) ?? labels.somethingWentWrong);
       setPending(false);
     }
   };
@@ -603,8 +605,8 @@ function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
       reset();
       onOpenChange(false);
       navigate(null);
-    } catch {
-      setError(labels.somethingWentWrong);
+    } catch (cause) {
+      setError(quotaErrorMessage(toError(cause)) ?? labels.somethingWentWrong);
       setPending(false);
     }
   };
@@ -806,9 +808,13 @@ function ClonePanel({
           COPIED_RESET_MS,
         );
       }
-    } catch {
+    } catch (cause) {
       setCopiedText(undefined);
-      setTokenError(minted ? labels.cloneCopyFailed : labels.tokenFailed);
+      setTokenError(
+        minted
+          ? labels.cloneCopyFailed
+          : (quotaErrorMessage(toError(cause)) ?? labels.tokenFailed),
+      );
     } finally {
       setMinting(false);
     }

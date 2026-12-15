@@ -17,6 +17,7 @@ import type {
 import {
   findReadme,
   isAccessDenied,
+  isQuotaErrorCode,
   joinPath,
   type ArtifactsResolvedLocation,
 } from "./artifacts-utils";
@@ -580,6 +581,7 @@ export function toError(cause: unknown): ArtifactsError {
         ? cause.status
         : undefined;
     const rawCode = "code" in cause ? cause.code : undefined;
+    const isQuota = isQuotaErrorCode(rawCode);
     const code =
       name === "ArtifactsRefNotFoundError"
         ? "REF_NOT_FOUND"
@@ -587,16 +589,17 @@ export function toError(cause: unknown): ArtifactsError {
           ? "IS_DIRECTORY"
           : name === "ArtifactsNotFoundError"
             ? "NOT_FOUND"
-            : status === 403
+            : status === 403 && !isQuota
               ? "FORBIDDEN"
               : typeof rawCode === "string" || typeof rawCode === "number"
                 ? rawCode
                 : undefined;
+    const message = isQuota ? cause.message.trim() : cause.message;
     const error: ArtifactsError =
-      code !== undefined
-        ? { message: cause.message, code }
-        : { message: cause.message };
-    return status === 413 ? { ...error, status: 413 } : error;
+      code !== undefined ? { message, code } : { message };
+    return status === 413 || (isQuota && status !== undefined)
+      ? { ...error, status }
+      : error;
   }
   return { message: String(cause) };
 }
