@@ -963,10 +963,9 @@ export function ArtifactsRefPicker({
               return (
                 <span className="flex min-w-0 items-center gap-1.5">
                   <GitBranchIcon className="size-3.5 shrink-0 text-kumo-subtle" />
-                  <ArtifactsFileLabel
-                    name={refLabel(shown) || labels.branchOrTag}
-                    className="font-mono text-xs"
-                  />
+                  <span className="min-w-0 truncate font-mono text-xs">
+                    {refLabel(shown) || labels.branchOrTag}
+                  </span>
                 </span>
               );
             }}

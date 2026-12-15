@@ -82,10 +82,10 @@ function CountBadge({
 export type ArtifactsCompareProps = { className?: string };
 
 /**
- * Compare two branches, tags or commits: a base and compare picker, Swap,
- * and "Since they diverged" (`base...head`, with the commits only on the
- * compare side) or "Direct" (`base..head`). The changes show as diffs with
- * a file list beside them on wide screens. Reads `compare`.
+ * Compare two branches, tags or commits: a base and compare picker and Swap.
+ * Shows changes since the merge base (`base...head`, with commits only on the
+ * compare side) as diffs with a file tree beside them on wide screens. Reads
+ * `compare`.
  */
 export function ArtifactsCompare({ className }: ArtifactsCompareProps) {
   const { location, labels, navigate, repoState } = useArtifactsView();
@@ -96,10 +96,7 @@ export function ArtifactsCompare({ className }: ArtifactsCompareProps) {
   if (location?.tab !== "compare") return null;
   const base = location.base ?? "";
   const head = location.head ?? "";
-  const mode = location.compareMode ?? "branch";
-  const go = (
-    next: Partial<{ base: string; head: string; compareMode: typeof mode }>,
-  ) =>
+  const go = (next: Partial<{ base: string; head: string }>) =>
     navigate(
       {
         repo: location.repo,
@@ -107,7 +104,6 @@ export function ArtifactsCompare({ className }: ArtifactsCompareProps) {
         tab: "compare",
         base,
         head,
-        compareMode: mode,
         ...next,
       },
       { focus: false },
@@ -133,7 +129,7 @@ export function ArtifactsCompare({ className }: ArtifactsCompareProps) {
       skeleton: <CompareSkeleton />,
     });
   } else {
-    const commits = mode === "branch" ? data.commits : undefined;
+    const commits = data.commits;
     if (!data.files.length && !commits?.length && !data.truncated) {
       body = empty(labels.compareEmptyHint);
     } else {
@@ -196,7 +192,6 @@ export function ArtifactsCompare({ className }: ArtifactsCompareProps) {
                 stats={data.stats}
                 truncated={data.truncated}
                 omittedFiles={data.omittedFiles}
-                className="p-4"
               />
             </section>
           )}
@@ -210,7 +205,6 @@ export function ArtifactsCompare({ className }: ArtifactsCompareProps) {
       {...focus}
       data-artifacts-part="compare"
       data-status={repoState.isEmptyRepo || !compare ? "empty" : status}
-      data-compare-mode={mode}
       className={cn("text-pretty outline-none", className)}
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-kumo-hairline px-4 py-2">
@@ -222,6 +216,7 @@ export function ArtifactsCompare({ className }: ArtifactsCompareProps) {
             label={labels.compareBase}
             value={base}
             onValueChange={(ref) => go({ base: ref })}
+            className="w-auto max-w-64 min-w-32"
           />
         </span>
         <ArrowLeftIcon
@@ -236,6 +231,7 @@ export function ArtifactsCompare({ className }: ArtifactsCompareProps) {
             label={labels.compareHead}
             value={head}
             onValueChange={(ref) => go({ head: ref })}
+            className="w-auto max-w-64 min-w-32"
           />
         </span>
         <Button
@@ -248,29 +244,6 @@ export function ArtifactsCompare({ className }: ArtifactsCompareProps) {
           disabled={base === head}
           onClick={() => go({ base: head, head: base })}
         />
-        <span className="ml-auto">
-          <Tabs
-            variant="segmented"
-            size="sm"
-            aria-label={labels.compareModeLabel}
-            value={mode}
-            onValueChange={(value) =>
-              go({ compareMode: value === "commit" ? "commit" : "branch" })
-            }
-            tabs={[
-              {
-                value: "branch",
-                label: labels.compareModeBranch,
-                className: "text-kumo-default",
-              },
-              {
-                value: "commit",
-                label: labels.compareModeCommit,
-                className: "text-kumo-default",
-              },
-            ]}
-          />
-        </span>
       </div>
       {body}
     </div>

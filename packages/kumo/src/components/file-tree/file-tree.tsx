@@ -78,6 +78,8 @@ export interface FileTreeProps {
   renderIcon?: (item: FileTreeItem) => ReactNode;
   /** Override the label, e.g. to preserve a long filename's extension. */
   renderLabel?: (item: FileTreeItem) => ReactNode;
+  /** Render trailing content at the right end of a row, such as diff stats or status indicators. */
+  renderTrailing?: (item: FileTreeItem) => ReactNode;
   /** Accessible tree name. */
   "aria-label"?: string;
   className?: string;
@@ -154,6 +156,7 @@ export const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(
       density = KUMO_FILE_TREE_DEFAULT_VARIANTS.density,
       renderIcon,
       renderLabel,
+      renderTrailing,
       "aria-label": label = "Files",
       className,
       ...rest
@@ -417,6 +420,7 @@ export const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(
                 onKeyDown: (event: KeyboardEvent<HTMLElement>) =>
                   keyDown(event, i),
               };
+              const trailing = renderTrailing?.(row);
               const contents = (
                 <>
                   {directory ? (
@@ -444,7 +448,12 @@ export const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(
                       />
                     ))}
                   {renderLabel?.(row) ?? (
-                    <span className="truncate">{row.label}</span>
+                    <span className="min-w-0 flex-1 truncate">{row.label}</span>
+                  )}
+                  {trailing != null && trailing !== false && (
+                    <span className="ml-auto flex shrink-0 items-center gap-1">
+                      {trailing}
+                    </span>
                   )}
                 </>
               );

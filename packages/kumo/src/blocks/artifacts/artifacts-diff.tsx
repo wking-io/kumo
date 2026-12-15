@@ -30,11 +30,13 @@ import {
 } from "../../code";
 import { Badge } from "../../components/badge";
 import { Button } from "../../components/button";
+import { FileTree } from "../../components/file-tree";
 import { Tabs } from "../../components/tabs";
 import { cn } from "../../utils/cn";
 import { codeLanguage, MAX_LINES } from "./artifacts-code";
 import { ArtifactsFileIcon } from "./artifacts-file-icon";
 import { useLabels, type ArtifactsLabels } from "./artifacts-labels";
+import { ArtifactsFileLabel } from "./artifacts-shared";
 import type {
   ArtifactsDiffFile,
   ArtifactsDiffMode,
@@ -1770,8 +1772,8 @@ const spacer = (height: number) =>
   height > 0 && <div aria-hidden style={{ height, contain: "strict" }} />;
 
 /**
- * The built-in diff lines for one file, and `DiffView`'s default: unified
- * or split rows, hunk expansion when both full texts are known, word
+ * The built-in diff lines for one file, and `DiffView`'s default: split or
+ * unified rows, hunk expansion when both full texts are known, word
  * highlights, and syntax highlighting inside a `ShikiProvider`. Long files
  * render only the rows near the viewport.
  */
@@ -1957,40 +1959,49 @@ export function ArtifactsDiffLines(input: ArtifactsRenderDiffInput) {
       {mode === "split" ? (
         <div
           ref={body}
-          className="grid grid-cols-2 font-mono text-xs leading-5"
+          role="group"
+          aria-label={labels.changesTo(name)}
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
+          tabIndex={0}
+          className={cn(
+            "font-mono text-xs leading-5 @max-[640px]/artifacts:overflow-x-auto",
+            FOCUS_RING,
+          )}
         >
-          {(["old", "new"] as const).map((side) => (
-            <div
-              key={side}
-              role="group"
-              aria-label={
-                side === "old"
-                  ? labels.diffOldSide(name)
-                  : labels.diffNewSide(name)
-              }
-              // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
-              tabIndex={0}
-              className={cn(
-                "min-w-0 overflow-x-auto",
-                side === "new" && "border-l border-kumo-hairline",
-                FOCUS_RING,
-              )}
-              style={{ contain: "content" }}
-            >
-              <div className="w-max min-w-full">
-                {spacer(top)}
-                {visible.map((row, i) => (
-                  <SplitHalf
-                    key={first + i}
-                    row={row}
-                    side={side}
-                    context={context}
-                  />
-                ))}
-                {spacer(bottom)}
+          <div className="grid grid-cols-2 @max-[640px]/artifacts:min-w-[34rem]">
+            {(["old", "new"] as const).map((side) => (
+              <div
+                key={side}
+                role="group"
+                aria-label={
+                  side === "old"
+                    ? labels.diffOldSide(name)
+                    : labels.diffNewSide(name)
+                }
+                // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so keyboard users can scroll it
+                tabIndex={0}
+                className={cn(
+                  "min-w-0 overflow-x-auto",
+                  side === "new" && "border-l border-kumo-hairline",
+                  FOCUS_RING,
+                )}
+                style={{ contain: "content" }}
+              >
+                <div className="w-max min-w-full">
+                  {spacer(top)}
+                  {visible.map((row, i) => (
+                    <SplitHalf
+                      key={first + i}
+                      row={row}
+                      side={side}
+                      context={context}
+                    />
+                  ))}
+                  {spacer(bottom)}
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       ) : (
         <div
@@ -2127,7 +2138,12 @@ function DiffModeTabs({
 const HEADER =
   "sticky top-0 z-10 flex min-h-10 items-center gap-2 bg-kumo-elevated px-3 py-1.5 text-kumo-default";
 
-export interface ArtifactsDiffProps extends ArtifactsRenderDiffInput {
+export interface ArtifactsDiffProps extends Omit<
+  ArtifactsRenderDiffInput,
+  "mode"
+> {
+  /** Layout mode. Default `"split"`. */
+  mode?: ArtifactsDiffMode | undefined;
   className?: string | undefined;
 }
 
@@ -2136,10 +2152,14 @@ export interface ArtifactsDiffProps extends ArtifactsRenderDiffInput {
  * Unified/Split switch when `onModeChange` is given, and the lines from
  * `DiffView`.
  */
-export function ArtifactsDiff({ className, ...input }: ArtifactsDiffProps) {
+export function ArtifactsDiff({
+  className,
+  mode = "split",
+  ...input
+}: ArtifactsDiffProps) {
   const Lines = useContext(DiffView);
   const lang = codeLanguage(input.path);
-  const lines = <Lines {...input} />;
+  const lines = <Lines {...input} mode={mode} />;
   return (
     <div
       data-artifacts-part="diff"
@@ -2160,7 +2180,7 @@ export function ArtifactsDiff({ className, ...input }: ArtifactsDiffProps) {
         <DiffBadges approximate={Boolean(input.approximate)} />
         {input.onModeChange && (
           <span className="ml-auto">
-            <DiffModeTabs mode={input.mode} onChange={input.onModeChange} />
+            <DiffModeTabs mode={mode} onChange={input.onModeChange} />
           </span>
         )}
       </div>
@@ -2286,7 +2306,7 @@ export interface ArtifactsDiffListProps {
   files: readonly ArtifactsDiffFile[];
   /** Controlled layout. */
   mode?: ArtifactsDiffMode | undefined;
-  /** Uncontrolled starting layout. Default `"unified"`. */
+  /** Uncontrolled starting layout. Default `"split"`. */
   defaultMode?: ArtifactsDiffMode | undefined;
   onModeChange?: ((mode: ArtifactsDiffMode) => void) | undefined;
   /** Totals from the loader; summed from `files` when left out. */
@@ -2319,7 +2339,7 @@ export const ArtifactsDiffList = forwardRef<
   {
     files,
     mode: controlledMode,
-    defaultMode = "unified",
+    defaultMode = "split",
     onModeChange,
     stats,
     truncated,
@@ -2581,7 +2601,7 @@ export const ArtifactsDiffList = forwardRef<
 });
 
 /**
- * `ArtifactsDiffList` with the changed files listed beside it on wide
+ * `ArtifactsDiffList` with the changed files tree beside it on wide
  * screens: choosing one opens it and scrolls to it. The commit and compare
  * views use it.
  */
@@ -2592,46 +2612,74 @@ export function ArtifactsDiffBrowser({
   const labels = useLabels();
   const diffs = useRef<ArtifactsDiffListHandle>(null);
   const nav = list.files.length > 1;
+  const paths = useMemo(
+    () => list.files.map((file) => file.path),
+    [list.files],
+  );
+  const filesKey = paths.join("\n");
+  const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const [shownKey, setShownKey] = useState(filesKey);
+  if (shownKey !== filesKey) {
+    setShownKey(filesKey);
+    setSelectedPath(null);
+  }
+  const filesByPath = useMemo(
+    () => new Map(list.files.map((file) => [file.path, file])),
+    [list.files],
+  );
   return (
     <div
       data-artifacts-part="diff-browser"
       className={cn(
         "min-w-0",
         nav &&
-          "@min-[1024px]/artifacts:grid @min-[1024px]/artifacts:grid-cols-[15rem_minmax(0,1fr)] @min-[1024px]/artifacts:items-start @min-[1024px]/artifacts:gap-4",
+          "@min-[1024px]/artifacts:grid @min-[1024px]/artifacts:grid-cols-[16rem_minmax(0,1fr)]",
         className,
       )}
     >
       {nav && (
         <nav
           aria-label={labels.changedFiles}
-          className="sticky top-3 hidden max-h-[calc(100dvh-4rem)] overflow-y-auto rounded-lg border border-kumo-hairline bg-kumo-base p-1 @min-[1024px]/artifacts:block"
+          className="hidden border-r border-kumo-hairline bg-kumo-base @min-[1024px]/artifacts:block"
         >
-          <ul className="m-0 grid list-none gap-px p-0">
-            {list.files.map((file) => (
-              <li key={file.path}>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  title={file.path}
-                  className="w-full min-w-0 justify-start"
-                  onClick={() => diffs.current?.scrollToPath(file.path)}
-                >
-                  <ArtifactsFileIcon path={file.path} />
-                  <span className="min-w-0 flex-1 truncate text-left font-mono text-xs font-normal">
-                    {baseName(file.path)}
-                  </span>
+          <div className="sticky top-0 flex max-h-[calc(100dvh-4rem)] min-h-0 flex-col">
+            <FileTree
+              key={filesKey}
+              aria-label={labels.changedFiles}
+              className="min-h-0 flex-1"
+              paths={paths}
+              selectedPath={selectedPath}
+              defaultExpandAll
+              compactFolders
+              stickyFolders
+              onSelect={(path) => {
+                setSelectedPath(path);
+                diffs.current?.scrollToPath(path);
+              }}
+              renderIcon={({ directory, path }) =>
+                directory ? undefined : (
+                  <ArtifactsFileIcon path={path} className="size-4" />
+                )
+              }
+              renderLabel={({ directory, label }) =>
+                directory ? undefined : <ArtifactsFileLabel name={label} />
+              }
+              renderTrailing={({ directory, path }) => {
+                if (directory) return null;
+                const file = filesByPath.get(path);
+                if (!file) return null;
+                return (
                   <DiffStatsText
                     additions={file.additions}
                     deletions={file.deletions}
                   />
-                </Button>
-              </li>
-            ))}
-          </ul>
+                );
+              }}
+            />
+          </div>
         </nav>
       )}
-      <ArtifactsDiffList ref={diffs} {...list} />
+      <ArtifactsDiffList ref={diffs} {...list} className="p-4" />
     </div>
   );
 }

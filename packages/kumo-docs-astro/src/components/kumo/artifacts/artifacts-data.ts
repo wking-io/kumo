@@ -381,7 +381,7 @@ export function useArtifactsData(
   const compare = useLoader(
     loaders.compare,
     target && location?.tab === "compare" && base !== head
-      ? { ...target, base, head, mode: location.compareMode ?? "branch" }
+      ? { ...target, base, head, mode: "branch" }
       : null,
     generation,
   );

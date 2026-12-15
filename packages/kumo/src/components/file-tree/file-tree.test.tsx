@@ -72,4 +72,22 @@ describe("FileTree", () => {
     fireEvent.keyDown(item("5000.ts"), { key: "End" });
     expect(document.activeElement).toBe(item("9999.ts"));
   });
+  it("renders trailing content on rows without breaking selection", () => {
+    const select = vi.fn();
+    render(
+      <FileTree
+        paths={["src/a.ts", "README.md"]}
+        defaultExpandAll
+        onSelect={select}
+        renderTrailing={({ directory, path }) =>
+          directory ? null : <span>{path === "src/a.ts" ? "+4 −1" : "+2"}</span>
+        }
+      />,
+    );
+    expect(item("a.ts").textContent).toContain("+4 −1");
+    expect(item("README.md").textContent).toContain("+2");
+    expect(item("src").textContent).toBe("src");
+    fireEvent.click(item("a.ts"));
+    expect(select).toHaveBeenCalledWith("src/a.ts");
+  });
 });

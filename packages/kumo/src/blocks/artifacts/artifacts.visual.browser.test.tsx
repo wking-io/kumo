@@ -2674,10 +2674,21 @@ test("300-file commit diff virtualizes cards, expands a file, and jumps to file 
   expect(firstToggle).toHaveFocus();
   expect(firstCard.textContent).toContain("export const version = 1;");
 
-  // Jump to file #250 via the changed-files navigation sidebar.
+  // Jump to file #250 via the virtualized changed-files FileTree sidebar.
   const nav = screen.getByRole("navigation", { name: "Changed files" });
-  const targetNavButton = nav.getByRole("button", { name: /mod-249\.ts/ });
-  await targetNavButton.click();
+  const tree = nav
+    .getByRole("tree", { name: "Changed files" })
+    .element() as HTMLElement;
+  // Scroll the virtualized FileTree down to row #250 so mod-249.ts is mounted.
+  tree.scrollTop = 249 * 28;
+  await expect
+    .poll(() =>
+      tree.querySelector<HTMLElement>(
+        '[role="treeitem"][data-path="src/mod-249.ts"]',
+      ),
+    )
+    .toBeTruthy();
+  await nav.getByRole("treeitem", { name: "mod-249.ts" }).click();
 
   const targetWrapper = diffList.querySelector<HTMLElement>(
     '[data-diff-path="src/mod-249.ts"]',
@@ -2736,13 +2747,13 @@ test("Compare view renders branch compare and empty-repo Nothing to compare stat
         repo: "site",
         tab: "compare",
         base: "main",
-        head: "feature",
+        head: "feature/gift-cards",
       }}
       refs={async () => ({
         defaultBranch: "main",
         branches: [
           { name: "main", hash: "a".repeat(40) },
-          { name: "feature", hash: headCommit.hash },
+          { name: "feature/gift-cards", hash: headCommit.hash },
         ],
         tags: [],
       })}
@@ -2765,6 +2776,15 @@ test("Compare view renders branch compare and empty-repo Nothing to compare stat
             patch:
               "diff --git a/src/compare.ts b/src/compare.ts\n--- /dev/null\n+++ b/src/compare.ts\n@@ -0,0 +1 @@\n+export const compared = true;\n",
           },
+          {
+            path: "README.md",
+            status: "modified",
+            kind: "text",
+            additions: 1,
+            deletions: 1,
+            patch:
+              "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-old heading\n+new heading\n",
+          },
         ],
       })}
     />,
@@ -2773,8 +2793,49 @@ test("Compare view renders branch compare and empty-repo Nothing to compare stat
     .element(screen.getByRole("tab", { name: "Compare" }))
     .toHaveAttribute("aria-selected", "true");
   await expect
+    .element(screen.getByRole("tab", { name: "Split" }))
+    .toHaveAttribute("aria-selected", "true");
+  await expect
+    .element(screen.getByRole("tab", { name: "Since they diverged" }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("tab", { name: "Direct" }))
+    .not.toBeInTheDocument();
+
+  // Compare ref picker renders "feature/gift-cards" cleanly without premature middle truncation.
+  const headPicker = screen
+    .getByRole("combobox", { name: "Compare" })
+    .element();
+  expect(headPicker.textContent?.trim()).toBe("feature/gift-cards");
+  expect(
+    headPicker.querySelector('[data-artifacts-part="short-filename"]'),
+  ).toBeNull();
+  const labelSpan = headPicker.querySelector("span.truncate") as HTMLElement;
+  expect(labelSpan.scrollWidth).toBeLessThanOrEqual(labelSpan.clientWidth + 1);
+
+  // Changed-files sidebar uses Kumo FileTree at 256px (w-64) matching the main Files sidebar.
+  const nav = screen.getByRole("navigation", { name: "Changed files" });
+  await expect.element(nav).toBeVisible();
+  expect(Math.round(nav.element().getBoundingClientRect().width)).toBe(256);
+  const compareTreeItem = nav.getByRole("treeitem", { name: "compare.ts" });
+  await expect.element(compareTreeItem).toBeVisible();
+  expect(compareTreeItem.element().textContent).toContain("+1");
+  await expect
     .element(screen.getByText("export const compared = true;"))
     .toBeVisible();
+
+  // Verify 390px phone usability: default split diff stays inside the frame with no page overflow.
+  await page.viewport(390, 844);
+  await nextFrame();
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
+    window.innerWidth,
+  );
+  await expect
+    .element(screen.getByRole("group", { name: "compare.ts after" }))
+    .toBeVisible();
+
+  await page.viewport(1100, 780);
+  await nextFrame();
   await screen.getByRole("tab", { name: /Commits\s*1/ }).click();
   await expect
     .element(screen.getByRole("button", { name: "Add compare view" }))

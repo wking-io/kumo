@@ -46,8 +46,9 @@ a plain click calls `onSelect` and a modified click keeps the browser’s native
 link behavior. Set `selectedPath` to control which file appears active.
 
 Use `ref.current?.reveal(path)` with a `FileTreeHandle` ref to expand the path
-and move focus without selecting the file. Use `renderIcon` and `renderLabel`
-to customize a row while keeping keyboard handling on the tree item.
+and move focus without selecting the file. Use `renderIcon`, `renderLabel`, and
+`renderTrailing` to customize a row while keeping keyboard handling on the tree
+item.
 
 ### Keyboard navigation
 

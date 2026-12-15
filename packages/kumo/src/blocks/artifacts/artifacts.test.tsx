@@ -2931,10 +2931,17 @@ describe("Artifacts", () => {
         ],
       }),
     });
-    const lines = await screen.findByRole("group", {
+    const before = await screen.findByRole("group", {
+      name: "list.txt before",
+    });
+    const after = screen.getByRole("group", { name: "list.txt after" });
+    // Old line 5 is new line 6: the added line shifts everything after it.
+    expect(before.textContent).toContain("5e");
+    expect(after.textContent).toContain("6e");
+    fireEvent.click(screen.getByRole("tab", { name: "Unified" }));
+    const lines = screen.getByRole("group", {
       name: "Changes to list.txt",
     });
-    // Old line 5 is new line 6: the added line shifts everything after it.
     expect(lines.textContent).toContain("56e");
   });
 
@@ -2963,9 +2970,15 @@ describe("Artifacts", () => {
       await screen.findByRole("region", { name: "Changed files" }),
     );
     expect(section.getByText("1 file changed")).toBeTruthy();
+    expect(
+      section.getByRole("tab", { name: "Split", selected: true }),
+    ).toBeTruthy();
     // Word highlights split the line into several elements.
     expect(
-      section.getByRole("group", { name: "Changes to a.ts" }).textContent,
+      section.getByRole("group", { name: "a.ts before" }).textContent,
+    ).toContain("old line");
+    expect(
+      section.getByRole("group", { name: "a.ts after" }).textContent,
     ).toContain("new line");
     expect(
       screen.queryByText("Too many changed files to list here"),
@@ -3012,16 +3025,29 @@ describe("Artifacts", () => {
       ],
     }));
     await renderBlock({
-      location: { repo: "site", tab: "compare", head: "feature" },
+      location: { repo: "site", tab: "compare", head: "feature/gift-cards" },
       compare,
     });
     expect(compare).toHaveBeenCalledWith(
-      expect.objectContaining({ base: "", head: "feature", mode: "branch" }),
+      expect.objectContaining({
+        base: "",
+        head: "feature/gift-cards",
+        mode: "branch",
+      }),
       expect.anything(),
     );
     expect(
       screen.getByRole("tab", { name: "Compare", selected: true }),
     ).toBeTruthy();
+    const headPicker = screen.getByRole("combobox", { name: "Compare" });
+    expect(headPicker.textContent).toBe("feature/gift-cards");
+    expect(
+      headPicker.querySelector('[data-artifacts-part="short-filename"]'),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("tab", { name: "Since they diverged" }),
+    ).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Direct" })).toBeNull();
     expect(await screen.findByText("added line")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: /Commits\s*1/ }));
     expect(

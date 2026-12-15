@@ -281,9 +281,6 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   compareBase: "Base",
   compareHead: "Compare",
   compareSwap: "Swap base and compare",
-  compareModeLabel: "What to compare",
-  compareModeBranch: "Since they diverged",
-  compareModeCommit: "Direct",
   compareFailed: "Couldn’t compare these revisions",
   compareEmpty: "Nothing to compare",
   compareEmptyHint:

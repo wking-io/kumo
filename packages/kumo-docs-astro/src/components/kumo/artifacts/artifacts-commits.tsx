@@ -683,7 +683,6 @@ function CommitDiffFiles({
         stats={data.stats}
         truncated={data.truncated}
         omittedFiles={data.omittedFiles}
-        className="p-4"
       />
     </section>
   );
