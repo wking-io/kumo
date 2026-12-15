@@ -10,8 +10,10 @@ import { useAuthor, type ArtifactsShownAuthor } from "./artifacts-authors";
 import {
   ArtifactsLink,
   useArrivalFocus,
+  useArtifactsCommitDiff,
   useArtifactsView,
 } from "./artifacts-context";
+import { ArtifactsDiffBrowser } from "./artifacts-diff";
 import {
   ArtifactsEmpty,
   ArtifactsErrorState,
@@ -25,12 +27,15 @@ import {
   resourceState,
   ROW_CLASSES,
   SKELETON_WIDTHS,
+  staleError,
   staleListError,
   statusOf,
 } from "./artifacts-shared";
+import type { ArtifactsResource } from "./artifacts-data";
 import type {
   ArtifactsChangedFile,
   ArtifactsCommit,
+  ArtifactsCommitDiff,
   ArtifactsPerson,
 } from "./artifacts-types";
 import { messageBody, shortHash, subject, toMillis } from "./artifacts-utils";
@@ -269,7 +274,7 @@ export function ArtifactsCommits({ className }: ArtifactsCommitsProps) {
           <ul className={LIST_CLASSES} data-artifacts-rows="">
             {items?.map((commit) => (
               <li key={commit.hash}>
-                <CommitRow commit={commit} />
+                <ArtifactsCommitRow commit={commit} />
               </li>
             ))}
           </ul>
@@ -327,7 +332,8 @@ function CommitRowSkeleton(index: number) {
   );
 }
 
-function CommitRow({ commit }: { commit: ArtifactsCommit }) {
+/** One commit in a list: subject, author, time, hash and Browse files. */
+export function ArtifactsCommitRow({ commit }: { commit: ArtifactsCommit }) {
   const { location, labels } = useArtifactsView();
   if (!location) return null;
   const short = shortHash(commit.hash);
@@ -390,25 +396,31 @@ function CommitRow({ commit }: { commit: ArtifactsCommit }) {
   );
 }
 
-/** CommitView's loading look: subject, author line, then the files section. */
-function CommitViewSkeleton() {
+/** CommitView's loading look for the message: subject and author line. */
+function CommitMetaSkeleton() {
+  return (
+    <div className="grid gap-1.5 border-b border-kumo-hairline px-4 pt-1.5 pb-3.5">
+      <ArtifactsSkeletonText
+        size="base"
+        width={100}
+        className="w-80 max-w-full"
+      />
+      <span className="flex h-lh items-center gap-1 text-xs">
+        <ArtifactsSkeletonShape className="size-[18px] rounded-sm" />
+        <ArtifactsSkeletonText
+          size="xs"
+          width={100}
+          className="w-56 max-w-full"
+        />
+      </span>
+    </div>
+  );
+}
+
+/** CommitView's loading look for the files: a count, then a few rows. */
+function CommitFilesSkeleton() {
   return (
     <>
-      <div className="grid gap-1.5 border-b border-kumo-hairline px-4 pt-1.5 pb-3.5">
-        <ArtifactsSkeletonText
-          size="base"
-          width={100}
-          className="w-80 max-w-full"
-        />
-        <span className="flex h-lh items-center gap-1 text-xs">
-          <ArtifactsSkeletonShape className="size-[18px] rounded-sm" />
-          <ArtifactsSkeletonText
-            size="xs"
-            width={100}
-            className="w-56 max-w-full"
-          />
-        </span>
-      </div>
       <div className="flex min-h-10 items-center border-b border-kumo-hairline bg-kumo-elevated px-4 text-xs">
         <ArtifactsSkeletonText size="xs" width={100} className="w-24" />
       </div>
@@ -446,17 +458,23 @@ const STATUS_BADGE = {
 export type ArtifactsCommitViewProps = { className?: string };
 
 /**
- * One commit: its message, author, date and parent, and, when `commit.files`
- * is given, the files it touched as a list. Diffs are left out on purpose.
- * Reads `commit`.
+ * One commit: its message, author, date and parent, then what it changed.
+ * With the root's `commitDiff` loader, the changes show as diffs (Unified
+ * or Split, with a file list beside them on wide screens). Without it,
+ * `commit.files` shows as a list of paths. Reads `commit` and `commitDiff`.
  */
 export function ArtifactsCommitView({ className }: ArtifactsCommitViewProps) {
-  const { queries, location, labels } = useArtifactsView();
-  const resource = queries.commit;
-  const status = statusOf(resource);
-  const focus = useArrivalFocus(status !== "loading" || !resource);
+  const { queries, location, labels, hasCommitDiff } = useArtifactsView();
+  const diff = useArtifactsCommitDiff(hasCommitDiff);
+  const paths = queries.commit;
+  // With diffs, the diff decides when the view is ready; the path-only
+  // commit may still fill in the message sooner.
+  const status = hasCommitDiff ? statusOf(diff) : statusOf(paths);
+  const focus = useArrivalFocus(
+    status !== "loading" || !(hasCommitDiff ? diff : paths),
+  );
   if (!location?.commit) return null;
-  const detail = resource?.data;
+  const detail = (hasCommitDiff ? diff?.data : undefined) ?? paths?.data;
   const hash = detail?.commit.hash ?? location.commit;
   const back = {
     repo: location.repo,
@@ -486,103 +504,45 @@ export function ArtifactsCommitView({ className }: ArtifactsCommitViewProps) {
     </div>
   );
 
-  let body = resourceState(resource, {
-    title: labels.loadCommitFailed,
-    skeleton: <CommitViewSkeleton />,
-  });
-  if (!body && detail) {
-    const { commit, files, parentMissing } = detail;
-    const fileCount =
-      files === undefined
-        ? labels.tooManyFilesChanged
-        : labels.filesChanged(files.length);
-    const text = messageBody(commit.message);
-    const parent = detail.parent?.hash ?? commit.parents?.[0];
-    const committed = toMillis(commit.committedAt);
+  let body: ReactNode = null;
+  if (!detail) {
+    const skeleton = (
+      <>
+        <CommitMetaSkeleton />
+        <CommitFilesSkeleton />
+      </>
+    );
+    body = hasCommitDiff
+      ? resourceState(diff, { title: labels.loadDiffFailed, skeleton })
+      : resourceState(paths, { title: labels.loadCommitFailed, skeleton });
+  } else {
+    const parent = detail.parent?.hash ?? detail.commit.parents?.[0];
     body = (
       <>
-        <div className="grid grid-cols-1 gap-1.5 border-b border-kumo-hairline px-4 pt-1.5 pb-3.5">
-          <h3
-            className="m-0 text-base font-semibold break-words text-kumo-default outline-none"
-            tabIndex={-1}
-            data-artifacts-focus=""
-          >
-            {subject(commit.message, labels.noMessage)}
-          </h3>
-          {text && (
-            <pre className="m-0 font-sans text-sm break-words whitespace-pre-wrap text-kumo-subtle">
-              {text}
-            </pre>
-          )}
-          <span className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-xs text-kumo-subtle">
-            <ArtifactsAuthorLabel person={commit.author} size={18} />
-            <span className="flex flex-wrap items-center gap-1 @max-[640px]/artifacts:basis-full">
-              <time
-                dateTime={new Date(committed).toISOString()}
-                title={new Date(committed).toLocaleString()}
-                suppressHydrationWarning
-              >
-                {labels.committed(labels.timeAgo(committed))}
-              </time>
-              <span aria-hidden>·</span>
-              {parentMissing ? (
-                <span>{labels.parentMissing}</span>
-              ) : parent ? (
-                <span>
-                  {labels.parent}{" "}
-                  <ArtifactsLink
-                    to={{ ...back, commit: parent }}
-                    className="font-mono text-kumo-link hover:underline"
-                  >
-                    {shortHash(parent)}
-                  </ArtifactsLink>
-                  {(commit.parents?.length ?? 0) > 1 &&
-                    ` +${(commit.parents?.length ?? 1) - 1}`}
-                </span>
-              ) : (
-                <span>{labels.firstCommit}</span>
-              )}
-            </span>
-          </span>
-        </div>
-        {files === undefined ? (
-          <section aria-label={labels.tooManyFilesChanged}>
-            <ArtifactsEmpty
-              icon={<GitCommitIcon size={32} aria-hidden />}
-              title={labels.tooManyFilesChanged}
-              contents={
-                <ArtifactsLink
-                  to={{ repo: location.repo, ref: commit.hash }}
-                  button={{ size: "sm", variant: "secondary" }}
-                >
-                  {labels.browseFilesAt(shortHash(commit.hash))}
-                </ArtifactsLink>
-              }
-            />
-          </section>
+        <CommitMeta
+          commit={detail.commit}
+          parent={parent}
+          parentMissing={Boolean(detail.parentMissing)}
+        />
+        {hasCommitDiff ? (
+          diff?.data ? (
+            <CommitDiffFiles resource={diff} hash={hash} parent={parent} />
+          ) : (
+            resourceState(diff, {
+              title: labels.loadDiffFailed,
+              skeleton: <CommitFilesSkeleton />,
+            })
+          )
         ) : (
-          <section aria-label={fileCount}>
-            <div className="flex min-h-10 items-center border-b border-kumo-hairline bg-kumo-elevated px-4 text-xs font-semibold text-kumo-default">
-              {fileCount}
-            </div>
-            {files.length === 0 ? (
-              <p className="m-0 px-4 py-6 text-center text-sm text-kumo-subtle">
-                {labels.noFilesChanged}
-              </p>
-            ) : (
-              <ul className={LIST_CLASSES} data-artifacts-rows="">
-                {files.map((file) => (
-                  <li key={file.path}>
-                    <ChangedFileRow
-                      file={file}
-                      hash={commit.hash}
-                      parent={parent}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          paths?.data && (
+            <CommitPathFiles
+              hash={hash}
+              parent={parent}
+              files={paths.data.files}
+              truncated={Boolean(paths.data.truncated)}
+              omittedFiles={paths.data.omittedFiles}
+            />
+          )
         )}
       </>
     );
@@ -598,6 +558,187 @@ export function ArtifactsCommitView({ className }: ArtifactsCommitViewProps) {
       {header}
       {body}
     </div>
+  );
+}
+
+/** The commit's subject, message, author, date and parent. */
+function CommitMeta({
+  commit,
+  parent,
+  parentMissing,
+}: {
+  commit: ArtifactsCommit;
+  parent: string | undefined;
+  parentMissing: boolean;
+}) {
+  const { location, labels } = useArtifactsView();
+  if (!location) return null;
+  const text = messageBody(commit.message);
+  const committed = toMillis(commit.committedAt);
+  return (
+    <div className="grid grid-cols-1 gap-1.5 border-b border-kumo-hairline px-4 pt-1.5 pb-3.5">
+      <h3
+        className="m-0 text-base font-semibold break-words text-kumo-default outline-none"
+        tabIndex={-1}
+        data-artifacts-focus=""
+      >
+        {subject(commit.message, labels.noMessage)}
+      </h3>
+      {text && (
+        <pre className="m-0 font-sans text-sm break-words whitespace-pre-wrap text-kumo-subtle">
+          {text}
+        </pre>
+      )}
+      <span className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-xs text-kumo-subtle">
+        <ArtifactsAuthorLabel person={commit.author} size={18} />
+        <span className="flex flex-wrap items-center gap-1 @max-[640px]/artifacts:basis-full">
+          <time
+            dateTime={new Date(committed).toISOString()}
+            title={new Date(committed).toLocaleString()}
+            suppressHydrationWarning
+          >
+            {labels.committed(labels.timeAgo(committed))}
+          </time>
+          <span aria-hidden>·</span>
+          {parentMissing ? (
+            <span>{labels.parentMissing}</span>
+          ) : parent ? (
+            <span>
+              {labels.parent}{" "}
+              <ArtifactsLink
+                to={{
+                  repo: location.repo,
+                  ref: location.ref,
+                  tab: "commits",
+                  commit: parent,
+                }}
+                className="font-mono text-kumo-link hover:underline"
+              >
+                {shortHash(parent)}
+              </ArtifactsLink>
+              {(commit.parents?.length ?? 0) > 1 &&
+                ` +${(commit.parents?.length ?? 1) - 1}`}
+            </span>
+          ) : (
+            <span>{labels.firstCommit}</span>
+          )}
+        </span>
+      </span>
+    </div>
+  );
+}
+
+/** Says the list is too long to show, and offers the files at the commit instead. */
+function TooManyFiles({ hash }: { hash: string }) {
+  const { location, labels } = useArtifactsView();
+  if (!location) return null;
+  return (
+    <section aria-label={labels.tooManyFilesChanged}>
+      <ArtifactsEmpty
+        icon={<GitCommitIcon size={32} aria-hidden />}
+        title={labels.tooManyFilesChanged}
+        contents={
+          <ArtifactsLink
+            to={{ repo: location.repo, ref: hash }}
+            button={{ size: "sm", variant: "secondary" }}
+          >
+            {labels.browseFilesAt(shortHash(hash))}
+          </ArtifactsLink>
+        }
+      />
+    </section>
+  );
+}
+
+/** The commit's diffs, from `commitDiff`. */
+function CommitDiffFiles({
+  resource,
+  hash,
+  parent,
+}: {
+  resource: ArtifactsResource<ArtifactsCommitDiff>;
+  hash: string;
+  parent: string | undefined;
+}) {
+  const { labels } = useArtifactsView();
+  const data = resource.data;
+  if (!data) return null;
+  // Nothing to diff: the same honest notes as the path list.
+  if (data.files.length === 0) {
+    return (
+      <CommitPathFiles
+        hash={hash}
+        parent={parent}
+        files={[]}
+        truncated={Boolean(data.truncated)}
+        omittedFiles={data.omittedFiles}
+      />
+    );
+  }
+  return (
+    <section aria-label={labels.changedFiles}>
+      {staleError(resource, labels.loadDiffFailed)}
+      <ArtifactsDiffBrowser
+        files={data.files}
+        stats={data.stats}
+        truncated={data.truncated}
+        omittedFiles={data.omittedFiles}
+        className="p-4"
+      />
+    </section>
+  );
+}
+
+/**
+ * The files a commit touched, by path. A truncated list says so; an empty
+ * truncated list (limits left out every file) is never "no files changed".
+ */
+function CommitPathFiles({
+  hash,
+  parent,
+  files,
+  truncated,
+  omittedFiles,
+}: {
+  hash: string;
+  parent: string | undefined;
+  files: readonly ArtifactsChangedFile[] | undefined;
+  truncated: boolean;
+  omittedFiles: number | undefined;
+}) {
+  const { labels } = useArtifactsView();
+  if (files === undefined || (truncated && files.length === 0)) {
+    return <TooManyFiles hash={hash} />;
+  }
+  const fileCount = !truncated
+    ? labels.filesChanged(files.length)
+    : omittedFiles
+      ? labels.filesChanged(files.length + omittedFiles)
+      : labels.filesChangedAtLeast(files.length);
+  return (
+    <section aria-label={fileCount}>
+      <div className="flex min-h-10 items-center border-b border-kumo-hairline bg-kumo-elevated px-4 text-xs font-semibold text-kumo-default">
+        {fileCount}
+      </div>
+      {truncated && (
+        <p className="m-0 border-b border-kumo-hairline px-4 py-2 text-xs text-kumo-subtle">
+          {labels.diffTruncated(files.length, omittedFiles)}
+        </p>
+      )}
+      {files.length === 0 ? (
+        <p className="m-0 px-4 py-6 text-center text-sm text-kumo-subtle">
+          {labels.noFilesChanged}
+        </p>
+      ) : (
+        <ul className={LIST_CLASSES} data-artifacts-rows="">
+          {files.map((file) => (
+            <li key={file.path}>
+              <ChangedFileRow file={file} hash={hash} parent={parent} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

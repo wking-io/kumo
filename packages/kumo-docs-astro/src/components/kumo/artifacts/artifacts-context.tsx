@@ -107,6 +107,7 @@ function useArtifactsState(props: ArtifactsProps) {
   const [sidebarOpen, setSidebarOpen] =
     toolbarMode === "narrow" ? narrowSidebar : wideSidebar;
   const [indexUsers, setIndexUsers] = useState(0);
+  const [commitDiffUsers, setCommitDiffUsers] = useState(0);
   const [generation, setGeneration] = useState(0);
   const refresh = useCallback(() => setGeneration((n) => n + 1), []);
   const arrival = useRef<boolean | "repository">(false);
@@ -200,10 +201,11 @@ function useArtifactsState(props: ArtifactsProps) {
     current && !isCreateLocation(current)
       ? resolveLocation(withNamespace(current) as ArtifactsRepoLocation)
       : null;
-  // A saved Tokens link may outlive access to token history.
+  // A saved Tokens or Compare link may outlive the loader behind it.
   const location =
-    requested?.tab === "tokens" && !props.tokens
-      ? { ...requested, tab: "files" as const }
+    (requested?.tab === "tokens" && !props.tokens) ||
+    (requested?.tab === "compare" && !props.compare)
+      ? resolveLocation({ ...requested, tab: "files" })
       : requested;
   const repoNamespace = location?.namespace ?? active ?? "";
   // Each file opened goes to the front of the repository's recent files.
@@ -231,6 +233,7 @@ function useArtifactsState(props: ArtifactsProps) {
     location,
     finderOpen || indexUsers > 0,
     generation,
+    commitDiffUsers > 0,
   );
   if (repoState.isEmptyRepo && finderOpen) setFinderAt(null);
   // The toolbar, action sheet and viewer all need the same byte limit decision.
@@ -259,6 +262,13 @@ function useArtifactsState(props: ArtifactsProps) {
     index,
     generation,
     setIndexUsers,
+    setCommitDiffUsers,
+    /** The root has a `commitDiff` loader, so commits can show their diffs. */
+    hasCommitDiff: Boolean(props.commitDiff),
+    /** The root has a `compare` loader, so the Compare view is available. */
+    hasCompare: Boolean(props.compare),
+    /** The root's diff renderer, if it replaces the built-in one. */
+    renderDiff: props.renderDiff,
     unavailable,
     current,
     place,
@@ -362,6 +372,30 @@ export function useFileIndex(active = true) {
     return () => setIndexUsers((n) => n - 1);
   }, [active, setIndexUsers]);
   return queries.paths;
+}
+
+/**
+ * The open commit's full diff, from the root's `commitDiff` loader. It loads
+ * only while a part calling this is mounted with `active`. `undefined`
+ * without the loader or an open commit.
+ */
+export function useArtifactsCommitDiff(active = true) {
+  const { setCommitDiffUsers, queries } = useArtifactsView();
+  useEffect(() => {
+    if (!active) return undefined;
+    setCommitDiffUsers((n) => n + 1);
+    return () => setCommitDiffUsers((n) => n - 1);
+  }, [active, setCommitDiffUsers]);
+  return queries.commitDiff;
+}
+
+/**
+ * The compare tab's diff between `base` and `head`, from the root's
+ * `compare` loader. `undefined` off the compare tab, without the loader, or
+ * when both sides name the same revision.
+ */
+export function useArtifactsCompare() {
+  return useArtifactsView().queries.compare;
 }
 
 /** The same directory model drives both the expandable tree and the phone sheet. */

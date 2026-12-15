@@ -2736,6 +2736,10 @@ describe("Artifacts", () => {
         `| a | b |\n| - | - |\n| ${wide} | ${wide} |\n\n\`\`\`\n${wide}\n\`\`\``,
       ],
       ["wide.txt", `export const wide = "${wide}";`],
+      [
+        "wide.diff",
+        `--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-${wide}\n+${wide}!\n`,
+      ],
     ];
     const missing: string[] = [];
     for (const [path, contents] of cases) {
@@ -2867,6 +2871,175 @@ describe("Artifacts", () => {
       expect.objectContaining({ repo: "site", ref: target.hash }),
       { replace: false },
     );
+  });
+
+  it("never calls a truncated commit file list complete or empty", async () => {
+    const target = commit("a");
+    const location = {
+      repo: "site",
+      tab: "commits" as const,
+      commit: target.hash,
+    };
+    await renderBlock({
+      location,
+      commit: async () => ({ commit: target, files: [], truncated: true }),
+    });
+    expect(
+      screen.getByRole("region", {
+        name: "Too many changed files to list here",
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByText("0 files changed")).toBeNull();
+    expect(screen.queryByText("This commit changed no files.")).toBeNull();
+
+    cleanup();
+    await renderBlock({
+      location,
+      commit: async () => ({
+        commit: target,
+        files: [{ path: "a.ts", status: "added" }],
+        truncated: true,
+        omittedFiles: 4,
+      }),
+    });
+    const section = within(
+      screen.getByRole("region", { name: "5 files changed" }),
+    );
+    expect(section.getByText("a.ts")).toBeTruthy();
+    expect(
+      section.getByText("Showing 1 changed files. 4 more were left out."),
+    ).toBeTruthy();
+  });
+
+  it("numbers the unchanged lines after the last change on both sides", async () => {
+    await renderBlock({
+      location: { repo: "site", tab: "commits", commit: commit("a").hash },
+      commitDiff: async () => ({
+        commit: commit("a"),
+        files: [
+          {
+            path: "list.txt",
+            status: "modified",
+            kind: "text",
+            additions: 1,
+            deletions: 0,
+            patch:
+              "--- a/list.txt\n+++ b/list.txt\n@@ -1,3 +1,4 @@\n+x\n a\n b\n c\n",
+            oldFile: { contents: "a\nb\nc\nd\ne\n" },
+            newFile: { contents: "x\na\nb\nc\nd\ne\n" },
+          },
+        ],
+      }),
+    });
+    const lines = await screen.findByRole("group", {
+      name: "Changes to list.txt",
+    });
+    // Old line 5 is new line 6: the added line shifts everything after it.
+    expect(lines.textContent).toContain("56e");
+  });
+
+  it("shows a commit's diffs with commitDiff", async () => {
+    const target = commit("a");
+    await renderBlock({
+      location: { repo: "site", tab: "commits", commit: target.hash },
+      commit: async () => ({ commit: target }),
+      commitDiff: async () => ({
+        commit: target,
+        parent: null,
+        files: [
+          {
+            path: "src/a.ts",
+            status: "modified",
+            kind: "text",
+            additions: 1,
+            deletions: 1,
+            patch:
+              "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old line\n+new line\n",
+          },
+        ],
+      }),
+    });
+    const section = within(
+      await screen.findByRole("region", { name: "Changed files" }),
+    );
+    expect(section.getByText("1 file changed")).toBeTruthy();
+    // Word highlights split the line into several elements.
+    expect(
+      section.getByRole("group", { name: "Changes to a.ts" }).textContent,
+    ).toContain("new line");
+    expect(
+      screen.queryByText("Too many changed files to list here"),
+    ).toBeNull();
+  });
+
+  it("previews .diff and .patch files as diffs, and headers alone as code", async () => {
+    const patch =
+      "--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,2 +1,2 @@\n keep\n-old line\n+new line\n";
+    await openFile("fix.patch", patch);
+    const view = document.querySelector('[data-artifacts-part="file-view"]')!;
+    expect(view.getAttribute("data-preview")).toBe("diff");
+    expect(view.textContent).toContain("new line");
+    expect(
+      screen.getAllByRole("region", { name: "Contents of fix.patch" }),
+    ).toHaveLength(1);
+
+    await openFile("empty.diff", "--- a/src/a.ts\n+++ b/src/a.ts\n");
+    expect(
+      document
+        .querySelector('[data-artifacts-part="file-view"]')!
+        .getAttribute("data-view"),
+    ).toBe("code");
+  });
+
+  it("compares two revisions only with a compare loader", async () => {
+    await renderBlock({ location: { repo: "site" } });
+    expect(screen.queryByRole("tab", { name: "Compare" })).toBeNull();
+
+    cleanup();
+    const compare = vi.fn(async () => ({
+      base: commit("a"),
+      head: commit("b"),
+      commits: [commit("b")],
+      files: [
+        {
+          path: "b.ts",
+          status: "added" as const,
+          kind: "text" as const,
+          additions: 1,
+          deletions: 0,
+          patch: "--- /dev/null\n+++ b/b.ts\n@@ -0,0 +1 @@\n+added line\n",
+        },
+      ],
+    }));
+    await renderBlock({
+      location: { repo: "site", tab: "compare", head: "feature" },
+      compare,
+    });
+    expect(compare).toHaveBeenCalledWith(
+      expect.objectContaining({ base: "", head: "feature", mode: "branch" }),
+      expect.anything(),
+    );
+    expect(
+      screen.getByRole("tab", { name: "Compare", selected: true }),
+    ).toBeTruthy();
+    expect(await screen.findByText("added line")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /Commits\s*1/ }));
+    expect(
+      within(screen.getByRole("region", { name: "1 commit" })).getByText(
+        "Commit b",
+      ),
+    ).toBeTruthy();
+
+    // The SDK rejects a compare in an empty repository: not an error.
+    cleanup();
+    await renderBlock({
+      location: { repo: "site", tab: "compare", head: "feature" },
+      compare: async () => {
+        throw namedError("ArtifactsNotFoundError", "Nothing to compare");
+      },
+    });
+    expect(await screen.findByText("Nothing to compare")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("focuses the repository heading when entering from the list", async () => {

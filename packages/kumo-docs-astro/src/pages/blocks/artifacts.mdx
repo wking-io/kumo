@@ -79,7 +79,9 @@ Supply all eight readers together. A folder’s README uses the same `file` load
 | `file` | File contents and README previews |
 | `refs` | Branch and tag selection |
 | `commits` | Paginated history on the Commits tab |
-| `commit` | One commit by hash with every changed file in `files`. Return an empty array when no files changed, or omit `files` when too many files changed to list. |
+| `commit` | One commit by hash with every changed file in `files`. Return an empty array when no files changed, or omit `files` when too many files changed to list. Set `truncated` (and `omittedFiles` when known) when limits left some out. |
+| `commitDiff` | Optional. A commit's changes as diffs instead of a list of paths |
+| `compare` | Optional. The Compare tab, for the changes between two branches, tags or commits |
 | `tokens`, `onRevokeToken` | Token list and revocation |
 | `onCreateRepo`, `onImportRepo` | Create an empty repository or import an HTTPS remote |
 | `onForkRepo`, `onDeleteRepo` | Fork or delete the selected repository |
@@ -212,6 +214,64 @@ async function repos(
   </ComponentExample>
 </ComponentSection>
 
+{/* Diffs */}
+
+<ComponentSection>
+
+## Diffs and compare
+
+  <p>
+    Pass <code>commitDiff</code> and a commit shows its changes as diffs,
+    with Unified and Split layouts, Collapse all and, on wide screens, a list
+    of the changed files to jump to. Without it, the commit lists the paths
+    from <code>commit</code>. Pass <code>compare</code> to add a Compare tab:
+    pick a base and a branch, tag or commit to compare, swap them, and choose
+    <em> Since they diverged</em> (<code>base...head</code>, with the commits
+    only on the compare side) or <em>Direct</em> (<code>base..head</code>).
+    Open Commits or Compare in <a href="#try-the-full-browser">the full browser</a> to try both.
+  </p>
+  <p>
+    Each changed file needs a unified <code>patch</code>. Add the full text
+    before and after in <code>oldFile</code> and <code>newFile</code> to
+    let people show the hidden lines around each change. When limits leave
+    files out, set <code>truncated</code> and, when known,
+    <code> omittedFiles</code>: the block says how many are missing instead of
+    showing a short list as the whole change. A file with
+    <code> approximate: true</code> is marked as an approximate diff. When
+    <code> compare</code> rejects with a <code>NOT_FOUND</code> error, such as
+    in an empty repository, the tab shows that there is nothing to compare.
+  </p>
+  <p>
+    The Artifacts SDK’s <code>useArtifactsLoaders()</code> supplies both
+    loaders. To draw diff lines with another library, pass a component as
+    <code> renderDiff</code>. The block keeps the file headers and passes the
+    patch, both texts when known, and the layout.
+  </p>
+
+```tsx
+import {
+  Artifacts,
+  type ArtifactsProps,
+  type ArtifactsRenderDiffInput,
+} from "./components/kumo/artifacts/artifacts";
+
+function PlainDiff({ patch }: ArtifactsRenderDiffInput) {
+  return <pre className="overflow-x-auto p-3 font-mono text-xs">{patch}</pre>;
+}
+
+export function Repositories(props: ArtifactsProps) {
+  return <Artifacts {...props} renderDiff={PlainDiff} />;
+}
+```
+
+  <p>
+    <code>ArtifactsDiffList</code> and <code>ArtifactsDiff</code> in
+    <code> artifacts-diff.tsx</code> show diffs anywhere inside the block,
+    such as in your own layout. <code>.diff</code> and <code>.patch</code>
+    files preview with the same viewer.
+  </p>
+</ComponentSection>
+
 {/* Routing */}
 
 <ComponentSection>
@@ -221,7 +281,7 @@ async function repos(
   <p>
     The <code>location</code> value selects the current view. Use
     <code> null</code> for the list, <code>{'{ view: "create" }'}</code> for
-    creation or <code>{'{ repo, tab?, ref?, path?, file?, commit? }'}</code>
+    creation or <code>{'{ repo, tab?, ref?, path?, file?, commit?, base?, head?, compareMode? }'}</code>
     for a repository. Leave it out
     and the block keeps it. Pass <code>location</code> and
     <code> onLocationChange</code> to keep it in <code>useState</code>, a store,
@@ -462,6 +522,7 @@ export function readRepositories(
 | Copy and translations | `artifacts-labels.tsx` |
 | Author lookup, avatars and agent labels | `artifacts-authors.tsx` and `artifacts-commits.tsx` |
 | File previews and syntax highlighting | `artifacts-previews.tsx` and `artifacts-code.tsx` |
+| Diffs and the Compare tab | `artifacts-diff.tsx` and `artifacts-compare.tsx` |
 
 ### Your own layout
 
@@ -553,6 +614,7 @@ export function readRepositories(
 | `image` | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.ico`, `.bmp`, `.apng` | `url` | The image |
 | `csv` | `.csv`, `.tsv` | text | A Kumo Table, first 1,000 rows (up to 2 MiB) |
 | `json` | `.json`, `.jsonc`, `.geojson`, `.webmanifest` | text | A tree that folds; `.jsonc` comments and trailing commas are fine |
+| `diff` | `.diff`, `.patch` | text | Each changed file's diff, in the same viewer as commits. A file with no changes in it shows as code |
 | `pdf` | `.pdf` | `url` | The browser's PDF viewer, from bytes fetched and re-typed as PDF (up to 50 MiB) |
 | `audio` | `.mp3`, `.wav`, `.ogg`, `.oga`, `.m4a`, `.flac`, `.aac`, `.opus` | `url` | The browser's audio player |
 | `video` | `.mp4`, `.webm`, `.mov`, `.m4v`, `.ogv` | `url` | The browser's video player |
@@ -618,7 +680,6 @@ import {
 import { builtins, FilePreviews, previews } from "./components/kumo/artifacts/artifacts-previews";
 import { NotebookPreview } from "./notebook-preview";
 import { FontPreview } from "./font-preview";
-import { DiffPreview } from "./diff-preview";
 import { AnsiLogPreview } from "./ansi-preview";
 
 const MermaidPreview = lazy(() => import("./mermaid-preview"));
@@ -649,11 +710,6 @@ const recipes: readonly ArtifactsPreview[] = [
     match: { extensions: ["woff2", "woff", "ttf", "otf"] },
     needs: "url",
     render: (input) => <FontPreview {...input} />,
-  },
-  { id: "diff",
-    match: { extensions: ["diff", "patch"] },
-    label: "Diff",
-    render: (input) => <DiffPreview {...input} />,
   },
   { id: "log",
     match: { extensions: ["log"] },
@@ -819,36 +875,6 @@ export function FontPreview({ url }: ArtifactsPreviewInput) {
         ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789
       </p>
     </div>
-  );
-}
-```
-
-  <p>
-    <strong>Diffs and patches.</strong> No dependencies: each line is
-    coloured by its first character with Kumo's tint tokens.
-  </p>
-
-```tsx
-// diff-preview.tsx
-import type { ArtifactsPreviewInput } from "./components/kumo/artifacts/artifacts";
-
-function lineClass(line: string) {
-  if (/^(diff |index |\+\+\+ |--- )/.test(line)) return "font-semibold";
-  if (line.startsWith("@@")) return "bg-kumo-info-tint text-kumo-info";
-  if (line.startsWith("+")) return "bg-kumo-success-tint";
-  if (line.startsWith("-")) return "bg-kumo-danger-tint";
-  return "";
-}
-
-export function DiffPreview({ text }: ArtifactsPreviewInput) {
-  return (
-    <pre className="overflow-x-auto py-3 font-mono text-xs leading-5">
-      {text.split("\n").map((line, i) => (
-        <div key={i} className={`px-4 ${lineClass(line)}`}>
-          {line || " "}
-        </div>
-      ))}
-    </pre>
   );
 }
 ```

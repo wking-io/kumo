@@ -411,6 +411,45 @@ export function parseUnifiedPatch(patch: string): ParsedFileDiff[] {
   return files;
 }
 
+/**
+ * Writes one parsed or computed file diff back out as a `git diff` patch,
+ * the shape `ArtifactsDiffFile.patch` takes. `parseUnifiedPatch` reads it
+ * back unchanged.
+ */
+export function formatUnifiedPatch(diff: ParsedFileDiff): string {
+  const before = diff.oldPath ?? diff.path;
+  const after = diff.newPath ?? diff.path;
+  const out = [`diff --git a/${before} b/${after}`];
+  if (diff.status === "added")
+    out.push(`new file mode ${diff.newMode ?? "100644"}`);
+  else if (diff.status === "deleted") {
+    out.push(`deleted file mode ${diff.oldMode ?? "100644"}`);
+  } else if (diff.oldMode && diff.newMode && diff.oldMode !== diff.newMode) {
+    out.push(`old mode ${diff.oldMode}`, `new mode ${diff.newMode}`);
+  }
+  if (diff.status === "renamed") {
+    out.push(`rename from ${before}`, `rename to ${after}`);
+  }
+  const oldName = diff.oldPath === null ? "/dev/null" : `a/${before}`;
+  const newName = diff.newPath === null ? "/dev/null" : `b/${after}`;
+  if (diff.binary) {
+    out.push(`Binary files ${oldName} and ${newName} differ`);
+  } else if (diff.hunks.length) {
+    out.push(`--- ${oldName}`, `+++ ${newName}`);
+    for (const hunk of diff.hunks) {
+      out.push(hunkHeader(hunk));
+      for (const line of hunk.lines) {
+        out.push(
+          (line.type === "add" ? "+" : line.type === "del" ? "-" : " ") +
+            line.text,
+        );
+        if (line.noNewline) out.push("\\ No newline at end of file");
+      }
+    }
+  }
+  return out.join("\n") + "\n";
+}
+
 const EQUAL = 0;
 const DELETE = 1;
 const INSERT = 2;
@@ -747,6 +786,13 @@ function mergeRanges(ranges: DiffRange[], line: string): DiffRange[] {
   return merged;
 }
 
+/** The characters of tokens `from` to `to`, as one range. */
+const tokenSpan = (
+  offsets: Int32Array,
+  from: number,
+  to: number,
+): DiffRange[] => (to > from ? [[offsets[from]!, offsets[to]!]] : []);
+
 /**
  * Which words changed between a removed line and the added line paired with
  * it. Lines over `MAX_DIFF_LINE_LENGTH` get no ranges. When the changed
@@ -776,12 +822,10 @@ export function computeWordDiffRanges(
   }
   const offsetsA = tokenOffsets(a);
   const offsetsB = tokenOffsets(b);
-  const span = (offsets: Int32Array, from: number, to: number): DiffRange[] =>
-    to > from ? [[offsets[from]!, offsets[to]!]] : [];
   if ((endA - start) * (endB - start) > MAX_ALIGNMENT_COMPARISONS) {
     return {
-      oldRanges: span(offsetsA, start, endA),
-      newRanges: span(offsetsB, start, endB),
+      oldRanges: tokenSpan(offsetsA, start, endA),
+      newRanges: tokenSpan(offsetsB, start, endB),
     };
   }
   const ids = new Map<string, number>();
@@ -1063,6 +1107,8 @@ function buildRows(
     }
     if (block.length) pushBlock(block);
     previousOldEnd = oldFirst + hunk.oldLines - 1;
+    // Lines after this hunk are shifted by what it added and removed.
+    offset = newFirst + hunk.newLines - (oldFirst + hunk.oldLines);
   });
   if (canExpand && diff.hunks.length) {
     const oldTotal = oldLines ? oldLines.length : newLines!.length - offset;
@@ -1228,7 +1274,7 @@ function highlightChunk(highlight: Highlight, chunk: Chunk, lang: string) {
     const parts = html.slice(html.indexOf(">", open) + 1, close).split("\n");
     if (parts.length === total) return parts.slice(chunk.lead);
   }
-  return new Array<string | null>(chunk.count).fill(null);
+  return Array.from({ length: chunk.count }, () => null);
 }
 
 function scheduleIdle(run: (timeLeft: () => number) => void): () => void {
@@ -1695,6 +1741,10 @@ function DiffPlaceholder({ children }: { children: ReactNode }) {
   );
 }
 
+/** Stands in for the rows outside the window, at their height. */
+const spacer = (height: number) =>
+  height > 0 && <div aria-hidden style={{ height, contain: "strict" }} />;
+
 /**
  * The built-in diff lines for one file, and `DiffView`'s default: unified
  * or split rows, hunk expansion when both full texts are known, word
@@ -1872,8 +1922,6 @@ export function ArtifactsDiffLines(input: ArtifactsRenderDiffInput) {
   const name = baseName(path);
   const top = virtual ? offsets[first]! : 0;
   const bottom = virtual ? offsets[rows.length]! - offsets[last]! : 0;
-  const spacer = (height: number) =>
-    height > 0 && <div aria-hidden style={{ height, contain: "strict" }} />;
   return (
     <div data-artifacts-part="diff-lines">
       {approximate && <DiffNote>{labels.approximateDiffNote}</DiffNote>}
@@ -2418,6 +2466,13 @@ export const ArtifactsDiffList = forwardRef<
     [files],
   );
   const anyExpanded = expanded.size > 0;
+  // Loader stats cover only the files listed, so a truncated list never
+  // claims to be the whole change.
+  const fileCount = !truncated
+    ? labels.filesChanged(totals.filesChanged)
+    : omittedFiles
+      ? labels.filesChanged(files.length + omittedFiles)
+      : labels.filesChangedAtLeast(files.length);
 
   const cards = files.map((file) => {
     const open = expanded.has(file.path);
@@ -2458,9 +2513,7 @@ export const ArtifactsDiffList = forwardRef<
       className={cn("flex min-w-0 flex-col gap-3", className)}
     >
       <div className="flex flex-wrap items-center gap-3">
-        <span className="text-sm text-kumo-default">
-          {labels.filesChanged(totals.filesChanged)}
-        </span>
+        <span className="text-sm text-kumo-default">{fileCount}</span>
         <DiffStatsText
           additions={totals.additions}
           deletions={totals.deletions}
@@ -2496,3 +2549,59 @@ export const ArtifactsDiffList = forwardRef<
     </div>
   );
 });
+
+/**
+ * `ArtifactsDiffList` with the changed files listed beside it on wide
+ * screens: choosing one opens it and scrolls to it. The commit and compare
+ * views use it.
+ */
+export function ArtifactsDiffBrowser({
+  className,
+  ...list
+}: ArtifactsDiffListProps) {
+  const labels = useLabels();
+  const diffs = useRef<ArtifactsDiffListHandle>(null);
+  const nav = list.files.length > 1;
+  return (
+    <div
+      data-artifacts-part="diff-browser"
+      className={cn(
+        "min-w-0",
+        nav &&
+          "@min-[1024px]/artifacts:grid @min-[1024px]/artifacts:grid-cols-[15rem_minmax(0,1fr)] @min-[1024px]/artifacts:items-start @min-[1024px]/artifacts:gap-4",
+        className,
+      )}
+    >
+      {nav && (
+        <nav
+          aria-label={labels.changedFiles}
+          className="sticky top-3 hidden max-h-[calc(100dvh-4rem)] overflow-y-auto rounded-lg border border-kumo-hairline bg-kumo-base p-1 @min-[1024px]/artifacts:block"
+        >
+          <ul className="m-0 grid list-none gap-px p-0">
+            {list.files.map((file) => (
+              <li key={file.path}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  title={file.path}
+                  className="w-full min-w-0 justify-start"
+                  onClick={() => diffs.current?.scrollToPath(file.path)}
+                >
+                  <ArtifactsFileIcon path={file.path} />
+                  <span className="min-w-0 flex-1 truncate text-left font-mono text-xs font-normal">
+                    {baseName(file.path)}
+                  </span>
+                  <DiffStatsText
+                    additions={file.additions}
+                    deletions={file.deletions}
+                  />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
+      <ArtifactsDiffList ref={diffs} {...list} />
+    </div>
+  );
+}

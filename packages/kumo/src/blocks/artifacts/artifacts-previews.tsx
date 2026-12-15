@@ -16,6 +16,11 @@ import { Link } from "../../components/link";
 import { Table } from "../../components/table";
 import { cn } from "../../utils/cn";
 import { ArtifactsLink, useArtifactsView } from "./artifacts-context";
+import {
+  ArtifactsDiffList,
+  formatUnifiedPatch,
+  parseUnifiedPatch,
+} from "./artifacts-diff";
 import { useLabels, type ArtifactsLabels } from "./artifacts-labels";
 import {
   ArtifactsEmpty,
@@ -23,6 +28,7 @@ import {
   FOOTER_CLASSES,
 } from "./artifacts-shared";
 import type {
+  ArtifactsDiffFile,
   ArtifactsFile,
   ArtifactsLocation,
   ArtifactsPreview,
@@ -939,6 +945,44 @@ function JsonTree({ text, path, file }: ArtifactsPreviewInput) {
 }
 
 // =============================================================================
+// Diffs and patches: every file's changes, as in a commit
+// =============================================================================
+
+/** The last patch read, so the match test and the preview parse it once. */
+let lastPatch: { text: string; files: ArtifactsDiffFile[] } | null = null;
+
+/** A `.diff` or `.patch` file's changed files, in the shape the diff list takes. */
+function patchFiles(text: string): ArtifactsDiffFile[] {
+  if (lastPatch?.text === text) return lastPatch.files;
+  const seen = new Map<string, number>();
+  const files = parseUnifiedPatch(text).map((diff): ArtifactsDiffFile => {
+    // A patch series can change one file twice; the list needs unique paths.
+    const name = diff.path || "patch";
+    const times = (seen.get(name) ?? 0) + 1;
+    seen.set(name, times);
+    return {
+      path: times > 1 ? `${name} (${times})` : name,
+      ...(diff.status === "renamed" &&
+        diff.oldPath !== null && { oldPath: diff.oldPath }),
+      status: diff.status,
+      kind: diff.binary ? "binary" : "text",
+      additions: diff.additions,
+      deletions: diff.deletions,
+      patch: formatUnifiedPatch(diff),
+      oldMode: diff.oldMode,
+      newMode: diff.newMode,
+    };
+  });
+  lastPatch = { text, files };
+  return files;
+}
+
+function PatchPreview({ text }: ArtifactsPreviewInput) {
+  const files = useMemo(() => patchFiles(text), [text]);
+  return <ArtifactsDiffList files={files} className="p-4" />;
+}
+
+// =============================================================================
 // The built-ins, and merging `previews` over them
 // =============================================================================
 
@@ -990,6 +1034,18 @@ export const builtins = {
     match: { extensions: ["json", "jsonc", "geojson", "webmanifest"] },
     render: (input) => <JsonTree {...input} />,
   },
+  diff: {
+    id: "diff",
+    // A file with no hunks, such as headers only, shows as code instead.
+    match: {
+      extensions: ["diff", "patch"],
+      test: (file) =>
+        patchFiles(file.file.contents).some(
+          (diff) => diff.additions + diff.deletions > 0,
+        ),
+    },
+    render: (input) => <PatchPreview {...input} />,
+  },
   pdf: {
     id: "pdf",
     match: { extensions: ["pdf"] },
@@ -1030,6 +1086,7 @@ export const previews: readonly ArtifactsPreview[] = [
   builtins.image,
   builtins.csv,
   builtins.json,
+  builtins.diff,
   builtins.pdf,
   builtins.audio,
   builtins.video,

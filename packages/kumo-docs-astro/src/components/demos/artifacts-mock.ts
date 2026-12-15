@@ -9,6 +9,10 @@ import type {
   ArtifactsChangedFile,
   ArtifactsCommit,
   ArtifactsCommitDetail,
+  ArtifactsCommitDiff,
+  ArtifactsCompareArgs,
+  ArtifactsCompareDiff,
+  ArtifactsDiffFile,
   ArtifactsCreateRepoInput,
   ArtifactsFile,
   ArtifactsNewToken,
@@ -19,6 +23,10 @@ import type {
   ArtifactsToken,
   ArtifactsTreeEntry,
 } from "../kumo/artifacts/artifacts";
+import {
+  computeFileDiff,
+  formatUnifiedPatch,
+} from "../kumo/artifacts/artifacts-diff";
 
 // =============================================================================
 // People and agents
@@ -220,6 +228,57 @@ export function priceCart(items: CartItem[]) {
   const tax = Math.round(subtotal * 0.08);
   return { subtotal, tax, total: subtotal + tax };
 }
+`;
+
+/** The feature branch's pricing: tax by region, as in the sample patch. */
+const PRICING_REGION_TS = `export interface CartItem {
+  sku: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+const TAX_RATES: Record<string, number> = { US: 0.08, EU: 0.2, JP: 0.1 };
+
+/** Totals in cents, taxed at the region's rate. */
+export function priceCart(items: CartItem[], region = "US") {
+  const subtotal = items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+  const rate = TAX_RATES[region];
+  if (rate === undefined) throw new Error(\`No tax rate for \${region}\`);
+  const tax = Math.round(subtotal * rate);
+  return { subtotal, tax, total: subtotal + tax };
+}
+`;
+
+/** A \`git format-patch\` file, for the built-in diff preview. */
+const TAX_PATCH = `From 3f2a9c1d0b7e4a5f6c8d9e0f1a2b3c4d5e6f7a8b Mon Sep 17 00:00:00 2001
+From: workers-ai-agent <agent@example.com>
+Subject: [PATCH] Tax carts by region
+
+---
+ src/lib/pricing.ts | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/src/lib/pricing.ts b/src/lib/pricing.ts
+index 1a2b3c4..5d6e7f8 100644
+--- a/src/lib/pricing.ts
++++ b/src/lib/pricing.ts
+@@ -4,9 +4,13 @@ export interface CartItem {
+   unitPrice: number;
+ }
+ 
+-/** Totals in cents. Tax is a flat 8% until the tax service lands. */
+-export function priceCart(items: CartItem[]) {
++const TAX_RATES: Record<string, number> = { US: 0.08, EU: 0.2, JP: 0.1 };
++
++/** Totals in cents, taxed at the region's rate. */
++export function priceCart(items: CartItem[], region = "US") {
+   const subtotal = items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+-  const tax = Math.round(subtotal * 0.08);
++  const rate = TAX_RATES[region];
++  if (rate === undefined) throw new Error(\`No tax rate for \${region}\`);
++  const tax = Math.round(subtotal * rate);
+   return { subtotal, tax, total: subtotal + tax };
+ }
 `;
 
 const STRIPE_TS = `export async function createPaymentIntent(key: string, amount: number, currency: string) {
@@ -432,6 +491,7 @@ const CHECKOUT_MAIN: FileMap = {
   "assets/chime.wav": { binary: CHIME.size, url: CHIME.url },
   "assets/clip.webm": { binary: 4389, url: CLIP_WEBM },
   "public/receipt.html": RECEIPT_HTML,
+  "patches/tax-by-region.patch": TAX_PATCH,
   "docs/launch.todo":
     "[x] Cart and checkout routes\n[x] Stripe webhooks\n[ ] Refunds\n[ ] Load test at 10x traffic\n",
 };
@@ -439,6 +499,7 @@ const CHECKOUT_MAIN: FileMap = {
 const CHECKOUT_FEATURE: FileMap = {
   ...CHECKOUT_MAIN,
   "src/routes/webhooks.ts": WEBHOOKS_TS,
+  "src/lib/pricing.ts": PRICING_REGION_TS,
 };
 
 // =============================================================================
@@ -626,7 +687,8 @@ function seedRepos(): Record<string, Record<string, DemoRepo>> {
       {
         "notes.md":
           "# Run 193\n\nThe agent tried three fixes; the second one passed.\n",
-        "patch.diff": "--- a/src/lib/pricing.ts\n+++ b/src/lib/pricing.ts\n",
+        "patch.diff":
+          "--- a/src/lib/pricing.ts\n+++ b/src/lib/pricing.ts\n@@ -10,3 +10,3 @@\n   const subtotal = items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);\n-  const tax = subtotal * 0.08;\n+  const tax = Math.round(subtotal * 0.08);\n   return { subtotal, tax, total: subtotal + tax };\n",
       },
     ),
     "empty-repo": {
@@ -770,6 +832,66 @@ function touched(repo: DemoRepo, index: number): ArtifactsChangedFile[] {
         ? "added"
         : statuses[(index + n) % statuses.length],
   }));
+}
+
+/** The hash of a demo repository's commit, newest first from 0, for links into the demo. */
+export const demoCommitHash = (repo: string, index: number) =>
+  hashOf(`${repo}/${index}`);
+
+type FileValue = FileMap[string] | undefined;
+
+/** One file's change, with a real patch and both texts, as `commitDiff` and `compare` return it. */
+function diffFile(
+  path: string,
+  before: FileValue,
+  after: FileValue,
+): ArtifactsDiffFile | null {
+  if (before === after) return null;
+  const status =
+    before === undefined
+      ? "added"
+      : after === undefined
+        ? "deleted"
+        : "modified";
+  if (typeof before === "object" || typeof after === "object") {
+    return {
+      path,
+      status,
+      kind: "binary",
+      isBinary: true,
+      additions: 0,
+      deletions: 0,
+      patch: `diff --git a/${path} b/${path}\nBinary files ${before === undefined ? "/dev/null" : `a/${path}`} and ${after === undefined ? "/dev/null" : `b/${path}`} differ\n`,
+    };
+  }
+  const oldText = before ?? "";
+  const newText = after ?? "";
+  const diff = computeFileDiff(oldText, newText);
+  return {
+    path,
+    status,
+    kind: "text",
+    additions: diff.additions,
+    deletions: diff.deletions,
+    patch: formatUnifiedPatch({
+      ...diff,
+      path,
+      status,
+      oldPath: before === undefined ? null : path,
+      newPath: after === undefined ? null : path,
+    }),
+    ...(before !== undefined && { oldFile: { contents: oldText } }),
+    ...(after !== undefined && { newFile: { contents: newText } }),
+  };
+}
+
+/** A made-up earlier version of a text file: one line reworded, one missing. */
+function earlier(text: string, seed: number) {
+  const lines = text.split("\n");
+  const at = seed % Math.max(1, lines.length - 1);
+  lines[at] = lines[at]?.replace(/\w+/, "draft") ?? "";
+  lines.splice((at + 3) % Math.max(1, lines.length - 1), 1);
+  return lines.join("\n");
 }
 
 /**
@@ -962,6 +1084,82 @@ export function createDemoApi({
       if (index < 0)
         throw new Error(`404 Not Found: no commit ${hash.slice(0, 7)}.`);
       return { commit: found.commits[index], files: touched(found, index) };
+    },
+    commitDiff: async ({
+      namespace,
+      repo,
+      hash,
+    }: {
+      namespace: string;
+      repo: string;
+      hash: string;
+    }): Promise<ArtifactsCommitDiff> => {
+      await wait(400);
+      outage();
+      const found = repoNamed(repo, namespace);
+      const index = found.commits.findIndex((c) => c.hash === hash);
+      if (index < 0)
+        throw new Error(`404 Not Found: no commit ${hash.slice(0, 7)}.`);
+      const commit = found.commits[index];
+      const files = filesAt(found, "");
+      const parent = commit.parents?.[0];
+      return {
+        commit,
+        parent: parent ? { hash: parent } : null,
+        files: touched(found, index).flatMap(({ path, status }) => {
+          const now = files[path];
+          const was = typeof now === "string" ? earlier(now, index) : now;
+          const change =
+            status === "added"
+              ? diffFile(path, undefined, now)
+              : status === "deleted"
+                ? diffFile(path, now, undefined)
+                : diffFile(path, was, now);
+          return change ? [change] : [];
+        }),
+      };
+    },
+    compare: async ({
+      namespace,
+      repo,
+      base,
+      head,
+      mode = "branch",
+    }: ArtifactsCompareArgs): Promise<ArtifactsCompareDiff> => {
+      await wait(400);
+      outage();
+      const found = repoNamed(repo, namespace);
+      if (!found.commits.length) {
+        // As the SDK does for a repository with no commits.
+        throw Object.assign(new Error("Nothing to compare"), {
+          code: "NOT_FOUND",
+        });
+      }
+      const before = filesAt(found, base);
+      const after = filesAt(found, head);
+      const files = [
+        ...new Set([...Object.keys(before), ...Object.keys(after)]),
+      ]
+        .toSorted()
+        .flatMap((path) => diffFile(path, before[path], after[path]) ?? []);
+      const log = found.commits;
+      const tip = (ref: string) =>
+        log.find((c) => c.hash === ref) ?? {
+          ...log[0],
+          hash: ref ? hashOf(`${repo}@${ref}`) : log[0].hash,
+        };
+      // Made up: a branch that differs is two commits ahead of the base.
+      const ahead = files.length ? log.slice(0, 2).toReversed() : [];
+      return {
+        base: tip(base),
+        head: tip(head),
+        files,
+        ...(mode === "branch" && {
+          mergeBase: log[2] ?? log[0],
+          baseTip: tip(base),
+          commits: ahead,
+        }),
+      };
     },
     tokens: async ({
       namespace,

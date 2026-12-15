@@ -48,7 +48,12 @@ export function ArtifactsLayout({ repository }: { repository?: ReactNode }) {
 export type * from "./artifacts-types";
 export { formatLocation, parseLocation } from "./artifacts-utils";
 export {
+  ArtifactsCompare,
+  type ArtifactsCompareProps,
+} from "./artifacts-compare";
+export {
   ArtifactsDiff,
+  ArtifactsDiffBrowser,
   ArtifactsDiffList,
   DiffView,
   type ArtifactsDiffListHandle,

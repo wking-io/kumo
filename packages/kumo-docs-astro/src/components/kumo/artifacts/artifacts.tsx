@@ -1,16 +1,23 @@
 import type { ReactNode } from "react";
 import { cn } from "@cloudflare/kumo";
 import { ArtifactsProvider, useArtifactsView } from "./artifacts-context";
+import { DiffView } from "./artifacts-diff";
 import { ArtifactsRepoBrowser } from "./artifacts-repo-browser";
 import { ArtifactsRepoList } from "./artifacts-repo-list";
 import type { ArtifactsProps } from "./artifacts-types";
 
 /** Browse repositories with a set of async loaders. Supply action callbacks to enable writes. */
 export function Artifacts(props: ArtifactsProps) {
-  return (
+  const block = (
     <ArtifactsProvider props={props}>
       <ArtifactsLayout />
     </ArtifactsProvider>
+  );
+  // Without `renderDiff`, an outer `DiffView` provider still applies.
+  return props.renderDiff ? (
+    <DiffView.Provider value={props.renderDiff}>{block}</DiffView.Provider>
+  ) : (
+    block
   );
 }
 
@@ -40,3 +47,16 @@ export function ArtifactsLayout({ repository }: { repository?: ReactNode }) {
 
 export type * from "./artifacts-types";
 export { formatLocation, parseLocation } from "./artifacts-utils";
+export {
+  ArtifactsCompare,
+  type ArtifactsCompareProps,
+} from "./artifacts-compare";
+export {
+  ArtifactsDiff,
+  ArtifactsDiffBrowser,
+  ArtifactsDiffList,
+  DiffView,
+  type ArtifactsDiffListHandle,
+  type ArtifactsDiffListProps,
+  type ArtifactsDiffProps,
+} from "./artifacts-diff";

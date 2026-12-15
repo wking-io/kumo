@@ -227,8 +227,12 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   firstCommit: "first commit",
   filesChanged: (count: number) =>
     `${count.toLocaleString()} file${count === 1 ? "" : "s"} changed`,
+  /** The count when limits left out an unknown number of files. */
+  filesChangedAtLeast: (count: number) =>
+    `${count.toLocaleString()}+ files changed`,
   noFilesChanged: "This commit changed no files.",
   tooManyFilesChanged: "Too many changed files to list here",
+  changedFiles: "Changed files",
   fileStatus: {
     added: "Added",
     modified: "Modified",
@@ -277,12 +281,18 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   compareBase: "Base",
   compareHead: "Compare",
   compareSwap: "Swap base and compare",
+  compareModeLabel: "What to compare",
   compareModeBranch: "Since they diverged",
   compareModeCommit: "Direct",
   compareFailed: "Couldn’t compare these revisions",
   compareEmpty: "Nothing to compare",
   compareEmptyHint:
     "These revisions are identical. Choose a different branch, tag or commit.",
+  compareNothingHint:
+    "Push commits to a branch, then compare it with another branch, tag or commit.",
+  compareFiles: "Files changed",
+  compareCommits: "Commits",
+  compareViews: "Changes",
   commitsAhead: (count: number) =>
     `${count.toLocaleString("en-US")} commit${count === 1 ? "" : "s"}`,
 

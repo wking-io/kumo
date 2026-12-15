@@ -89,6 +89,57 @@ type Detail = {
   parent: { hash: string } | null;
   readonly files?: readonly ChangedFile[];
   parentMissing?: boolean;
+  truncated?: boolean;
+  omittedFiles?: number;
+};
+type DiffContents = {
+  readonly contents: string;
+  readonly name?: string;
+  readonly cacheKey?: string;
+  readonly lang?: string;
+};
+type DiffFile = {
+  path: string;
+  oldPath?: string;
+  status: "added" | "modified" | "deleted" | "renamed";
+  kind: "text" | "binary" | "too_large";
+  additions: number;
+  deletions: number;
+  patch: string;
+  oldFile?: DiffContents;
+  newFile?: DiffContents;
+  oldHash?: string | null;
+  newHash?: string | null;
+  oldMode?: string | null;
+  newMode?: string | null;
+  isBinary?: boolean;
+  approximate?: boolean;
+};
+type DiffStats = { filesChanged: number; additions: number; deletions: number };
+type CommitDiff = {
+  commit: Commit;
+  parent: Commit | null;
+  parentMissing?: boolean;
+  files: readonly DiffFile[];
+  truncated?: boolean;
+  omittedFiles?: number;
+  stats?: DiffStats;
+};
+type CompareArgs = Target & {
+  base: string;
+  head: string;
+  mode?: "branch" | "commit" | undefined;
+};
+type Compare = {
+  base: Commit;
+  head: Commit;
+  files: readonly DiffFile[];
+  mergeBase?: Commit;
+  baseTip?: Commit;
+  commits?: readonly Commit[];
+  truncated?: boolean;
+  omittedFiles?: number;
+  stats?: DiffStats;
 };
 
 export interface ArtifactsLoaders {
@@ -103,6 +154,8 @@ export interface ArtifactsLoaders {
   paths: Load<Revision, readonly string[]>;
   commits: Load<Revision & Paging, Page<Commit>>;
   commit: Load<Target & { hash: string }, Detail>;
+  commitDiff: Load<Target & { hash: string }, CommitDiff>;
+  compare: Load<CompareArgs, Compare>;
 }
 
 // Exported from `@cloudflare/artifacts/react`.

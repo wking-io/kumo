@@ -165,19 +165,36 @@ export function useCurrentRef(): string {
   return useArtifactsView().repoState.currentRef;
 }
 
-/** Shared ref-choice state and navigation action for desktop and phone pickers. */
-export function useRefChoices(query: string) {
+/**
+ * Shared ref-choice state and navigation action for desktop and phone
+ * pickers. Pass `ref` and `onPick` to pick another revision than the open
+ * one, such as a side of Compare; `onPick` gets `""` for the default branch.
+ */
+export function useRefChoices(
+  query: string,
+  {
+    ref,
+    onPick,
+  }: {
+    ref?: string | undefined;
+    onPick?: ((ref: string) => void) | undefined;
+  } = {},
+) {
   const { queries, location, labels, navigate } = useArtifactsView();
   const model = buildRefChoices({
     refs: queries.refs?.data,
     repo: queries.repo?.data,
-    ref: location?.ref,
+    ref: ref ?? location?.ref,
     query,
     labels,
   });
 
   const pick = (next: string): boolean => {
     if (!location || !next || next === model.current) return false;
+    if (onPick) {
+      onPick(refForLocation(next, model.defaultBranch));
+      return true;
+    }
     navigate(
       {
         repo: location.repo,

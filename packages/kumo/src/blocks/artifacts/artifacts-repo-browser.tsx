@@ -7,6 +7,7 @@ import {
   FolderIcon,
   GitBranchIcon,
   GitCommitIcon,
+  GitDiffIcon,
   LockSimpleIcon,
 } from "@phosphor-icons/react";
 import {
@@ -33,6 +34,7 @@ import { ArtifactsFileIcon } from "./artifacts-file-icon";
 import { useLinkComponent } from "../../utils/link-provider";
 import { ArtifactsCloneButton, ArtifactsRepoMenu } from "./artifacts-actions";
 import { ArtifactsCommits, ArtifactsCommitView } from "./artifacts-commits";
+import { ArtifactsCompare } from "./artifacts-compare";
 import {
   ArtifactsLink,
   useArtifactsView,
@@ -97,14 +99,15 @@ export interface ArtifactsRepoBrowserProps {
 
 /**
  * The view for the current place in a repository: Files, a file, the
- * finder, Commits, one commit, or Tokens. Use it in your own layout instead
- * of copying the switch.
+ * finder, Commits, one commit, Compare, or Tokens. Use it in your own layout
+ * instead of copying the switch.
  */
 export function ArtifactsRepoContent() {
   const { queries, location, finderOpen, repoState, hasFileSidebar } =
     useArtifactsView();
   if (!location) return null;
   if (location.tab === "tokens") return <ArtifactsTokens />;
+  if (location.tab === "compare") return <ArtifactsCompare />;
   if (location.tab === "commits") {
     return location.commit ? <ArtifactsCommitView /> : <ArtifactsCommits />;
   }
@@ -566,16 +569,24 @@ export function ArtifactsRepoHeader({
 }
 
 // =============================================================================
-// RepoTabs: Files, Commits, Tokens
+// RepoTabs: Files, Commits, Compare, Tokens
 // =============================================================================
 
 /**
- * Files, Commits and Tokens (when the root has `tokens`), as Kumo
- * underline tabs. With `getHref` each tab is a link.
+ * Files, Commits, Compare (when the root has `compare`) and Tokens (when it
+ * has `tokens`), as Kumo underline tabs. With `getHref` each tab is a link.
  */
 export function ArtifactsRepoTabs({ className }: { className?: string }) {
-  const { location, navigate, hrefFor, withNamespace, place, props, labels } =
-    useArtifactsView();
+  const {
+    location,
+    navigate,
+    hrefFor,
+    withNamespace,
+    place,
+    props,
+    labels,
+    hasCompare,
+  } = useArtifactsView();
   const LinkComponent = useLinkComponent();
   if (!location) return null;
 
@@ -589,6 +600,9 @@ export function ArtifactsRepoTabs({ className }: { className?: string }) {
     label: labels.commits,
     icon: GitCommitIcon,
   });
+  if (hasCompare) {
+    items.push({ value: "compare", label: labels.compare, icon: GitDiffIcon });
+  }
   if (props.tokens) {
     items.push({ value: "tokens", label: labels.tokens, icon: LockSimpleIcon });
   }
@@ -600,10 +614,19 @@ export function ArtifactsRepoTabs({ className }: { className?: string }) {
   const routerOwnsClicks =
     props.location !== undefined && props.onLocationChange === undefined;
 
+  // Compare starts with the open branch against the default branch.
   const target = (tab: ArtifactsTab) => ({
     repo: location.repo,
     ref: location.ref,
     tab,
+    ...(tab === "compare" &&
+      location.tab !== "compare" && { head: location.ref }),
+    ...(tab === "compare" &&
+      location.tab === "compare" && {
+        base: location.base,
+        head: location.head,
+        compareMode: location.compareMode,
+      }),
   });
 
   return (
@@ -869,6 +892,9 @@ export function ArtifactsRefPicker({
   compact = false,
   open: popupOpen,
   onOpenChange,
+  value: selected,
+  onValueChange,
+  label,
 }: {
   className?: string;
   /** Collapse to an icon beside the file controls on narrow desktops. */
@@ -876,12 +902,19 @@ export function ArtifactsRefPicker({
   /** Whether the list is open. Pair with `onOpenChange`. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** The selected revision instead of `location.ref`. `""` is the default branch. */
+  value?: string | undefined;
+  /** Called with the picked revision instead of opening it. */
+  onValueChange?: ((ref: string) => void) | undefined;
+  /** The trigger's accessible name. Default `labels.branchOrTag`. */
+  label?: string | undefined;
 }) {
   const { location, labels } = useArtifactsView();
   const [query, setQuery] = useState("");
   const { current, currentChoice, groups, pick, refsError, refetchRefs } =
-    useRefChoices(query);
+    useRefChoices(query, { ref: selected, onPick: onValueChange });
   if (!location) return null;
+  const name = label ?? labels.branchOrTag;
 
   return (
     <div className={cn("min-w-0", compact ? "w-fit" : "w-44", className)}>
@@ -914,12 +947,8 @@ export function ArtifactsRefPicker({
             render={
               <button
                 type="button"
-                aria-label={labels.branchOrTag}
-                title={
-                  current
-                    ? labels.refButton(refLabel(current))
-                    : labels.branchOrTag
-                }
+                aria-label={name}
+                title={current ? labels.refButton(refLabel(current)) : name}
               />
             }
           >
