@@ -25,12 +25,13 @@ import {
   findPaths,
   isAccessDenied,
   isSizeLimitError,
+  matchPositions,
   quotaErrorMessage,
 } from "./artifacts-utils";
 import { cn } from "../../utils/cn";
 import type { ArtifactsLoadedList, ArtifactsResource } from "./artifacts-data";
 import { useLabels } from "./artifacts-labels";
-import type { ArtifactsError } from "./artifacts-types";
+import type { ArtifactsError, ArtifactsTreeEntry } from "./artifacts-types";
 
 // Many rows can share a single observer. Only overflowing names need measuring.
 const labelUpdates = new WeakMap<Element, () => void>();
@@ -90,12 +91,62 @@ function shortenFilename(text: Text, space: number) {
   return name.slice(0, starts[left]) + "…" + name.slice(tail);
 }
 
+/** Keep the measured text intact. Paint matches only on the visible label. */
+export function MatchedText({
+  text,
+  query,
+  filename = false,
+  short,
+}: {
+  text: string;
+  query: string;
+  filename?: boolean;
+  short?: string;
+}) {
+  if (!query.trim()) return short || text;
+  const positions = matchPositions(text, query, filename);
+  const visible = short || text;
+  const split = short ? short.indexOf("…") : -1;
+  const parts: ReactNode[] = [];
+  let start = 0,
+    marked = false;
+  for (let i = 0; i <= visible.length; i++) {
+    const index =
+      split < 0 || i < split
+        ? i
+        : i === split
+          ? -1
+          : i + text.length - visible.length;
+    const next = positions.has(index);
+    if (next !== marked || i === visible.length) {
+      const segment = visible.slice(start, i);
+      parts.push(
+        marked ? (
+          <mark
+            key={start}
+            className="rounded-xs bg-kumo-warning-tint text-kumo-strong underline decoration-kumo-brand underline-offset-2"
+          >
+            {segment}
+          </mark>
+        ) : (
+          segment
+        ),
+      );
+      start = i;
+      marked = next;
+    }
+  }
+  return <>{parts}</>;
+}
+
 /** A filename with a single middle ellipsis. The full text remains accessible. */
 export function ArtifactsFileLabel({
   name,
+  query = "",
   className,
 }: {
   name: string;
+  query?: string;
   className?: string;
 }) {
   const box = useRef<HTMLSpanElement>(null);
@@ -153,7 +204,10 @@ export function ArtifactsFileLabel({
     >
       <span
         ref={full}
-        className={cn("me-auto w-max shrink-0", short && "opacity-0")}
+        className={cn(
+          "me-auto w-max shrink-0",
+          (short || query) && "opacity-0",
+        )}
       >
         {name}
       </span>
@@ -162,13 +216,13 @@ export function ArtifactsFileLabel({
         aria-hidden
         className="invisible absolute top-0 left-0 w-max after:content-['…']"
       />
-      {short && (
+      {(short || query) && (
         <span
           aria-hidden
-          data-artifacts-part="short-filename"
+          data-artifacts-part={short ? "short-filename" : "matched-filename"}
           className="pointer-events-none absolute inset-y-0 right-0 w-max min-w-full text-left select-none"
         >
-          {short}
+          <MatchedText text={name} short={short} query={query} filename />
         </span>
       )}
     </span>
@@ -657,6 +711,165 @@ export function onRowKeyDown(event: KeyboardEvent<HTMLElement>) {
   rows[next]?.focus();
 }
 
+/** A flat directory keeps the same scroll container as its breadcrumbs,
+ * recent files and README. Measure a real row so the phone and desktop
+ * variants can share windowing without hard-coding font or target sizes. */
+export function DirectoryRows({
+  entries,
+  render,
+  className,
+  current,
+}: {
+  entries: readonly ArtifactsTreeEntry[];
+  render: (entry: ArtifactsTreeEntry) => ReactNode;
+  className: string;
+  current?: string | undefined;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  const [range, setRange] = useState({ start: 0, end: 48, height: 0 });
+  const [focus, setFocus] = useState(-1);
+  const jump = useRef(-1);
+  const count = entries.length;
+  const windowed = count > 80;
+  useLayoutEffect(() => {
+    if (!windowed) return undefined;
+    const el = list.current!;
+    const container = el.closest<HTMLElement>("[data-directory-scroll]")!;
+    const pane =
+      getComputedStyle(container).overflowY === "visible" ? null : container;
+    const scroller = pane ?? window;
+    function sync() {
+      const height = el.querySelector<HTMLElement>(":scope > li")?.offsetHeight;
+      if (!height) return;
+      const offset = pane
+        ? pane.scrollTop - el.offsetTop
+        : -el.getBoundingClientRect().top;
+      const size = pane?.clientHeight ?? window.innerHeight;
+      const start = Math.min(
+        count - 1,
+        Math.max(0, Math.floor(offset / height) - 8),
+      );
+      const end = Math.min(count, start + Math.ceil(size / height) + 17);
+      setRange((prev) =>
+        prev.start === start && prev.end === end && prev.height === height
+          ? prev
+          : { start, end, height },
+      );
+    }
+    sync();
+    scroller.addEventListener("scroll", sync, { passive: true });
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(sync)
+        : undefined;
+    observer?.observe(container);
+    observer?.observe(el);
+    return () => {
+      scroller.removeEventListener("scroll", sync);
+      observer?.disconnect();
+    };
+  }, [count, windowed]);
+  // The sheet can animate and resize after opening. Reveal a selection
+  // only once so a later measurement never undoes a user's scroll.
+  const revealed = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (
+      !windowed ||
+      !range.height ||
+      current === undefined ||
+      revealed.current === current
+    )
+      return;
+    const el = list.current!;
+    const pane = el.closest<HTMLElement>("[data-directory-scroll]")!;
+    const index = entries.findIndex((e) => e.name === current);
+    if (index < 0) return;
+    revealed.current = current;
+    const top = el.offsetTop + index * range.height;
+    if (top + range.height > pane.clientHeight)
+      pane.scrollTop = top - pane.clientHeight / 3;
+  }, [current, entries, windowed, range.height]);
+  useLayoutEffect(() => {
+    if (jump.current === -1) return;
+    const node = list.current?.querySelector<HTMLElement>(
+      `[data-index="${jump.current}"] [data-artifacts-row]`,
+    );
+    jump.current = -1;
+    node?.focus();
+  }, [focus]);
+  const indices: number[] = [];
+  for (
+    let i = windowed ? Math.min(range.start, count - 1) : 0;
+    i < (windowed ? Math.min(count, range.end) : count);
+    i++
+  )
+    indices.push(i);
+  if (windowed && focus >= 0 && focus < count && !indices.includes(focus)) {
+    if (focus < range.start) indices.unshift(focus);
+    else indices.push(focus);
+  }
+  const size = windowed ? range.height : 0;
+  return (
+    <ul
+      ref={list}
+      data-artifacts-rows=""
+      className={className}
+      style={
+        size
+          ? {
+              paddingTop: indices[0]! * size,
+              paddingBottom: (count - 1 - indices.at(-1)!) * size,
+            }
+          : undefined
+      }
+      onFocusCapture={(event) => {
+        if (!windowed) return;
+        const row = (event.target as HTMLElement).closest<HTMLElement>(
+          "[data-index]",
+        );
+        if (row) setFocus(Number(row.dataset.index));
+      }}
+      onKeyDownCapture={(event) => {
+        if (
+          !windowed ||
+          !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)
+        )
+          return;
+        const row = (event.target as HTMLElement).closest<HTMLElement>(
+          "[data-index]",
+        );
+        if (!row) return;
+        const i = Number(row.dataset.index);
+        const step = event.key === "ArrowUp" || event.key === "End" ? -1 : 1;
+        let dest =
+          event.key === "Home" ? 0 : event.key === "End" ? count - 1 : i + step;
+        while (entries[dest]?.type === "gitlink") dest += step;
+        if (!entries[dest] || dest === i) return;
+        event.stopPropagation();
+        event.preventDefault();
+        jump.current = dest;
+        setFocus(dest);
+      }}
+    >
+      {indices.map((i, n) => {
+        const entry = entries[i]!;
+        const gap = n ? i - indices[n - 1]! - 1 : 0;
+        return (
+          <li
+            key={entry.name}
+            data-index={i}
+            aria-posinset={i + 1}
+            aria-setsize={count}
+            style={gap ? { marginTop: gap * size } : undefined}
+          >
+            {render(entry)}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /** A `<ul>` of rows; the last row drops its divider. */
 export const LIST_CLASSES = "m-0 list-none p-0 [&>li:last-child>*]:border-b-0";
 
@@ -781,7 +994,9 @@ export function ArtifactsSearchMorph({
   disabled?: boolean;
   /** Keys in the field other than Escape. */
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
-  triggerProps?: Record<`data-${string}`, string>;
+  triggerProps?: Record<`data-${string}`, string> & {
+    "aria-keyshortcuts"?: string;
+  };
   inputProps?: Record<`data-${string}`, string>;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -929,6 +1144,7 @@ export function ArtifactsFileListRetry({
 /** Both pickers page through the same ranking, including matches past the first 50. */
 export function ArtifactsMatches({
   paths,
+  recent,
   query,
   row,
   listRef,
@@ -938,6 +1154,7 @@ export function ArtifactsMatches({
   onKeepSearching,
 }: {
   paths: readonly string[] | undefined;
+  recent: readonly string[];
   query: string;
   row: (path: string) => ReactNode;
   listRef?: Ref<HTMLUListElement>;
@@ -947,7 +1164,10 @@ export function ArtifactsMatches({
   onKeepSearching?: (() => void) | undefined;
 }) {
   const labels = useLabels();
-  const matches = useMemo(() => findPaths(paths ?? [], query), [paths, query]);
+  const matches = useMemo(
+    () => findPaths(paths ?? [], query, recent),
+    [paths, query, recent],
+  );
   const [limit, setLimit] = useState(50);
   if (!matches.length) {
     if (!complete) {

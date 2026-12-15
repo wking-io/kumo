@@ -9,19 +9,24 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent,
+  useCallback,
+  useLayoutEffect,
 } from "react";
 import {
+  FileTree,
+  indexFileTree,
   Button,
   LayerDialog,
   Toast,
   useKumoToastManager,
   cn,
+  type FileTreeHandle,
 } from "@cloudflare/kumo";
 import { ArtifactsFileIcon } from "./artifacts-file-icon";
 import {
   ArtifactsLink,
   useArtifactsView,
+  useArtifacts,
   useFileIndex,
   useDirectory,
   useFileSearch,
@@ -33,6 +38,8 @@ import {
   ArtifactsFileLabel,
   ArtifactsFileListRetry,
   ArtifactsMatches,
+  DirectoryRows,
+  MatchedText,
   ArtifactsSheetGroup,
   ArtifactsSheetSearch,
   ArtifactsSkeletonText,
@@ -43,50 +50,23 @@ import {
 } from "./artifacts-shared";
 import {
   baseName,
+  findPaths,
   isSizeLimitError,
   joinPath,
   parentPath,
   refLabel,
 } from "./artifacts-utils";
 
-/** `a/b/c.ts` → `["a", "a/b"]`: the folders to open so `c.ts` shows. */
-function ancestorsOf(path: string | null | undefined) {
-  if (!path) return [];
-  const parts = path.split("/").slice(0, -1);
-  return parts.map((_, index) => parts.slice(0, index + 1).join("/"));
+const byName = new Intl.Collator(undefined, { numeric: true });
+function folderEntries(entries: readonly ArtifactsTreeEntry[] = []) {
+  return entries
+    .filter((e) => e.type !== "gitlink")
+    .sort(
+      (a, b) =>
+        Number(b.type === "tree") - Number(a.type === "tree") ||
+        byName.compare(a.name, b.name),
+    );
 }
-
-const byName = (a: string, b: string) =>
-  a.localeCompare(b, undefined, { numeric: true });
-
-/** Entries one folder shows before "Show all", like the folder view. */
-const MAX_TREE_ENTRIES = 1000;
-
-/** The desktop tree and mobile sheet show the same sorted, capped rows. */
-function folderEntries(
-  entries: readonly ArtifactsTreeEntry[] = [],
-  all = false,
-) {
-  const folders: string[] = [];
-  const files: string[] = [];
-  for (const entry of entries) {
-    if (entry.type === "tree") folders.push(entry.name);
-    else if (entry.type !== "gitlink") files.push(entry.name);
-  }
-  folders.sort(byName);
-  files.sort(byName);
-  const total = folders.length + files.length;
-  if (all) return { folders, files, total, extra: 0 };
-  return {
-    total,
-    folders: folders.slice(0, MAX_TREE_ENTRIES),
-    files: files.slice(0, Math.max(0, MAX_TREE_ENTRIES - folders.length)),
-    extra: folders.length + files.length - MAX_TREE_ENTRIES,
-  };
-}
-
-const TREE_ROW_CLASSES =
-  "flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md py-1 pr-2 text-left text-sm text-kumo-default no-underline hover:bg-kumo-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-brand data-current:bg-kumo-tint data-current:font-medium data-shown:bg-kumo-tint data-shown:font-medium";
 
 // A failed index and any failed folders share a single local viewport.
 // Register once per failure so dismissing it survives unrelated tree updates.
@@ -224,214 +204,186 @@ export interface ArtifactsFileTreeProps {
   current?: string | undefined;
 }
 
-/**
- * Every file at the current ref as a tree, for moving between files. The
- * open file's folders start open and it is marked current.
- * Up and Down move between rows, Right opens a
- * folder and Left closes it.
- */
+/** The desktop tree shares its index, loading and retry state with the phone sheet. */
 export function ArtifactsFileTree({
   current,
   className,
 }: ArtifactsFileTreeProps) {
-  const { location, labels, sidebarOpen } = useArtifactsView();
-  const pathIndex = useFileIndex(sidebarOpen);
-  const paths = pathIndex?.data;
-  const file = current ?? location?.file;
-  // The open file's folders, or the open folder and its parents.
-  const reveal = file ?? (location?.path ? `${location.path}/` : null);
-  const [open, setOpen] = useState(() => new Set(ancestorsOf(reveal)));
-  // A file opened elsewhere (Find a file, a link) opens its folders too.
-  const [shown, setShown] = useState(reveal);
-  if (reveal !== shown) {
-    setShown(reveal);
-    setOpen((was) => new Set([...was, ...ancestorsOf(reveal)]));
-  }
+  const { location, labels, sidebarOpen, props } = useArtifactsView();
+  const paths = useFileIndex(sidebarOpen);
   if (!location) return null;
-  const toggle = (path: string, next = !open.has(path)) =>
-    setOpen((was) => {
-      const set = new Set(was);
-      if (next) set.add(path);
-      else set.delete(path);
-      return set;
-    });
-
-  // Keep at least 100px for filenames in the 256px sidebar. Deep trees
-  // use smaller steps so parent and child rows still line up by depth.
-  let step = 14;
-  for (const path of open) step = Math.min(step, 84 / path.split("/").length);
   return (
     <nav
       aria-label={labels.files}
       data-artifacts-part="file-tree"
-      aria-busy={(!paths && !pathIndex?.error) || undefined}
+      aria-busy={(!paths?.data && !paths?.error) || undefined}
       className={cn(
         "relative flex min-h-0 flex-col overflow-hidden",
         className,
       )}
     >
       <Toast.Provider timeout={0} limit={1}>
-        <ul
-          className="relative m-0 min-h-0 flex-1 [scrollbar-width:thin] list-none overflow-auto overscroll-contain p-1.5"
-          data-artifacts-rows=""
-        >
-          <TreeLevel
-            base=""
-            depth={0}
-            open={open}
-            toggle={toggle}
-            current={current}
-            step={step}
-          />
-        </ul>
+        {props.filterTreeOnSearch && paths?.data ? (
+          <FilteredTree current={current} paths={paths.data} />
+        ) : (
+          <RepositoryTree key={location.ref} current={current} />
+        )}
         <FileTreeToasts />
       </Toast.Provider>
     </nav>
   );
 }
 
-/** A deep selection may mount after several independent directory requests. */
-function revealRow(row: HTMLLIElement | null) {
-  const box = row?.closest("[data-artifacts-rows]");
-  if (!row || !box) return;
-  if (
-    row.offsetTop < box.scrollTop ||
-    row.offsetTop + row.offsetHeight > box.scrollTop + box.clientHeight
-  ) {
-    box.scrollTop = Math.max(0, row.offsetTop - box.clientHeight / 3);
-  }
-}
-
-function TreeLevel(state: {
-  base: string;
-  depth: number;
-  open: ReadonlySet<string>;
-  toggle: (path: string, next?: boolean) => void;
+// Only opt-in trees subscribe to keystrokes. Keep the original tree mounted
+// so closing the filter restores its expansion and scroll position.
+function FilteredTree({
+  paths,
+  current,
+}: {
+  paths: readonly string[];
   current: string | undefined;
-  step: number;
 }) {
-  const { base, depth, open, toggle, current, step } = state;
-  const { location, labels, sidebarOpen, queries } = useArtifactsView();
-  const [expandedFolder, setExpandedFolder] = useState<string>();
-  const folder = useDirectory(base, sidebarOpen);
-  const indent = (n: number) => ({ paddingLeft: 8 + n * step });
-  if (!location) return null;
-  if (!folder?.data) {
-    if (folder?.error) {
-      if (folder === queries.tree) return null;
-      return (
-        <FileListError
-          title={base ? labels.openFolderFailed(base) : labels.listFilesFailed}
-          resource={folder}
-        />
-      );
-    }
-    if (queries.paths?.error && !folder) return null;
-    return (
-      <li aria-hidden className="grid">
-        {SKELETON_WIDTHS.slice(0, depth ? 2 : 8).map((width, index) => (
-          <div key={index} className="py-1 pr-2" style={indent(depth)}>
-            <ArtifactsSkeletonText width={width} delay={index * 0.08} />
-          </div>
-        ))}
-      </li>
-    );
-  }
-  const { folders, files, extra, total } = folderEntries(
-    folder.data,
-    expandedFolder === base,
+  const { finderQuery, location } = useArtifacts();
+  const query = finderQuery.trim();
+  const matches = useMemo(
+    () => (query ? indexFileTree(findPaths(paths, query)) : null),
+    [paths, query],
   );
   return (
     <>
-      {folders.map((name) => {
-        const path = base ? `${base}/${name}` : name;
-        const expanded = open.has(path);
-        return (
-          <li key={`d:${name}`}>
-            <button
-              type="button"
-              data-artifacts-row=""
-              aria-expanded={expanded}
-              className={TREE_ROW_CLASSES}
-              style={indent(depth)}
-              onClick={() => toggle(path)}
-              onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
-                if (event.key === "ArrowRight" && !expanded) {
-                  event.preventDefault();
-                  toggle(path, true);
-                } else if (event.key === "ArrowLeft" && expanded) {
-                  event.preventDefault();
-                  toggle(path, false);
-                } else {
-                  onRowKeyDown(event);
-                }
-              }}
-            >
-              <CaretRightIcon
-                className={cn(
-                  "size-3 shrink-0 text-kumo-subtle transition-transform motion-reduce:transition-none",
-                  expanded && "rotate-90",
-                )}
-              />
-              <FolderIcon
-                weight="fill"
-                className="size-4 shrink-0 text-kumo-brand"
-              />
-              <span className="truncate">{name}</span>
-            </button>
-            {expanded && (
-              <ul className="m-0 list-none p-0">
-                <TreeLevel {...state} base={path} depth={depth + 1} />
-              </ul>
-            )}
-          </li>
-        );
-      })}
-      {files.map((name) => {
-        const path = base ? `${base}/${name}` : name;
-        return (
-          <li
-            key={`f:${name}`}
-            ref={
-              sidebarOpen && path === (current ?? location.file)
-                ? revealRow
-                : undefined
-            }
-          >
-            <ArtifactsLink
-              to={{ repo: location.repo, ref: location.ref, file: path }}
-              // Focus stays here, so the next file is one key away.
-              focus={false}
-              data-shown={
-                current !== undefined && path === current ? "" : undefined
-              }
-              data-artifacts-row=""
-              onKeyDown={onRowKeyDown}
-              className={TREE_ROW_CLASSES}
-              style={indent(depth)}
-            >
-              {/* Lines up with the folder names after their caret. */}
-              <span className="size-3 shrink-0" />
-              <ArtifactsFileIcon path={path} className="size-4" />
-              <ArtifactsFileLabel name={name} />
-            </ArtifactsLink>
-          </li>
-        );
-      })}
-      {extra > 0 && (
-        <li
-          className="py-1 pr-2 text-xs text-pretty text-kumo-subtle"
-          style={indent(depth + 1)}
-        >
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => setExpandedFolder(base)}
-          >
-            {labels.showAllEntries(total)}
-          </Button>
-        </li>
+      <div hidden={!!matches} className="min-h-0 flex-1">
+        <RepositoryTree
+          key={location?.ref}
+          current={current}
+          hidden={!!matches}
+        />
+      </div>
+      {matches && (
+        <RepositoryTree key={query} current={current} matches={matches} />
       )}
+    </>
+  );
+}
+
+type Entries = readonly ArtifactsTreeEntry[];
+
+// Without a complete index, mount one reader per visible expanded folder.
+// Requests stay shared with the main pane and are cancelled on collapse.
+function DirectoryRequest({
+  path,
+  report,
+}: {
+  path: string;
+  report: (path: string, data: Entries | undefined) => void;
+}) {
+  const { sidebarOpen, queries, labels } = useArtifactsView();
+  const resource: ArtifactsResource<Entries> | undefined = useDirectory(
+    path,
+    sidebarOpen,
+  );
+  const data = resource?.data;
+  useLayoutEffect(() => {
+    report(path, data);
+    return () => report(path, undefined);
+  }, [path, data, report]);
+  return resource?.error && resource !== queries.tree ? (
+    <FileListError
+      title={path ? labels.openFolderFailed(path) : labels.listFilesFailed}
+      resource={resource}
+    />
+  ) : null;
+}
+
+function RepositoryTree({
+  current,
+  matches,
+  hidden = false,
+}: {
+  current: string | undefined;
+  matches?: ReturnType<typeof indexFileTree>;
+  hidden?: boolean;
+}) {
+  const {
+    location,
+    labels,
+    index,
+    queries,
+    navigate,
+    hrefFor,
+    props,
+    treeRequest,
+    setTreeRequest,
+    sidebarOpen,
+  } = useArtifactsView();
+  const handle = useRef<FileTreeHandle>(null);
+  const [loaded, setLoaded] = useState(() => new Map<string, Entries>());
+  const [expanded, setExpanded] = useState<readonly string[]>([]);
+  const report = useCallback((path: string, data: Entries | undefined) => {
+    setLoaded((prev) => {
+      if (prev.get(path) === data) return prev;
+      const next = new Map(prev);
+      if (data) next.set(path, data);
+      else next.delete(path);
+      return next;
+    });
+  }, []);
+  const fallback = !index && !!queries.paths?.error;
+  const ready = !!index || loaded.has("");
+  useLayoutEffect(() => {
+    if (!hidden && ready && sidebarOpen && treeRequest && handle.current) {
+      handle.current.reveal(treeRequest.path);
+      setTreeRequest(null);
+    }
+  }, [treeRequest, setTreeRequest, ready, sidebarOpen, hidden]);
+  if (!location) return null;
+  const target = (path: string) => ({
+    repo: location.repo,
+    ref: location.ref,
+    file: path,
+  });
+  const native =
+    props.getHref && props.location !== undefined && !props.onLocationChange;
+  return (
+    <>
+      {fallback &&
+        ["", ...expanded].map((path) => (
+          <DirectoryRequest key={path} path={path} report={report} />
+        ))}
+      {ready ? (
+        <FileTree
+          ref={handle}
+          aria-label={labels.files}
+          data-artifacts-rows=""
+          className="h-full min-h-0 flex-1"
+          paths={matches ?? index ?? loaded}
+          selectedPath={current ?? location.file}
+          directoryPath={location.path}
+          compactFolders={!fallback}
+          stickyFolders
+          defaultExpandAll={!!matches}
+          onExpandedChange={fallback ? setExpanded : undefined}
+          getHref={(path) => hrefFor(target(path))}
+          onSelect={
+            native
+              ? undefined
+              : (path) => navigate(target(path), { focus: false })
+          }
+          renderIcon={({ directory, path }) =>
+            directory ? undefined : (
+              <ArtifactsFileIcon path={path} className="size-4" />
+            )
+          }
+          renderLabel={({ directory, label }) =>
+            directory ? undefined : <ArtifactsFileLabel name={label} />
+          }
+        />
+      ) : !fallback || sidebarOpen ? (
+        <div aria-hidden className="grid gap-2 p-3">
+          {SKELETON_WIDTHS.slice(0, 8).map((width, i) => (
+            <ArtifactsSkeletonText key={i} width={width} delay={i * 0.08} />
+          ))}
+        </div>
+      ) : null}
     </>
   );
 }
@@ -476,6 +428,8 @@ export function ArtifactsFileSheet({ className }: { className?: string }) {
             <FolderIcon />
           )
         }
+        data-artifacts-file-sheet=""
+        aria-keyshortcuts="/"
         className={cn("min-w-0 justify-start px-3", className)}
         aria-label={labels.filesButton(path || location.repo)}
         aria-haspopup="dialog"
@@ -571,7 +525,6 @@ function FileSheetBody({
   const [base, setDir] = useState(start);
   const [query, setQuery] = useState("");
   const searching = query.trim() !== "";
-  const [expandedFolder, setExpandedFolder] = useState<string>();
   const folder = useDirectory(base, !searching);
   const search = useFileSearch(query);
   const paths = search?.data;
@@ -612,30 +565,34 @@ function FileSheetBody({
       });
 
   const go = (next: string) => {
+    const pane = rows.current?.closest<HTMLElement>("[data-directory-scroll]");
+    if (pane) pane.scrollTop = 0;
     moved.current = true;
     setDir(next);
   };
-  const fileRow = (path: string, folderPath?: string) => (
-    <li key={path}>
-      <ArtifactsLink
-        to={{ repo: location.repo, ref: location.ref, file: path }}
-        onClick={onPick}
-        data-artifacts-row=""
-        data-shown={path === current ? "" : undefined}
-        onKeyDown={onRowKeyDown}
-        className={SHEET_ROW_CLASSES}
-      >
-        <ArtifactsFileIcon path={path} className="size-5" />
-        <span className="grid min-w-0 flex-1">
-          <ArtifactsFileLabel name={baseName(path)} />
-          {folderPath && (
-            <span className="truncate text-sm font-normal text-kumo-subtle">
-              {folderPath}
-            </span>
-          )}
-        </span>
-      </ArtifactsLink>
-    </li>
+  const fileButton = (path: string, folderPath?: string) => (
+    <ArtifactsLink
+      to={{ repo: location.repo, ref: location.ref, file: path }}
+      onClick={onPick}
+      aria-label={searching ? path : undefined}
+      data-artifacts-row=""
+      data-shown={path === current ? "" : undefined}
+      onKeyDown={onRowKeyDown}
+      className={SHEET_ROW_CLASSES}
+    >
+      <ArtifactsFileIcon path={path} className="size-5" />
+      <span className="grid min-w-0 flex-1">
+        <ArtifactsFileLabel name={baseName(path)} query={query} />
+        {folderPath && (
+          <span className="truncate text-sm font-normal text-kumo-subtle">
+            <MatchedText text={folderPath} query={query} />
+          </span>
+        )}
+      </span>
+    </ArtifactsLink>
+  );
+  const fileRow = (path: string, folderPath: string) => (
+    <li key={path}>{fileButton(path, folderPath)}</li>
   );
 
   const recent = recentFiles
@@ -643,10 +600,7 @@ function FileSheetBody({
       (path) => path !== current && (!search?.complete || known.has(path)),
     )
     .slice(0, 3);
-  const { folders, files, extra, total } = folderEntries(
-    folder?.data,
-    expandedFolder === base,
-  );
+  const entries = useMemo(() => folderEntries(folder?.data), [folder?.data]);
 
   return (
     <div className="flex h-[calc(85dvh-8.5rem-env(safe-area-inset-bottom,0px))] min-h-0 flex-col text-pretty [&>*:first-child]:shrink-0">
@@ -663,7 +617,10 @@ function FileSheetBody({
           }
         }}
       />
-      <div className="-mx-4 min-h-0 flex-1 [scrollbar-width:none] overflow-auto overscroll-contain px-4">
+      <div
+        data-directory-scroll=""
+        className="relative -mx-4 min-h-0 flex-1 [scrollbar-width:none] overflow-auto overscroll-contain px-4 [overflow-anchor:none]"
+      >
         {!searching && pending && <SheetPath base={base} go={go} />}
         {pending ?? (
           <div ref={rows} data-artifacts-rows="">
@@ -673,6 +630,7 @@ function FileSheetBody({
                   key={query}
                   query={query}
                   paths={paths}
+                  recent={recentFiles}
                   complete={search?.complete}
                   foldersRead={search?.foldersRead}
                   walking={search?.walking}
@@ -697,9 +655,17 @@ function FileSheetBody({
                     {labels.emptyFolder}
                   </p>
                 )}
-                <ul className="m-0 list-none p-0">
-                  {folders.map((entry) => (
-                    <li key={`d:${entry}`}>
+                <DirectoryRows
+                  key={base}
+                  className="m-0 list-none p-0"
+                  entries={entries}
+                  current={
+                    current && parentPath(current) === base
+                      ? baseName(current)
+                      : undefined
+                  }
+                  render={({ name: entry, type }) =>
+                    type === "tree" ? (
                       <button
                         type="button"
                         data-artifacts-row=""
@@ -714,21 +680,11 @@ function FileSheetBody({
                         <span className="min-w-0 flex-1 truncate">{entry}</span>
                         <CaretRightIcon className="size-4 shrink-0 text-kumo-subtle" />
                       </button>
-                    </li>
-                  ))}
-                  {files.map((entry) => fileRow(joinPath(base, entry)))}
-                </ul>
-                {extra > 0 && (
-                  <p className="m-0 py-2 text-xs text-kumo-subtle">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => setExpandedFolder(base)}
-                    >
-                      {labels.showAllEntries(total)}
-                    </Button>
-                  </p>
-                )}
+                    ) : (
+                      fileButton(joinPath(base, entry))
+                    )
+                  }
+                />
               </>
             )}
           </div>

@@ -8,6 +8,7 @@ import {
   DownloadSimpleIcon,
   FolderIcon,
   TerminalIcon,
+  TreeStructureIcon,
 } from "@phosphor-icons/react";
 import {
   memo,
@@ -43,6 +44,8 @@ import {
   ArtifactsErrorState,
   ArtifactsFileListRetry,
   ArtifactsMatches,
+  DirectoryRows,
+  MatchedText,
   ArtifactsFileLabel,
   ArtifactsSkeleton,
   ArtifactsSkeletonRows,
@@ -72,9 +75,6 @@ import {
   splitLines,
 } from "./artifacts-utils";
 
-/** Folders show this many entries, then "Show all". */
-const MAX_ENTRIES = 1000;
-
 /** A section heading inside the card, after the reference's `.cfa-section-title`. */
 const SECTION_TITLE_CLASSES =
   "flex min-h-10 items-center gap-2 border-b border-kumo-hairline bg-kumo-elevated px-4 py-1.5 text-xs font-semibold text-kumo-default";
@@ -99,7 +99,6 @@ export function ArtifactsFiles({
   const { queries, location, props, labels, repoState, canClone } =
     useArtifactsView();
   const { tree } = queries;
-  const [showAll, setShowAll] = useState<string | null>(null);
   const focus = useArrivalFocus(statusOf(tree) !== "loading" || !tree);
   if (!location) return null;
   const path = location.path;
@@ -127,10 +126,6 @@ export function ArtifactsFiles({
   } else {
     const title = path ? labels.openFolderFailed(path) : labels.listFilesFailed;
     const entries = tree?.data ?? [];
-    const capped =
-      entries.length > MAX_ENTRIES && showAll !== path
-        ? entries.slice(0, MAX_ENTRIES)
-        : entries;
     body = resourceState(tree, {
       title,
       skeleton: <FilesSkeleton />,
@@ -143,20 +138,12 @@ export function ArtifactsFiles({
             title={labels.emptyFolder}
           />
         ) : (
-          <ul className={LIST_CLASSES} data-artifacts-rows="">
-            {capped.map((entry) => (
-              <li key={entry.name}>
-                <EntryRow entry={entry} folder={path} />
-              </li>
-            ))}
-          </ul>
-        )}
-        {capped.length < entries.length && (
-          <div className={FOOTER_CLASSES}>
-            <Button size="sm" onClick={() => setShowAll(path)}>
-              {labels.showAllEntries(entries.length)}
-            </Button>
-          </div>
+          <DirectoryRows
+            key={path}
+            entries={entries}
+            className={LIST_CLASSES}
+            render={(entry) => <EntryRow entry={entry} folder={path} />}
+          />
         )}
         <ReadmeSection />
       </>
@@ -166,9 +153,10 @@ export function ArtifactsFiles({
   return (
     <div
       {...focus}
+      data-directory-scroll=""
       data-artifacts-part="files"
       data-status={status}
-      className={cn("outline-none", className)}
+      className={cn("relative outline-none [overflow-anchor:none]", className)}
     >
       {body}
     </div>
@@ -976,6 +964,8 @@ export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
     setFinderOpen,
     recentFiles,
     finderQuery: query,
+    revealInTree,
+    hasFileSidebar,
   } = useArtifacts();
   const list = useRef<HTMLUListElement>(null);
   const search = useFileSearch(query);
@@ -993,9 +983,13 @@ export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
   const row = (path: string) => {
     const folder = parentPath(path);
     return (
-      <li key={path}>
+      <li
+        key={path}
+        className="group flex items-center gap-1 pr-2 focus-within:bg-kumo-tint hover:bg-kumo-tint"
+      >
         <ArtifactsLink
           to={{ repo: location.repo, ref: location.ref, file: path }}
+          aria-label={path}
           data-artifacts-row=""
           onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
             const field = event.currentTarget
@@ -1021,21 +1015,38 @@ export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
             }
             onRowKeyDown(event);
           }}
-          className={cn(ROW_CLASSES, INTERACTIVE_ROW_CLASSES)}
+          className={cn(
+            ROW_CLASSES,
+            INTERACTIVE_ROW_CLASSES,
+            "min-w-0 flex-1 pr-1",
+          )}
         >
           <ArtifactsFileIcon path={path} className="size-4" />
           <span className="flex min-w-0">
             {folder && (
               <span className="min-w-0 truncate text-kumo-subtle">
-                {folder}/
+                <MatchedText text={folder} query={query} />/
               </span>
             )}
             <ArtifactsFileLabel
               name={baseName(path)}
+              query={query}
               className="max-w-full shrink-0"
             />
           </span>
         </ArtifactsLink>
+        {hasFileSidebar && (
+          <Button
+            size="sm"
+            shape="square"
+            variant="ghost"
+            icon={<TreeStructureIcon />}
+            className="shrink-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-fine:opacity-0"
+            title={labels.revealInTree(path)}
+            aria-label={labels.revealInTree(path)}
+            onClick={() => revealInTree(path)}
+          />
+        )}
       </li>
     );
   };
@@ -1081,6 +1092,7 @@ export function ArtifactsFinder({ className }: ArtifactsFinderProps) {
           key={query}
           query={query}
           paths={search?.data}
+          recent={recentFiles}
           complete={search?.complete}
           foldersRead={search?.foldersRead}
           walking={search?.walking}

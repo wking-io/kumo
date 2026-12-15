@@ -1172,6 +1172,61 @@ export function ArtifactsPathBar({ className }: { className?: string }) {
     return () => observer.disconnect();
   }, [hasBar, finderOpen, setFinderOpen, setToolbarMode]);
 
+  // Slash belongs to the focused browser. Never steal typing, dialog keys
+  // or a shortcut intended for another embedded repository.
+  useEffect(() => {
+    const root = bar.current?.closest<HTMLElement>("[data-artifacts-root]");
+    if (!root || !files || !hasFileSidebar) return undefined;
+    const doc = root.ownerDocument;
+    const shortcut = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey
+      )
+        return;
+      const target = event.target;
+      if (
+        !(target instanceof HTMLElement) ||
+        target.isContentEditable ||
+        target.closest(
+          "textarea,input,select,[role=textbox],[role=combobox],[role=dialog],[role=menu]",
+        )
+      )
+        return;
+      if (
+        !root.contains(target) &&
+        (target !== doc.body ||
+          doc.querySelectorAll("[data-artifacts-root]").length !== 1)
+      )
+        return;
+      if (event.key === "Escape" && finderOpen) {
+        event.preventDefault();
+        setFinderOpen(false);
+        bar.current
+          ?.querySelector<HTMLElement>("[data-artifacts-finder-trigger]")
+          ?.focus();
+      } else if (event.key === "/") {
+        // CSS may already have switched modes before ResizeObserver runs.
+        const phone = bar.current?.querySelector<HTMLElement>(
+          "[data-artifacts-file-sheet]",
+        );
+        const trigger = phone?.getClientRects().length
+          ? phone
+          : bar.current?.querySelector<HTMLElement>(
+              "[data-artifacts-finder-trigger]",
+            );
+        if (!trigger) return;
+        event.preventDefault();
+        trigger.click();
+      }
+    };
+    doc.addEventListener("keydown", shortcut);
+    return () => doc.removeEventListener("keydown", shortcut);
+  }, [files, hasFileSidebar, finderOpen, setFinderOpen]);
+
   if (!hasBar) return null;
   const narrowDesktop = toolbarMode === "narrow";
   // Returning controls only need to wait when the branch picker moves.
@@ -1256,7 +1311,10 @@ export function ArtifactsPathBar({ className }: { className?: string }) {
                 label={labels.findFileByName}
                 placeholder={labels.findFileByName}
                 cancelLabel={labels.cancelSearch}
-                triggerProps={{ "data-artifacts-finder-trigger": "" }}
+                triggerProps={{
+                  "data-artifacts-finder-trigger": "",
+                  "aria-keyshortcuts": "/",
+                }}
                 inputProps={{ "data-artifacts-finder-input": "" }}
                 onKeyDown={(event) => {
                   // Empty, the first row is a recent file: Enter waits for a query.

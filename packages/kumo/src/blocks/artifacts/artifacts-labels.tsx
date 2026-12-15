@@ -185,12 +185,12 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   showPreview: "Show preview",
   fileActions: "File actions",
   readmeFailed: (name: string) => `Couldn’t load ${name}`,
-  showAllEntries: (count: number) => `Show all ${count.toLocaleString()}`,
   image: "Image",
   table: "Table",
   noMessage: "(no message)",
 
   // Finder
+  revealInTree: (path: string) => `Reveal ${path} in file tree`,
   findFileByName: "Find a file by name",
   cancelSearch: "Cancel search",
   readFileListFailed: "Full file tree unavailable",

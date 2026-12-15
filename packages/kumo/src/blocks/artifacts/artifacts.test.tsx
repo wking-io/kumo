@@ -21,6 +21,7 @@ import {
   type ArtifactsLocation,
   type ArtifactsProps as BrowserProps,
 } from "./artifacts";
+import { findPaths } from "./artifacts-utils";
 import { ArtifactsFileIcon, fileKind } from "./artifacts-file-icon";
 import { fileExtensions, fileGlyphs, fileNames } from "./artifacts-file-glyphs";
 import { Artifacts, defaults } from "./tests/fixture";
@@ -609,7 +610,7 @@ describe("Artifacts", () => {
     renderPreview.mockClear();
     const current = within(
       screen.getByRole("navigation", { name: "Files" }),
-    ).getByRole("link", { name: "README.md" });
+    ).getByRole("treeitem", { name: "README.md" });
     expect(fireEvent.click(current)).toBe(false);
     expect(fireEvent.click(current, { metaKey: true })).toBe(true);
     expect(onLocationChange).not.toHaveBeenCalled();
@@ -782,7 +783,7 @@ describe("Artifacts", () => {
         name: ARTIFACTS_DEFAULT_LABELS.readFileListFailed,
       }),
     ).toBeNull();
-    expect(sidebar.getByRole("button", { name: "src" })).toBeTruthy();
+    expect(sidebar.getByRole("treeitem", { name: "src" })).toBeTruthy();
     expect(sidebar.getByText("README.md")).toBeTruthy();
     expect(screen.getAllByText("src")).toHaveLength(1);
     const heading = screen.getByRole("heading", { name: "Site" });
@@ -795,7 +796,7 @@ describe("Artifacts", () => {
     );
     await finder.findByText(ARTIFACTS_DEFAULT_LABELS.fileListInlineError);
     fireEvent.click(finder.getByRole("button", { name: "Try again" }));
-    expect(sidebar.getByRole("button", { name: "src" })).toBeTruthy();
+    expect(sidebar.getByRole("treeitem", { name: "src" })).toBeTruthy();
     await act(async () => finish(["README.md", "recovered.txt"]));
     await sidebar.findByText("recovered.txt");
     await waitFor(() =>
@@ -820,15 +821,17 @@ describe("Artifacts", () => {
         path === "README.md" ? file : { path, file: { contents: "Notes" } },
     });
     const sidebar = within(screen.getByRole("navigation", { name: "Files" }));
-    fireEvent.click(await sidebar.findByRole("button", { name: "src" }));
-    fireEvent.click(await sidebar.findByRole("button", { name: "notes.txt" }));
+    fireEvent.click(await sidebar.findByRole("treeitem", { name: "src" }));
+    fireEvent.click(
+      await sidebar.findByRole("treeitem", { name: "notes.txt" }),
+    );
     await screen.findByText("Notes");
     expect(
       sidebar.queryByRole("heading", {
         name: ARTIFACTS_DEFAULT_LABELS.readFileListFailed,
       }),
     ).toBeNull();
-    expect(sidebar.getByRole("button", { name: "notes.txt" })).toBeTruthy();
+    expect(sidebar.getByRole("treeitem", { name: "notes.txt" })).toBeTruthy();
   });
 
   it("opens the same file from a folder and a sidebar", async () => {
@@ -1153,7 +1156,7 @@ describe("Artifacts", () => {
     );
     // The repository browser replaced the list.
     expect(screen.getByRole("tab", { name: /Files/ })).toBeTruthy();
-    expect(await screen.findByRole("button", { name: /src/ })).toBeTruthy();
+    expect(await screen.findByRole("treeitem", { name: /src/ })).toBeTruthy();
   });
 
   it("shows only the controlled location", async () => {
@@ -1165,9 +1168,9 @@ describe("Artifacts", () => {
     });
 
     const sidebar = within(screen.getByRole("navigation", { name: "Files" }));
-    fireEvent.click(sidebar.getByRole("button", { name: "src" }));
+    fireEvent.click(sidebar.getByRole("treeitem", { name: "src" }));
     expect(onLocationChange).not.toHaveBeenCalled();
-    fireEvent.click(sidebar.getByRole("button", { name: "README.md" }));
+    fireEvent.click(sidebar.getByRole("treeitem", { name: "README.md" }));
     expect(onLocationChange).toHaveBeenCalledWith(
       { repo: "site", ref: "", file: "README.md" },
       { replace: false },
@@ -1626,7 +1629,7 @@ describe("Artifacts", () => {
       ).toBeTruthy();
       expect(
         sidebar
-          .getByRole("button", { name: "src" })
+          .getByRole("treeitem", { name: "src" })
           .getAttribute("aria-expanded"),
       ).toBe("false");
       fireEvent.click(
@@ -1697,7 +1700,7 @@ describe("Artifacts", () => {
       paths: failedIndex,
       tree: listing,
     });
-    const folder = screen.getByRole("button", { name: "src" });
+    const folder = screen.getByRole("treeitem", { name: "src" });
     fireEvent.click(folder);
     await waitFor(() => expect(signal?.aborted).toBe(false));
     fireEvent.click(
@@ -1927,8 +1930,8 @@ describe("Artifacts", () => {
     await renderBlock({ location: { repo: "site" } });
     const sidebar = within(screen.getByRole("navigation", { name: "Files" }));
     const rows = [
-      sidebar.getByRole("button", { name: "src" }),
-      sidebar.getByRole("button", { name: "README.md" }),
+      sidebar.getByRole("treeitem", { name: "src" }),
+      sidebar.getByRole("treeitem", { name: "README.md" }),
     ];
     rows[0].focus();
     fireEvent.keyDown(rows[0], { key: "ArrowDown" });
@@ -2541,7 +2544,7 @@ describe("Artifacts", () => {
     // The open file's folder starts open, with the file marked current.
     expect(
       within(fileTree)
-        .getByRole("button", { name: "src" })
+        .getByRole("treeitem", { name: "src" })
         .getAttribute("aria-expanded"),
     ).toBe("true");
     const next = within(fileTree).getByText("app.ts").closest("button")!;
@@ -3212,7 +3215,7 @@ describe("Artifacts", () => {
       paths: async () => ["src/index.ts", "README.md"],
     });
     const treeNav = screen.getByRole("navigation", { name: "Files" });
-    const currentRow = within(treeNav).getByRole("button", {
+    const currentRow = within(treeNav).getByRole("treeitem", {
       name: "README.md",
     });
     expect(currentRow.getAttribute("aria-current")).toBe("page");
@@ -4495,5 +4498,23 @@ describe("Artifacts file icons", () => {
       ),
     );
     expect(new Set(gradients).size).toBe(gradients.length);
+  });
+});
+
+describe("file finder ranking", () => {
+  it("keeps exact names ahead of recent matches and supports abbreviated names with folder terms", () => {
+    const paths = [
+      "lib/payment-card.tsx",
+      "src/payment-card.tsx",
+      "src/payment.ts",
+      "payment",
+      "app/promo.ts",
+    ];
+    expect(
+      findPaths(paths, "payment", ["src/payment-card.tsx"]).slice(0, 2),
+    ).toEqual(["payment", "src/payment-card.tsx"]);
+    expect(findPaths(paths, "src pymcrd")).toEqual(["src/payment-card.tsx"]);
+    expect(findPaths(paths, "pymcrd src")).toEqual(["src/payment-card.tsx"]);
+    expect(findPaths(paths, "pymcrd missing")).toEqual([]);
   });
 });
