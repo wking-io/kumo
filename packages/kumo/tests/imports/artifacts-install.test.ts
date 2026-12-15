@@ -305,7 +305,8 @@ it("keeps file and symbol names in the Artifacts docs and JSDoc real", () => {
 });
 
 it("keeps the built-in preview table in artifacts.mdx in step with builtins", () => {
-  const table = readFileSync(DOCS_PAGE, "utf8").match(
+  const mdx = readFileSync(DOCS_PAGE, "utf8");
+  const table = mdx.match(
     /\| Built-in \(`id`\) \| Files \| Needs \| Shows \|\n\|.*\n((?:\|.*\n)+)/,
   )?.[1];
   expect(table, "artifacts.mdx has no built-in preview table").toBeDefined();
@@ -319,9 +320,15 @@ it("keeps the built-in preview table in artifacts.mdx in step with builtins", ()
         .slice(1, -1)
         .map((cell) => cell.trim()),
     );
-  expect(rows.map(([id]) => id)).toEqual(
-    Object.values(builtins).map((preview) => preview.id),
-  );
+  const actualIds = rows.map(([id]) => id);
+  const expectedIds = Object.values(builtins).map((preview) => preview.id);
+  const mismatch = expectedIds.findIndex((id, i) => actualIds[i] !== id);
+  if (mismatch !== -1 || actualIds.length !== expectedIds.length) {
+    const i = mismatch === -1 ? expectedIds.length : mismatch;
+    expect.fail(
+      `built-in preview table row ${i + 1}: expected "${expectedIds[i] ?? "(end)"}", got "${actualIds[i] ?? "(end)"}" (expected order: ${expectedIds.join(", ")})`,
+    );
+  }
   const pdfMib = readFileSync(
     "src/blocks/artifacts/artifacts-previews.tsx",
     "utf8",
@@ -340,4 +347,51 @@ it("keeps the built-in preview table in artifacts.mdx in step with builtins", ()
       expect(shows, `${id} size limit`).toContain(`up to ${mib} MiB`);
     }
   }
+  const ownerByExt = new Map(
+    Object.values(builtins).flatMap((preview) =>
+      preview.match.extensions.map((ext) => [ext.toLowerCase(), preview.id]),
+    ),
+  );
+  const collisions: string[] = [];
+  for (const [, code] of mdx.matchAll(/```tsx?.*\n([\s\S]*?)\n```/g)) {
+    for (let i = 0; i < code.length; i++) {
+      if (code[i] !== "{") continue;
+      let depth = 0;
+      let top = "";
+      let end = i;
+      for (; end < code.length; end++) {
+        const ch = code[end];
+        if (ch === "{") depth++;
+        else if (ch === "}") {
+          if (--depth === 0) break;
+        } else if (depth === 1) top += ch;
+      }
+      if (depth !== 0 || !/\b(?:match|render)\s*:|\.\.\.builtins\./.test(top)) {
+        continue;
+      }
+      const spread = /\.\.\.builtins\.(\w+)/.exec(top)?.[1];
+      const id = /\bid\s*:\s*["']([^"']+)["']/.exec(top)?.[1];
+      if (id && id in builtins && spread !== id) {
+        collisions.push(
+          `recipe "${id}" duplicates built-in "${id}" without spreading builtins.${id}`,
+        );
+      }
+      const exts = /\bmatch\s*:\s*\{[^}]*\bextensions\s*:\s*\[([^\]]*)\]/.exec(
+        code.slice(i + 1, end),
+      )?.[1];
+      if (exts) {
+        for (const [, raw] of exts.matchAll(/["']([^"']+)["']/g)) {
+          const owner = ownerByExt.get(raw.toLowerCase());
+          if (owner && spread !== owner) {
+            collisions.push(
+              `recipe "${id ?? raw}" registers ".${raw}", already owned by builtins.${owner}`,
+            );
+          }
+        }
+      }
+    }
+  }
+  expect(collisions, "artifacts.mdx recipe collisions with builtins").toEqual(
+    [],
+  );
 });
