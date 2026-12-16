@@ -4991,6 +4991,30 @@ describe("ArtifactsDiff visual regressions", () => {
       expect(trailingGap.textContent).toContain("12 hidden lines");
     }
   });
+
+  it("uses semantic danger/success text tokens on word-level diff marks instead of inheriting Shiki token colors", () => {
+    const { container } = render(
+      <ArtifactsDiff
+        path="src/greeting.ts"
+        status="modified"
+        oldContents={'const label = "old-value";\n'}
+        newContents={'const label = "new-value";\n'}
+        mode="unified"
+      />,
+    );
+    const marks = Array.from(container.querySelectorAll("mark"));
+    expect(marks).toHaveLength(2);
+    const delMark = marks.find((el) => el.textContent === "old")!;
+    const addMark = marks.find((el) => el.textContent === "new")!;
+    expect(delMark).toBeTruthy();
+    expect(addMark).toBeTruthy();
+    expect(delMark.className).toContain("bg-kumo-danger/20");
+    expect(delMark.className).toContain("text-kumo-danger");
+    expect(delMark.className).not.toContain("text-inherit");
+    expect(addMark.className).toContain("bg-kumo-success/20");
+    expect(addMark.className).toContain("text-kumo-success");
+    expect(addMark.className).not.toContain("text-inherit");
+  });
 });
 
 describe("file finder ranking", () => {

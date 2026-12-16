@@ -3093,3 +3093,48 @@ for (const mode of ["unified", "split"] as const) {
     });
   }
 }
+
+test("deleted word-level highlight renders danger text instead of Shiki green in dark mode", async () => {
+  await page.viewport(1024, 600);
+  const screen = await render(
+    <div data-mode="dark" className="@container/artifacts bg-kumo-base p-2">
+      <ArtifactsDiff
+        path="src/greeting.ts"
+        status="modified"
+        kind="text"
+        oldContents={'const label = "old-value";\n'}
+        newContents={'const label = "new-value";\n'}
+        additions={1}
+        deletions={1}
+        mode="unified"
+      />
+    </div>,
+  );
+  // Wait for Shiki idle highlighting on both old and new chunks.
+  await expect
+    .poll(() => screen.container.querySelectorAll(".kumo-shiki mark").length)
+    .toBeGreaterThanOrEqual(2);
+
+  const marks = Array.from(
+    screen.container.querySelectorAll<HTMLElement>(".kumo-shiki mark"),
+  );
+  const delMark = marks.find((el) => el.textContent === "old")!;
+  const addMark = marks.find((el) => el.textContent === "new")!;
+  expect(delMark).toBeTruthy();
+  expect(addMark).toBeTruthy();
+
+  // Compare computed colors against Kumo's semantic tokens.
+  const probe = document.createElement("span");
+  probe.className = "text-kumo-danger";
+  screen.container.firstElementChild!.appendChild(probe);
+  const expectedDanger = getComputedStyle(probe).color;
+  probe.className = "text-kumo-success";
+  const expectedSuccess = getComputedStyle(probe).color;
+  probe.remove();
+
+  expect(getComputedStyle(delMark).color).toBe(expectedDanger);
+  expect(getComputedStyle(addMark).color).toBe(expectedSuccess);
+  expect(getComputedStyle(delMark).color).not.toBe(
+    getComputedStyle(addMark).color,
+  );
+});

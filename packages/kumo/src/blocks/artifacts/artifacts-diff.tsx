@@ -1519,8 +1519,8 @@ const TONES = {
 } as const;
 
 const MARK = {
-  add: "rounded-xs bg-kumo-success/20 text-inherit",
-  del: "rounded-xs bg-kumo-danger/20 text-inherit",
+  add: "rounded-xs bg-kumo-success/20 text-kumo-success",
+  del: "rounded-xs bg-kumo-danger/20 text-kumo-danger",
 } as const;
 
 const FOCUS_RING =
