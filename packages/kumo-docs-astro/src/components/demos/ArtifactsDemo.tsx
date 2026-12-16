@@ -210,77 +210,25 @@ const AVATAR_MODES: Record<AvatarMode, string> = {
 
 /**
  * The whole block on made-up data, across two namespaces listed together.
- * Make the API slow or failing to see the loading and error states. Avatars
- * switches between the block's defaults, a static map and a slow async
- * lookup.
  */
 export function ArtifactsHeroDemo() {
-  const [mode, setMode] = useState<DemoMode>("normal");
   const [location, setLocation] = useState<ArtifactsLocation | null>({
     namespace: DEMO_NAMESPACES[0],
     repo: "agent-checkout-app",
   });
   const api = useMemo(
-    () => createDemoApi({ namespace: DEMO_NAMESPACES[0], mode }),
-    [mode],
-  );
-  const [avatars, setAvatars] = useState<AvatarMode>("default");
-  const [lookups, setLookups] = useState<number[]>([]);
-  const loadAuthors = useMemo(
-    () =>
-      createDemoLoadAuthors((people) =>
-        setLookups((was) => [...was, people.length]),
-      ),
+    () => createDemoApi({ namespace: DEMO_NAMESPACES[0], mode: "normal" }),
     [],
   );
-  const authors =
-    avatars === "default"
-      ? {}
-      : avatars === "static"
-        ? { getAuthor: demoGetAuthorWithPhotos }
-        : { getAuthor: demoGetAuthor, loadAuthors };
 
   return (
-    <div className="flex w-full flex-col gap-3">
-      <div className="flex flex-wrap items-end gap-3">
-        <Select
-          label="Demo API"
-          size="sm"
-          className="w-48"
-          value={mode}
-          onValueChange={(value) => setMode((value as DemoMode) ?? "normal")}
-          items={MODES}
-        />
-        <Select
-          label="Avatars"
-          size="sm"
-          className="w-64"
-          value={avatars}
-          onValueChange={(value) => {
-            setAvatars((value as AvatarMode) ?? "default");
-            setLookups([]);
-          }}
-          items={AVATAR_MODES}
-        />
-        {avatars === "async" && (
-          <Text variant="secondary" size="sm">
-            {lookups.length === 1 ? "1 call" : `${lookups.length} calls`}
-            {lookups.length > 0 && ` (${lookups.join(", ")} people)`}
-          </Text>
-        )}
-      </div>
-      {/* A new API means new loaders: key the root so it loads again. */}
-      <AuthorDirectory.Provider value={authors}>
-        <Artifacts
-          key={mode}
-          {...demoProps(api)}
-          namespace={DEMO_NAMESPACES}
-          location={location}
-          onLocationChange={setLocation}
-          className="min-h-[560px]"
-        />
-      </AuthorDirectory.Provider>
-    </div>
+    <Artifacts
+      {...demoProps(api)}
+      namespace={DEMO_NAMESPACES}
+      location={location}
+      onLocationChange={setLocation}
+      className="min-h-[560px]"
+    />
   );
 }
 
