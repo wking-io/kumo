@@ -18,7 +18,9 @@ import {
   sortDirectories,
   visibleRows,
   type FileTreeIndex,
-} from "./model";
+} from "./file-tree-model";
+
+export { indexFileTree, type FileTreeIndex } from "./file-tree-model";
 
 export const KUMO_FILE_TREE_VARIANTS = {
   density: {

@@ -8,7 +8,7 @@ import {
 import { createRef } from "react";
 import { afterEach, describe, it, expect, vi } from "vite-plus/test";
 import { FileTree, type FileTreeHandle } from "./file-tree";
-import { indexFileTree } from "./model";
+import { indexFileTree } from "./file-tree-model";
 
 afterEach(cleanup);
 const item = (name: string) => screen.getByRole("treeitem", { name });
