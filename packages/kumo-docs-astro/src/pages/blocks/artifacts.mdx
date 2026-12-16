@@ -7,10 +7,8 @@ sourceFile: "blocks/artifacts"
 
 import ComponentSection from "~/components/docs/ComponentSection.astro";
 import ComponentPreview from "~/components/docs/ComponentPreview.astro";
-import ComponentExample from "~/components/docs/ComponentExample.astro";
 import PropsTable from "~/components/docs/PropsTable.astro";
 import {
-  ArtifactsStarterDemo,
   ArtifactsRepositoryDemo,
   ArtifactsHeroDemo,
   ArtifactsStateDemo,
@@ -173,9 +171,23 @@ export function readRepositories(
     keeping Back and repository search available.
   </p>
 
-  <ComponentExample demo="ArtifactsRepositoryDemo">
+  <ComponentPreview
+    class="not-prose overflow-hidden rounded-lg"
+    data-vr-demo=""
+    data-vr-section="artifacts-repository"
+  >
     <ArtifactsRepositoryDemo client:visible />
-  </ComponentExample>
+  </ComponentPreview>
+
+```tsx
+import { useArtifactsLoaders } from "@cloudflare/artifacts/react";
+import { Artifacts } from "./components/kumo/artifacts/artifacts";
+
+export function DocsRepository() {
+  const loaders = useArtifactsLoaders();
+  return <Artifacts {...loaders} defaultLocation={{ repo: "docs" }} />;
+}
+```
 
 ### Refreshing and retrying
 
@@ -185,9 +197,23 @@ export function readRepositories(
     keeps loaded pages visible. Choose Failed below and try again.
   </p>
 
-  <ComponentExample demo="ArtifactsLoadStatesDemo">
+  <ComponentPreview
+    class="not-prose overflow-hidden rounded-lg"
+    data-vr-demo=""
+    data-vr-section="artifacts-load-states"
+  >
     <ArtifactsLoadStatesDemo client:visible />
-  </ComponentExample>
+  </ComponentPreview>
+
+```tsx
+import { useArtifactsLoaders } from "@cloudflare/artifacts/react";
+import { Artifacts } from "./components/kumo/artifacts/artifacts";
+
+export function AutoRefreshingRepositories() {
+  const loaders = useArtifactsLoaders();
+  return <Artifacts {...loaders} refreshInterval={30_000} />;
+}
+```
 </ComponentSection>
 
 {/* Diffs */}
@@ -276,9 +302,35 @@ export function Repositories() {
 
 ### React state
 
-<ComponentExample demo="ArtifactsStateDemo">
+<ComponentPreview
+  class="not-prose overflow-hidden rounded-lg"
+  data-vr-demo=""
+  data-vr-section="artifacts-state"
+>
   <ArtifactsStateDemo client:visible />
-</ComponentExample>
+</ComponentPreview>
+
+```tsx
+import { useState } from "react";
+import { useArtifactsLoaders } from "@cloudflare/artifacts/react";
+import {
+  Artifacts,
+  type ArtifactsLocation,
+} from "./components/kumo/artifacts/artifacts";
+
+export function ControlledRepositories() {
+  const loaders = useArtifactsLoaders();
+  const [location, setLocation] = useState<ArtifactsLocation | null>(null);
+
+  return (
+    <Artifacts
+      {...loaders}
+      location={location}
+      onLocationChange={setLocation}
+    />
+  );
+}
+```
 
 ### URL fragment and fork
 
@@ -288,15 +340,60 @@ export function Repositories() {
     the selected repository and its scope.
   </p>
 
-<ComponentExample demo="ArtifactsHashDemo">
+<ComponentPreview
+  class="not-prose overflow-hidden rounded-lg"
+  data-vr-demo=""
+  data-vr-section="artifacts-hash"
+>
   <ArtifactsHashDemo client:visible />
-</ComponentExample>
+</ComponentPreview>
+
+```tsx
+import { useEffect, useState } from "react";
+import { useArtifactsLoaders } from "@cloudflare/artifacts/react";
+import {
+  Artifacts,
+  formatLocation,
+  parseLocation,
+  type ArtifactsLocation,
+} from "./components/kumo/artifacts/artifacts";
+
+export function HashRoutedRepositories() {
+  const loaders = useArtifactsLoaders();
+  const [location, setLocation] = useState<ArtifactsLocation | null>(null);
+
+  useEffect(() => {
+    const read = () => setLocation(parseLocation(window.location.hash));
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+
+  return (
+    <Artifacts
+      {...loaders}
+      location={location}
+      getHref={(next) => `#${formatLocation(next)}`}
+      onLocationChange={(next, { replace }) => {
+        const hash = `#${formatLocation(next)}`;
+        if (replace) window.history.replaceState(null, "", hash);
+        else window.history.pushState(null, "", hash);
+        setLocation(next);
+      }}
+    />
+  );
+}
+```
 
 ### Your router’s Link
 
-<ComponentExample demo="ArtifactsRouterLinkDemo">
+<ComponentPreview
+  class="not-prose overflow-hidden rounded-lg"
+  data-vr-demo=""
+  data-vr-section="artifacts-router-link"
+>
   <ArtifactsRouterLinkDemo client:visible />
-</ComponentExample>
+</ComponentPreview>
 
 ### Next.js (App Router)
 
@@ -945,23 +1042,10 @@ export const AuthorDirectory = createContext<Directory>({
     <a href="https://github.com/cloudflare/artifacts-sdk">
       <code>@cloudflare/artifacts</code>
     </a>{" "}
-    — for example, when backing the browser with your own API or local mock
-    data — pass the <code>ArtifactsLoaders</code> callbacks (and any optional
-    write or token callbacks) directly to <code>Artifacts</code>.
+    — for example, when backing the browser with your own API — pass the{" "}
+    <code>ArtifactsLoaders</code> callbacks (and any optional write or token
+    callbacks) directly to <code>Artifacts</code>.
   </p>
-
-### Local-data starter
-
-  <p>
-    This standalone example runs entirely on local data. Open{" "}
-    <strong>docs</strong>, follow the README link to{" "}
-    <strong>config.json</strong>, then try Code or Commits. Replace the eight
-    readers with calls to your API.
-  </p>
-
-  <ComponentExample demo="ArtifactsStarterDemo">
-    <ArtifactsStarterDemo client:visible />
-  </ComponentExample>
 
 ### What the browser needs
 
@@ -1023,10 +1107,10 @@ Supply all eight readers together. A folder’s README uses the same `file` load
 ### Connecting a paginated endpoint
 
   <p>
-    Replace the starter’s <code>repos</code> loader with this adapter if your
-    endpoint returns <code>repositories</code> and an optional <code>next</code>
-    cursor. Forward the signal to cancel work on navigation. Check permissions
-    for the requested namespaces on your server.
+    Implement <code>repos</code> like this when your endpoint returns{" "}
+    <code>repositories</code> and an optional <code>next</code> cursor. Forward
+    the signal to cancel work on navigation. Check permissions for the requested
+    namespaces on your server.
   </p>
 
 ```tsx
