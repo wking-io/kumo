@@ -241,6 +241,7 @@ export const ARTIFACTS_DEFAULT_LABELS = {
   },
 
   // Diffs
+  diffOptions: "Diff options",
   diffLayout: "Diff layout",
   diffUnified: "Unified",
   diffSplit: "Split",

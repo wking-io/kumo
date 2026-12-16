@@ -2800,9 +2800,13 @@ test("Compare view renders branch compare and empty-repo Nothing to compare stat
   ).map((el) => el.textContent?.trim());
   expect(repoTabs).toEqual(["Files", "Compare", "Commits"]);
 
+  const diffOptions = screen.getByRole("button", { name: "Diff options" });
+  await expect.element(diffOptions).toBeVisible();
+  await diffOptions.click();
   await expect
-    .element(screen.getByRole("tab", { name: "Split" }))
-    .toHaveAttribute("aria-selected", "true");
+    .element(screen.getByRole("menuitemradio", { name: "Split" }))
+    .toHaveAttribute("aria-checked", "true");
+  await diffOptions.click();
   await expect
     .element(screen.getByRole("tab", { name: "Since they diverged" }))
     .not.toBeInTheDocument();
@@ -2887,7 +2891,7 @@ test("Compare view renders branch compare and empty-repo Nothing to compare stat
   await nextFrame();
   await screen.getByRole("tab", { name: /Commits\s*1/ }).click();
   await expect
-    .element(screen.getByRole("tab", { name: "Split" }))
+    .element(screen.getByRole("button", { name: "Diff options" }))
     .not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("button", { name: "Add compare view" }))

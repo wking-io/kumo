@@ -1,10 +1,10 @@
 import {
   ArrowLineDownIcon,
   ArrowLineUpIcon,
-  ArrowsInLineVerticalIcon,
   ArrowsOutLineVerticalIcon,
   CaretDownIcon,
   CaretRightIcon,
+  DotsThreeIcon,
 } from "@phosphor-icons/react";
 import {
   createContext,
@@ -28,7 +28,7 @@ import {
   useShikiHighlighter,
   type LanguageInput,
 } from "@cloudflare/kumo/code";
-import { Badge, Button, FileTree, Tabs, cn } from "@cloudflare/kumo";
+import { Badge, Button, DropdownMenu, FileTree, cn } from "@cloudflare/kumo";
 import { codeLanguage, MAX_LINES } from "./artifacts-code";
 import { ArtifactsFileIcon } from "./artifacts-file-icon";
 import { useLabels, type ArtifactsLabels } from "./artifacts-labels";
@@ -2116,36 +2116,63 @@ function DiffBadges({ approximate }: { approximate: boolean }) {
   return <Badge variant="secondary">≈ {labels.approximateDiff}</Badge>;
 }
 
-function DiffModeTabs({
+function DiffOptionsMenu({
   mode,
-  onChange,
+  onModeChange,
+  anyExpanded,
+  onExpandAll,
+  onCollapseAll,
 }: {
   mode: ArtifactsDiffMode;
-  onChange: (mode: ArtifactsDiffMode) => void;
+  onModeChange: (mode: ArtifactsDiffMode) => void;
+  anyExpanded?: boolean;
+  onExpandAll?: () => void;
+  onCollapseAll?: () => void;
 }) {
   const labels = useLabels();
+  const canToggleFiles = Boolean(onExpandAll && onCollapseAll);
   return (
-    <Tabs
-      variant="segmented"
-      size="sm"
-      aria-label={labels.diffLayout}
-      value={mode}
-      onValueChange={(value) =>
-        onChange(value === "split" ? "split" : "unified")
-      }
-      tabs={[
-        {
-          value: "unified",
-          label: labels.diffUnified,
-          className: "text-kumo-default",
-        },
-        {
-          value: "split",
-          label: labels.diffSplit,
-          className: "text-kumo-default",
-        },
-      ]}
-    />
+    <DropdownMenu>
+      <DropdownMenu.Trigger
+        render={
+          <Button
+            size="sm"
+            shape="square"
+            variant="ghost"
+            icon={<DotsThreeIcon weight="bold" />}
+            aria-label={labels.diffOptions}
+            title={labels.diffOptions}
+          />
+        }
+      />
+      <DropdownMenu.Content>
+        <DropdownMenu.RadioGroup
+          value={mode}
+          onValueChange={(value) =>
+            onModeChange(value === "split" ? "split" : "unified")
+          }
+        >
+          <DropdownMenu.RadioItem value="unified">
+            {labels.diffUnified}
+            <DropdownMenu.RadioItemIndicator />
+          </DropdownMenu.RadioItem>
+          <DropdownMenu.RadioItem value="split">
+            {labels.diffSplit}
+            <DropdownMenu.RadioItemIndicator />
+          </DropdownMenu.RadioItem>
+        </DropdownMenu.RadioGroup>
+        {canToggleFiles && (
+          <>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item
+              onClick={anyExpanded ? onCollapseAll : onExpandAll}
+            >
+              {anyExpanded ? labels.collapseAllFiles : labels.expandAllFiles}
+            </DropdownMenu.Item>
+          </>
+        )}
+      </DropdownMenu.Content>
+    </DropdownMenu>
   );
 }
 
@@ -2194,7 +2221,7 @@ export function ArtifactsDiff({
         <DiffBadges approximate={Boolean(input.approximate)} />
         {input.onModeChange && (
           <span className="ml-auto">
-            <DiffModeTabs mode={mode} onChange={input.onModeChange} />
+            <DiffOptionsMenu mode={mode} onModeChange={input.onModeChange} />
           </span>
         )}
       </div>
@@ -2250,7 +2277,8 @@ export interface ArtifactsDiffToolbarProps {
 
 /**
  * Single flush hairline toolbar for diff views: optional leading tabs,
- * changed-file count and diff stats, Unified/Split toggle, and Collapse/Expand all.
+ * changed-file count and diff stats, and a Diff options overflow menu
+ * (Unified/Split radio group and Collapse/Expand all).
  */
 export function ArtifactsDiffToolbar({
   files,
@@ -2316,21 +2344,15 @@ export function ArtifactsDiffToolbar({
               leading ? "@max-[640px]/artifacts:ml-auto" : "ml-auto",
             )}
           >
-            <DiffModeTabs mode={mode} onChange={onModeChange} />
-            {files.length > 0 && (
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={
-                  anyExpanded
-                    ? ArrowsInLineVerticalIcon
-                    : ArrowsOutLineVerticalIcon
-                }
-                onClick={anyExpanded ? onCollapseAll : onExpandAll}
-              >
-                {anyExpanded ? labels.collapseAllFiles : labels.expandAllFiles}
-              </Button>
-            )}
+            <DiffOptionsMenu
+              mode={mode}
+              onModeChange={onModeChange}
+              {...(files.length > 0 && {
+                anyExpanded,
+                onExpandAll,
+                onCollapseAll,
+              })}
+            />
           </span>
         </div>
       )}

@@ -2950,7 +2950,10 @@ describe("Artifacts", () => {
     // Old line 5 is new line 6: the added line shifts everything after it.
     expect(before.textContent).toContain("5e");
     expect(after.textContent).toContain("6e");
-    fireEvent.click(screen.getByRole("tab", { name: "Unified" }));
+    fireEvent.click(screen.getByRole("button", { name: "Diff options" }));
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: "Unified" }),
+    );
     const lines = screen.getByRole("group", {
       name: "Changes to list.txt",
     });
@@ -2982,9 +2985,19 @@ describe("Artifacts", () => {
       await screen.findByRole("region", { name: "Changed files" }),
     );
     expect(section.getByText("1 file changed")).toBeTruthy();
+    fireEvent.click(section.getByRole("button", { name: "Diff options" }));
     expect(
-      section.getByRole("tab", { name: "Split", selected: true }),
-    ).toBeTruthy();
+      (
+        await screen.findByRole("menuitemradio", { name: "Split" })
+      ).getAttribute("aria-checked"),
+    ).toBe("true");
+    // Collapse all and Expand all live in the Diff options menu.
+    fireEvent.click(screen.getByRole("menuitem", { name: "Collapse all" }));
+    expect(section.queryByRole("group", { name: "a.ts before" })).toBeNull();
+    fireEvent.click(section.getByRole("button", { name: "Diff options" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Expand all" }),
+    );
     // Word highlights split the line into several elements.
     expect(
       section.getByRole("group", { name: "a.ts before" }).textContent,
@@ -3089,7 +3102,7 @@ describe("Artifacts", () => {
     expect(filler.style.backgroundImage).toContain("linear-gradient(-45deg");
     expect(filler.style.backgroundSize).toBe("10px 10px");
     fireEvent.click(screen.getByRole("tab", { name: /Commits\s*1/ }));
-    expect(screen.queryByRole("tab", { name: "Split" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Diff options" })).toBeNull();
     expect(
       within(screen.getByRole("region", { name: "1 commit" })).getByText(
         "Commit b",
