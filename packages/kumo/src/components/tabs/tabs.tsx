@@ -177,6 +177,15 @@ export function Tabs({
   "aria-labelledby": ariaLabelledby,
 }: TabsProps) {
   const items: TabsItem[] = tabs ?? [];
+  const overflowWatchKey = items.map((item) => item.value).join("|");
+  const {
+    ref: listRef,
+    isRtl,
+    isOverflowing,
+    canScrollStart,
+    canScrollEnd,
+  } = useOverflowDetect(items.length > 0, overflowWatchKey);
+  const bindDrag = useHorizontalDragScroll(listRef, isOverflowing);
 
   if (items.length === 0) {
     return null;
@@ -193,19 +202,10 @@ export function Tabs({
   const isSegmented = variant === "segmented";
   const isUnderline = variant === "underline";
   const isSm = size === "sm";
-  const overflowWatchKey = items.map((item) => item.value).join("|");
-  const {
-    ref: listRef,
-    isRtl,
-    isOverflowing,
-    canScrollStart,
-    canScrollEnd,
-  } = useOverflowDetect(true, overflowWatchKey);
   const labels = {
     ...(isRtl ? DEFAULT_RTL_LABELS : DEFAULT_LABELS),
     ...labelsProp,
   };
-  const bindDrag = useHorizontalDragScroll(listRef, isOverflowing);
 
   return (
     <TabsPrimitive.Root
