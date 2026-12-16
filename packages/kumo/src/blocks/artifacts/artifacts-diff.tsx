@@ -2320,7 +2320,7 @@ export function ArtifactsDiffToolbar({
     <div
       data-artifacts-part="diff-toolbar"
       className={cn(
-        "flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-kumo-hairline px-4",
+        "flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-kumo-hairline px-4",
         !leading && "py-1.5",
         className,
       )}
@@ -2772,16 +2772,16 @@ export const ArtifactsDiffBrowser = forwardRef<
     <div
       data-artifacts-part="diff-browser"
       className={cn(
-        "min-w-0",
+        "flex min-h-0 min-w-0 flex-1 flex-col",
         nav &&
-          "@min-[1024px]/artifacts:grid @min-[1024px]/artifacts:grid-cols-[18rem_minmax(0,1fr)]",
+          "@min-[1024px]/artifacts:grid @min-[1024px]/artifacts:grid-cols-[18rem_minmax(0,1fr)] @min-[1024px]/artifacts:grid-rows-[1fr]",
         className,
       )}
     >
       {nav && (
         <nav
           aria-label={labels.changedFiles}
-          className="hidden border-r border-kumo-hairline bg-kumo-base @min-[1024px]/artifacts:block"
+          className="hidden self-stretch border-r border-kumo-hairline bg-kumo-base @min-[1024px]/artifacts:block"
         >
           <div className="sticky top-0 flex max-h-[calc(100dvh-4rem)] min-h-0 flex-col">
             <FileTree
@@ -2820,7 +2820,7 @@ export const ArtifactsDiffBrowser = forwardRef<
           </div>
         </nav>
       )}
-      <ArtifactsDiffList ref={diffs} {...list} />
+      <ArtifactsDiffList ref={diffs} {...list} className="min-h-0 flex-1" />
     </div>
   );
 });

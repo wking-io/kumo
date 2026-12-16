@@ -85,7 +85,7 @@ import {
  * a file's path would make the bar taller than at the root.
  */
 const BAR_CLASSES =
-  "flex h-11 items-center gap-2 border-b border-kumo-hairline px-4";
+  "flex h-11 shrink-0 items-center gap-2 border-b border-kumo-hairline px-4";
 
 // =============================================================================
 // RepoBrowser: the default layout of one repository
@@ -134,9 +134,9 @@ export function ArtifactsRepoContent() {
   const asReadme = Boolean(!location.file && (readme || listing));
   // Search replaces only the file pane so the sidebar remains usable.
   return (
-    <div className="min-h-36 flex-1 @min-[640px]/artifacts:grid @min-[640px]/artifacts:grid-cols-[auto_minmax(0,1fr)] @min-[640px]/artifacts:grid-rows-[minmax(0,1fr)]">
+    <div className="flex min-h-36 flex-1 flex-col @min-[640px]/artifacts:grid @min-[640px]/artifacts:grid-cols-[auto_minmax(0,1fr)] @min-[640px]/artifacts:grid-rows-[minmax(0,1fr)]">
       <TreeColumn current={readme} />
-      <div className="h-full min-h-0 min-w-0">
+      <div className="h-full min-h-0 min-w-0 flex-1">
         {finderOpen && (
           <ArtifactsFinder className="h-full overflow-auto overscroll-contain" />
         )}
@@ -173,7 +173,10 @@ function TreeColumn({ current }: { current: string | undefined }) {
     return () => observer.disconnect();
   }, []);
   return (
-    <div ref={column} className="min-h-0 @max-[640px]/artifacts:hidden">
+    <div
+      ref={column}
+      className="min-h-0 self-stretch @max-[640px]/artifacts:hidden"
+    >
       {/* Keep the tree mounted so reopening restores expanded folders and scroll. */}
       <div
         id={sidebarId}
@@ -204,11 +207,11 @@ export function ArtifactsRepoBrowser({
       data-artifacts-part="repo-browser"
       data-tab={location.tab}
       className={cn(
-        "overflow-clip",
+        "flex grow flex-col overflow-clip",
         // Bound the Files tab even when its host has no explicit height.
         hasFileSidebar &&
           !(repo?.error && !repo.data) &&
-          "flex h-[calc(100dvh-1.5rem)] max-h-full flex-col overflow-y-auto @min-[640px]/artifacts:h-[calc(100dvh-3rem)]",
+          "h-[calc(100dvh-1.5rem)] max-h-full min-h-0 overflow-y-auto @min-[640px]/artifacts:h-[calc(100dvh-3rem)]",
         className,
       )}
     >
@@ -473,7 +476,7 @@ export function ArtifactsRepoHeader({
     <div
       data-artifacts-part="repo-header"
       className={cn(
-        "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1 gap-y-2 pt-3 pr-2 pb-2 pl-1 @min-[640px]/artifacts:grid-cols-[minmax(0,1fr)_auto] @min-[640px]/artifacts:gap-x-3 @min-[640px]/artifacts:px-4",
+        "grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1 gap-y-2 pt-3 pr-2 pb-2 pl-1 @min-[640px]/artifacts:grid-cols-[minmax(0,1fr)_auto] @min-[640px]/artifacts:gap-x-3 @min-[640px]/artifacts:px-4",
         // Keep the back and menu buttons beside the name as the description grows.
         info?.description &&
           !hideMobileDescription &&
@@ -635,7 +638,7 @@ export function ArtifactsRepoTabs({ className }: { className?: string }) {
   return (
     <div
       data-artifacts-part="repo-tabs"
-      className={cn("flex items-center", className)}
+      className={cn("flex shrink-0 items-center", className)}
     >
       <Tabs
         className="min-w-0 flex-1"

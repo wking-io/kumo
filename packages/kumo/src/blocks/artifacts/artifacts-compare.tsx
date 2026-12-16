@@ -193,7 +193,10 @@ export function ArtifactsCompare({ className }: ArtifactsCompareProps) {
             hideControls={shown !== "files"}
           />
           {shown === "commits" && commits ? (
-            <section aria-label={labels.commitsAhead(commits.length)}>
+            <section
+              aria-label={labels.commitsAhead(commits.length)}
+              className="flex min-h-0 flex-1 flex-col"
+            >
               <ul className={LIST_CLASSES} data-artifacts-rows="">
                 {commits.map((commit) => (
                   <li key={commit.hash}>
@@ -203,7 +206,10 @@ export function ArtifactsCompare({ className }: ArtifactsCompareProps) {
               </ul>
             </section>
           ) : (
-            <section aria-label={labels.changedFiles}>
+            <section
+              aria-label={labels.changedFiles}
+              className="flex min-h-0 flex-1 flex-col"
+            >
               <ArtifactsDiffBrowser
                 ref={diffs}
                 files={data.files}
@@ -214,6 +220,7 @@ export function ArtifactsCompare({ className }: ArtifactsCompareProps) {
                 onModeChange={setMode}
                 hideToolbar
                 onAnyExpandedChange={setAnyExpanded}
+                className="flex-1"
               />
             </section>
           )}
@@ -227,9 +234,12 @@ export function ArtifactsCompare({ className }: ArtifactsCompareProps) {
       {...focus}
       data-artifacts-part="compare"
       data-status={repoState.isEmptyRepo || !compare ? "empty" : status}
-      className={cn("text-pretty outline-none", className)}
+      className={cn(
+        "flex min-h-0 flex-1 flex-col text-pretty outline-none",
+        className,
+      )}
     >
-      <div className="flex flex-wrap items-center gap-2 border-b border-kumo-hairline px-4 py-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-kumo-hairline px-4 py-2">
         <ArtifactsRefPicker
           label={labels.compareBase}
           value={base}

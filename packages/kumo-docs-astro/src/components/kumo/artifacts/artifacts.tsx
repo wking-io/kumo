@@ -41,7 +41,7 @@ export function ArtifactsLayout({ repository }: { repository?: ReactNode }) {
       data-view={location ? "repo" : creating ? "create" : "list"}
       data-tab={location?.tab}
       className={cn(
-        "@container/artifacts w-full min-w-0 text-sm text-kumo-default",
+        "@container/artifacts flex w-full min-w-0 flex-col text-sm text-kumo-default",
         !repository && hasFileSidebar && "h-full",
         props.className,
       )}

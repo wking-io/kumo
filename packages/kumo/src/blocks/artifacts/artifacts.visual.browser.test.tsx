@@ -3142,3 +3142,246 @@ test("deleted word-level highlight renders danger text instead of Shiki green in
     getComputedStyle(addMark).color,
   );
 });
+
+test("Compare, Commit diff, and Files split containers and sidebars stretch to full Artifacts container height", async () => {
+  await page.viewport(1280, 900);
+  const hash = "b".repeat(40);
+  const commit = {
+    hash,
+    message: "Tighten config defaults",
+    author: { name: "Maya Chen", email: "maya@example.com" },
+    committedAt: "2026-01-01T00:00:00Z",
+  };
+  const diffFiles = [
+    {
+      path: "src/app.ts",
+      status: "modified" as const,
+      kind: "text" as const,
+      additions: 1,
+      deletions: 1,
+      patch:
+        "diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-old\n+new\n",
+    },
+    {
+      path: "src/config.ts",
+      status: "modified" as const,
+      kind: "text" as const,
+      additions: 1,
+      deletions: 1,
+      patch:
+        "diff --git a/src/config.ts b/src/config.ts\n--- a/src/config.ts\n+++ b/src/config.ts\n@@ -1 +1 @@\n-a\n+b\n",
+    },
+  ];
+  const commonProps = {
+    refs: async () => ({
+      defaultBranch: "main",
+      branches: [
+        { name: "main", hash: "a".repeat(40) },
+        { name: "feature", hash },
+      ],
+      tags: [],
+    }),
+    paths: async () => ["src/app.ts", "src/config.ts"],
+    tree: async () => [
+      { name: "src", type: "tree" as const },
+      { name: "package.json", type: "blob" as const },
+    ],
+    file: async ({ path }: { path: string }) => ({
+      path,
+      file: { contents: "export const ok = true;\n" },
+    }),
+    compare: async () => ({
+      base: { ...commit, hash: "a".repeat(40), message: "Base" },
+      head: commit,
+      commits: [commit],
+      files: diffFiles,
+    }),
+    commitDiff: async () => ({
+      commit,
+      parent: { ...commit, hash: "a".repeat(40), message: "Base" },
+      files: diffFiles,
+    }),
+  };
+
+  // 1. Compare view with all files collapsed inside min-h-[760px]
+  const compareMinScreen = await render(
+    <div className="isolate">
+      <Artifacts
+        {...commonProps}
+        className="min-h-[760px]"
+        defaultLocation={{
+          repo: "site",
+          tab: "compare",
+          base: "main",
+          head: "feature",
+        }}
+      />
+    </div>,
+  );
+  await expect
+    .element(compareMinScreen.getByText("2 files changed"))
+    .toBeVisible();
+  await compareMinScreen.getByRole("button", { name: "Diff options" }).click();
+  await compareMinScreen
+    .getByRole("menuitem", { name: "Collapse all" })
+    .click();
+  await nextFrame();
+  {
+    const root = compareMinScreen.container.querySelector<HTMLElement>(
+      "[data-artifacts-root]",
+    )!;
+    const browser = compareMinScreen.container.querySelector<HTMLElement>(
+      '[data-artifacts-part="diff-browser"]',
+    )!;
+    const sidebar = compareMinScreen
+      .getByRole("navigation", { name: "Changed files" })
+      .element() as HTMLElement;
+    const rootRect = root.getBoundingClientRect();
+    const browserRect = browser.getBoundingClientRect();
+    const sidebarRect = sidebar.getBoundingClientRect();
+    expect(rootRect.height).toBeGreaterThanOrEqual(760);
+    expect(Math.abs(browserRect.bottom - rootRect.bottom)).toBeLessThanOrEqual(
+      2,
+    );
+    expect(Math.abs(sidebarRect.bottom - rootRect.bottom)).toBeLessThanOrEqual(
+      2,
+    );
+  }
+  await compareMinScreen.unmount();
+
+  // 2. Compare view with all files collapsed inside 736px parent via h-full
+  const compareScreen = await render(
+    <div className="isolate" style={{ height: 736 }}>
+      <Artifacts
+        {...commonProps}
+        className="h-full"
+        defaultLocation={{
+          repo: "site",
+          tab: "compare",
+          base: "main",
+          head: "feature",
+        }}
+      />
+    </div>,
+  );
+  await expect
+    .element(compareScreen.getByText("2 files changed"))
+    .toBeVisible();
+  await compareScreen.getByRole("button", { name: "Diff options" }).click();
+  await compareScreen.getByRole("menuitem", { name: "Collapse all" }).click();
+  await nextFrame();
+  {
+    const root = compareScreen.container.querySelector<HTMLElement>(
+      "[data-artifacts-root]",
+    )!;
+    const card = compareScreen.container.querySelector<HTMLElement>(
+      '[data-artifacts-part="repo-browser"]',
+    )!;
+    const browser = compareScreen.container.querySelector<HTMLElement>(
+      '[data-artifacts-part="diff-browser"]',
+    )!;
+    const sidebar = compareScreen
+      .getByRole("navigation", { name: "Changed files" })
+      .element() as HTMLElement;
+    const rootRect = root.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    const browserRect = browser.getBoundingClientRect();
+    const sidebarRect = sidebar.getBoundingClientRect();
+    expect(rootRect.height).toBeCloseTo(736, 0);
+    expect(cardRect.height).toBeCloseTo(736, 0);
+    expect(Math.abs(browserRect.bottom - rootRect.bottom)).toBeLessThanOrEqual(
+      2,
+    );
+    expect(Math.abs(sidebarRect.bottom - rootRect.bottom)).toBeLessThanOrEqual(
+      2,
+    );
+  }
+  await compareScreen.unmount();
+
+  // 3. Commit diff view with all files collapsed inside 736px parent via h-full
+  const commitScreen = await render(
+    <div className="isolate" style={{ height: 736 }}>
+      <Artifacts
+        {...commonProps}
+        className="h-full"
+        defaultLocation={{
+          repo: "site",
+          tab: "commits",
+          commit: hash,
+        }}
+      />
+    </div>,
+  );
+  await expect.element(commitScreen.getByText("2 files changed")).toBeVisible();
+  await commitScreen.getByRole("button", { name: "Diff options" }).click();
+  await commitScreen.getByRole("menuitem", { name: "Collapse all" }).click();
+  await nextFrame();
+  {
+    const root = commitScreen.container.querySelector<HTMLElement>(
+      "[data-artifacts-root]",
+    )!;
+    const card = commitScreen.container.querySelector<HTMLElement>(
+      '[data-artifacts-part="repo-browser"]',
+    )!;
+    const browser = commitScreen.container.querySelector<HTMLElement>(
+      '[data-artifacts-part="diff-browser"]',
+    )!;
+    const sidebar = commitScreen
+      .getByRole("navigation", { name: "Changed files" })
+      .element() as HTMLElement;
+    const rootRect = root.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    const browserRect = browser.getBoundingClientRect();
+    const sidebarRect = sidebar.getBoundingClientRect();
+    expect(rootRect.height).toBeCloseTo(736, 0);
+    expect(cardRect.height).toBeCloseTo(736, 0);
+    expect(Math.abs(browserRect.bottom - rootRect.bottom)).toBeLessThanOrEqual(
+      2,
+    );
+    expect(Math.abs(sidebarRect.bottom - rootRect.bottom)).toBeLessThanOrEqual(
+      2,
+    );
+  }
+  await commitScreen.unmount();
+
+  // 4. Files view with short content inside a 736px container with h-full
+  const filesScreen = await render(
+    <div style={{ height: 736 }}>
+      <Artifacts
+        {...commonProps}
+        className="h-full"
+        defaultLocation={{ repo: "site", path: "" }}
+      />
+    </div>,
+  );
+  await expect
+    .element(filesScreen.getByRole("navigation", { name: "Files" }))
+    .toBeVisible();
+  await expect
+    .element(filesScreen.getByRole("button", { name: "package.json" }))
+    .toBeVisible();
+  await nextFrame();
+  {
+    const root = filesScreen.container.querySelector<HTMLElement>(
+      "[data-artifacts-root]",
+    )!;
+    const card = filesScreen.container.querySelector<HTMLElement>(
+      '[data-artifacts-part="repo-browser"]',
+    )!;
+    const sidebar = filesScreen
+      .getByRole("navigation", { name: "Files" })
+      .element() as HTMLElement;
+    const split = sidebar.parentElement!.parentElement!.parentElement!;
+    const rootRect = root.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    const splitRect = split.getBoundingClientRect();
+    const sidebarRect = sidebar.getBoundingClientRect();
+    expect(rootRect.height).toBeCloseTo(736, 0);
+    expect(cardRect.height).toBeCloseTo(736, 0);
+    expect(Math.abs(splitRect.bottom - rootRect.bottom)).toBeLessThanOrEqual(2);
+    expect(Math.abs(sidebarRect.bottom - rootRect.bottom)).toBeLessThanOrEqual(
+      2,
+    );
+  }
+  await filesScreen.unmount();
+});

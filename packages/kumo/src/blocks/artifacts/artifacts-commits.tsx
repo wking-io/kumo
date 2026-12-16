@@ -493,7 +493,7 @@ export function ArtifactsCommitView({ className }: ArtifactsCommitViewProps) {
   };
 
   const header = (
-    <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
+    <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pt-3">
       <ArtifactsLink
         to={back}
         className="inline-flex min-h-7 items-center gap-1.5 text-sm text-kumo-link hover:underline"
@@ -563,7 +563,10 @@ export function ArtifactsCommitView({ className }: ArtifactsCommitViewProps) {
       {...focus}
       data-artifacts-part="commit-view"
       data-status={status}
-      className={cn("text-pretty outline-none", className)}
+      className={cn(
+        "flex min-h-0 flex-1 flex-col text-pretty outline-none",
+        className,
+      )}
     >
       {header}
       {body}
@@ -586,7 +589,7 @@ function CommitMeta({
   const text = messageBody(commit.message);
   const committed = toMillis(commit.committedAt);
   return (
-    <div className="grid grid-cols-1 gap-1.5 border-b border-kumo-hairline px-4 pt-1.5 pb-3.5">
+    <div className="grid shrink-0 grid-cols-1 gap-1.5 border-b border-kumo-hairline px-4 pt-1.5 pb-3.5">
       <h3
         className="m-0 text-base font-semibold break-words text-kumo-default outline-none"
         tabIndex={-1}
@@ -689,7 +692,10 @@ function CommitDiffFiles({
     );
   }
   return (
-    <section aria-label={labels.changedFiles}>
+    <section
+      aria-label={labels.changedFiles}
+      className="flex min-h-0 flex-1 flex-col"
+    >
       {staleError(resource, labels.loadDiffFailed)}
       <ArtifactsDiffToolbar
         files={data.files}
@@ -712,6 +718,7 @@ function CommitDiffFiles({
         onModeChange={setMode}
         hideToolbar
         onAnyExpandedChange={setAnyExpanded}
+        className="flex-1"
       />
     </section>
   );
