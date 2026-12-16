@@ -466,6 +466,13 @@ export interface ArtifactsPreview {
   /** The switch's name for this view. Default `labels.preview`. */
   label?: string;
   /**
+   * Custom file icon for matching files across the tree, search results,
+   * headers and diffs. Pass an element (such as `<GameControllerIcon />`) or
+   * a function of the file's path; returning `null`, `undefined`, or `false`
+   * falls back to the built-in file icon.
+   */
+  icon?: ReactNode | ((path: string) => ReactNode);
+  /**
    * Renders the preview. It may suspend, such as a `React.lazy` component
    * that loads a heavy library: the block shows a loading state meanwhile,
    * and if it throws, a note with a switch back to the code.
@@ -633,4 +640,10 @@ export interface ArtifactsProps extends ArtifactsLoaders {
    * built on another diff library. The block keeps drawing file headers.
    */
   renderDiff?: ComponentType<ArtifactsRenderDiffInput>;
+  /**
+   * Renders a custom file icon for a repository path across the tree, search
+   * results, file headers and diffs. Return `null`, `undefined`, or `false`
+   * to fall back to a matching preview's `icon` or the built-in file icon.
+   */
+  renderFileIcon?: (path: string) => ReactNode;
 }

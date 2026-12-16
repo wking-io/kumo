@@ -2,23 +2,33 @@ import type { ReactNode } from "react";
 import { cn } from "@cloudflare/kumo";
 import { ArtifactsProvider, useArtifactsView } from "./artifacts-context";
 import { DiffView } from "./artifacts-diff";
+import { FileIconView } from "./artifacts-file-icon";
 import { ArtifactsRepoBrowser } from "./artifacts-repo-browser";
 import { ArtifactsRepoList } from "./artifacts-repo-list";
 import type { ArtifactsProps } from "./artifacts-types";
 
 /** Browse repositories with a set of async loaders. Supply action callbacks to enable writes. */
 export function Artifacts(props: ArtifactsProps) {
-  const block = (
+  let block = (
     <ArtifactsProvider props={props}>
       <ArtifactsLayout />
     </ArtifactsProvider>
   );
   // Without `renderDiff`, an outer `DiffView` provider still applies.
-  return props.renderDiff ? (
-    <DiffView.Provider value={props.renderDiff}>{block}</DiffView.Provider>
-  ) : (
-    block
-  );
+  if (props.renderDiff) {
+    block = (
+      <DiffView.Provider value={props.renderDiff}>{block}</DiffView.Provider>
+    );
+  }
+  // Without `renderFileIcon`, an outer `FileIconView` provider still applies.
+  if (props.renderFileIcon) {
+    block = (
+      <FileIconView.Provider value={props.renderFileIcon}>
+        {block}
+      </FileIconView.Provider>
+    );
+  }
+  return block;
 }
 
 /** Edit the repository layout here without losing the list and create routes. */
@@ -60,3 +70,4 @@ export {
   type ArtifactsDiffListProps,
   type ArtifactsDiffProps,
 } from "./artifacts-diff";
+export { FileIconView } from "./artifacts-file-icon";

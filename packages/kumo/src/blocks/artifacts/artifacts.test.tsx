@@ -22,7 +22,11 @@ import {
   type ArtifactsProps as BrowserProps,
 } from "./artifacts";
 import { findPaths } from "./artifacts-utils";
-import { ArtifactsFileIcon, fileKind } from "./artifacts-file-icon";
+import {
+  ArtifactsFileIcon,
+  fileKind,
+  FileIconView,
+} from "./artifacts-file-icon";
 import { fileExtensions, fileGlyphs, fileNames } from "./artifacts-file-glyphs";
 import { Artifacts, defaults } from "./tests/fixture";
 type ArtifactsProps = Partial<BrowserProps>;
@@ -4723,6 +4727,173 @@ describe("Artifacts file icons", () => {
       ),
     );
     expect(new Set(gradients).size).toBe(gradients.length);
+  });
+
+  it("applies preview.icon across the file tree, finder results, diff file tree and diff headers", async () => {
+    const arcadePreview: ArtifactsPreview = {
+      id: "arcade",
+      match: { extensions: ["arcade"] },
+      needs: "url",
+      icon: <svg data-testid="arcade-icon" />,
+      render: ({ path }) => <div>{path}</div>,
+    };
+    const customPreviews = [...previews, arcadePreview];
+    const target = commit("a");
+    const { container } = render(
+      <FilePreviews.Provider value={customPreviews}>
+        <Artifacts
+          defaultLocation={{ repo: "site", file: "games/pong.arcade" }}
+          paths={async () => ["games/pong.arcade", "README.md"]}
+          tree={async () => [
+            { name: "games", type: "tree" },
+            { name: "README.md", type: "blob" },
+          ]}
+          file={async ({ path }) => ({
+            path,
+            file: { contents: "" },
+            isBinary: true,
+            url: "https://example.com/pong.arcade",
+          })}
+          commits={async () => ({ items: [target], hasMore: false })}
+          commit={async () => ({ commit: target })}
+          commitDiff={async () => ({
+            commit: target,
+            parent: null,
+            files: [
+              {
+                path: "games/pong.arcade",
+                status: "modified",
+                kind: "text",
+                additions: 1,
+                deletions: 0,
+                patch:
+                  "--- a/games/pong.arcade\n+++ b/games/pong.arcade\n@@ -1 +1,2 @@\n score=1\n+score=2\n",
+              },
+              {
+                path: "README.md",
+                status: "modified",
+                kind: "text",
+                additions: 1,
+                deletions: 0,
+                patch:
+                  "--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n hi\n+more\n",
+              },
+            ],
+          })}
+        />
+      </FilePreviews.Provider>,
+    );
+
+    // File tree row uses preview.icon (even when the preview sets needs: "url").
+    const tree = await screen.findByRole("tree", { name: "Files" });
+    await waitFor(() => {
+      expect(within(tree).getByTestId("arcade-icon")).toBeTruthy();
+    });
+    const customWrapper = within(tree)
+      .getByTestId("arcade-icon")
+      .closest("[data-artifacts-file-icon]");
+    expect(customWrapper?.getAttribute("data-artifacts-file-icon")).toBe(
+      "custom",
+    );
+    expect(customWrapper?.getAttribute("aria-hidden")).toBe("true");
+
+    // Finder/search results use preview.icon.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Find a file by name" }),
+    );
+    const finderInput = container.querySelector<HTMLInputElement>(
+      "[data-artifacts-finder-input]",
+    );
+    expect(finderInput).toBeTruthy();
+    fireEvent.change(finderInput!, { target: { value: "pong" } });
+    const finder = container.querySelector<HTMLElement>(
+      "[data-artifacts-part=finder]",
+    );
+    expect(finder).toBeTruthy();
+    await waitFor(() => {
+      expect(within(finder!).getByTestId("arcade-icon")).toBeTruthy();
+    });
+    fireEvent.keyDown(finderInput!, { key: "Escape" });
+
+    // Commit diff file tree and diff header both use preview.icon.
+    fireEvent.click(screen.getByRole("tab", { name: "Commits" }));
+    const commitLink = await screen.findByText(target.message);
+    fireEvent.click(commitLink);
+    const diffNav = await screen.findByRole("navigation", {
+      name: "Changed files",
+    });
+    expect(within(diffNav).getByTestId("arcade-icon")).toBeTruthy();
+    const diffHeaders = container.querySelectorAll(
+      "[data-artifacts-part='diff-file']",
+    );
+    expect(diffHeaders.length).toBeGreaterThan(0);
+    expect(
+      within(diffHeaders[0] as HTMLElement).getByTestId("arcade-icon"),
+    ).toBeTruthy();
+  });
+
+  it("supports renderFileIcon with precedence renderFileIcon > preview.icon > built-in", () => {
+    const customPreviews: readonly ArtifactsPreview[] = [
+      ...previews,
+      {
+        id: "arcade",
+        match: { extensions: ["arcade", "rom"] },
+        icon: (path) =>
+          path.endsWith(".rom") ? (
+            <svg data-testid="rom-preview-icon" />
+          ) : (
+            <svg data-testid="arcade-preview-icon" />
+          ),
+        render: () => null,
+      },
+    ];
+    const renderFileIcon = (path: string) => {
+      if (path.endsWith(".beat")) return <svg data-testid="beat-override" />;
+      if (path.endsWith(".arcade"))
+        return <svg data-testid="arcade-override" />;
+      if (path.endsWith(".rom")) return null;
+      return undefined;
+    };
+
+    const { container } = render(
+      <FilePreviews.Provider value={customPreviews}>
+        <FileIconView.Provider value={renderFileIcon}>
+          <ArtifactsFileIcon path="tracks/loop.beat" />
+          <ArtifactsFileIcon path="games/pong.arcade" />
+          <ArtifactsFileIcon path="games/cart.rom" />
+          <ArtifactsFileIcon path="src/index.ts" />
+        </FileIconView.Provider>
+      </FilePreviews.Provider>,
+    );
+
+    // .beat has no preview, so renderFileIcon supplies the icon.
+    expect(screen.getByTestId("beat-override")).toBeTruthy();
+    // .arcade has both renderFileIcon and preview.icon; renderFileIcon wins.
+    expect(screen.getByTestId("arcade-override")).toBeTruthy();
+    expect(screen.queryByTestId("arcade-preview-icon")).toBeNull();
+    // .rom returns null from renderFileIcon, falling back to preview.icon.
+    expect(screen.getByTestId("rom-preview-icon")).toBeTruthy();
+    // .ts returns undefined from renderFileIcon and has no preview.icon, falling back to built-in.
+    expect(
+      container.querySelector(
+        "[data-artifacts-file-icon='lang-typescript-duo']",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("wires renderFileIcon through Artifacts props", async () => {
+    await renderBlock({
+      defaultLocation: { repo: "site", file: "tracks/loop.beat" },
+      paths: async () => ["tracks/loop.beat"],
+      tree: async () => [{ name: "tracks", type: "tree" }],
+      file: async ({ path }) => ({ path, file: { contents: "bpm=120\n" } }),
+      renderFileIcon: (path) =>
+        path.endsWith(".beat") ? <svg data-testid="prop-beat-icon" /> : null,
+    });
+    const tree = await screen.findByRole("tree", { name: "Files" });
+    await waitFor(() => {
+      expect(within(tree).getByTestId("prop-beat-icon")).toBeTruthy();
+    });
   });
 });
 

@@ -1,4 +1,3 @@
-import { FileIcon } from "@phosphor-icons/react";
 import {
   Component,
   createContext,
@@ -21,6 +20,7 @@ import {
   formatUnifiedPatch,
   parseUnifiedPatch,
 } from "./artifacts-diff";
+import { ArtifactsFileIcon } from "./artifacts-file-icon";
 import { useLabels, type ArtifactsLabels } from "./artifacts-labels";
 import {
   ArtifactsEmpty,
@@ -70,7 +70,7 @@ function PdfDownload({ file }: { file: ArtifactsFile }) {
     file.size && file.size > MAX_PDF_BYTES ? formatBytes(file.size) : undefined;
   return (
     <ArtifactsEmpty
-      icon={<FileIcon size={32} aria-hidden />}
+      icon={<ArtifactsFileIcon path={file.path} className="size-8" />}
       title={labels.pdfTooLarge}
       description={labels.pdfLimit(
         MAX_PDF_MIB,
@@ -90,16 +90,18 @@ function PdfDownload({ file }: { file: ArtifactsFile }) {
 }
 
 function TooLargeToPreview({
+  path,
   size,
   onShowAnyway,
 }: {
+  path: string;
   size: number;
   onShowAnyway: () => void;
 }) {
   const labels = useLabels();
   return (
     <ArtifactsEmpty
-      icon={<FileIcon size={32} />}
+      icon={<ArtifactsFileIcon path={path} className="size-8" />}
       title={labels.tooLargeToPreview(formatBytes(size))}
       contents={
         <Button size="sm" onClick={onShowAnyway}>
@@ -115,6 +117,23 @@ interface PreviewRule {
   id: string;
   match: ArtifactsPreviewMatch;
   needs?: "text" | "url";
+}
+
+/** Score a preview's name or extension match against a lowercased basename. */
+function pathMatchScore(
+  match: ArtifactsPreviewMatch,
+  name: string,
+  extensions: readonly string[],
+): number {
+  const { names, extensions: wanted } = match;
+  if (names?.some((n) => n.toLowerCase() === name)) return 1000;
+  if (wanted) {
+    const hit = extensions.find((ext) =>
+      wanted.some((w) => w.toLowerCase() === ext),
+    );
+    if (hit) return hit.split(".").length;
+  }
+  return -1;
 }
 
 /**
@@ -142,14 +161,8 @@ export function findPreview<P extends PreviewRule>(
     const { names, extensions: wanted, test } = preview.match;
     let score = 0;
     if (names || wanted) {
-      if (names?.some((n) => n.toLowerCase() === name)) score = 1000;
-      else {
-        const hit = extensions.find((ext) =>
-          wanted?.some((w) => w.toLowerCase() === ext),
-        );
-        if (!hit) continue;
-        score = hit.split(".").length;
-      }
+      score = pathMatchScore(preview.match, name, extensions);
+      if (score < 0) continue;
     } else if (!test) continue;
     if (score < bestScore) continue;
     if (typeof file === "string") {
@@ -162,6 +175,31 @@ export function findPreview<P extends PreviewRule>(
     bestScore = score;
   }
   return best;
+}
+
+/**
+ * Resolves a custom file icon from the preview matching `path` by name or
+ * extension (without needing file bytes or `url`). Skips `test`-only previews.
+ */
+export function findPreviewIcon(
+  previews: readonly ArtifactsPreview[],
+  path: string,
+): ReactNode {
+  const name = baseName(path).toLowerCase();
+  const segments = name.split(".");
+  const extensions = segments
+    .slice(1)
+    .map((_, i) => segments.slice(i + 1).join("."));
+  let best: ArtifactsPreview | undefined;
+  let bestScore = -1;
+  for (const preview of previews) {
+    const score = pathMatchScore(preview.match, name, extensions);
+    if (score < 0 || score < bestScore) continue;
+    best = preview;
+    bestScore = score;
+  }
+  const icon = best?.icon;
+  return typeof icon === "function" ? icon(path) : icon;
 }
 
 // =============================================================================
@@ -1172,6 +1210,7 @@ export function PreviewSlot({
   if (size > previewByteLimit(preview) && shownKey !== consentKey) {
     return (
       <TooLargeToPreview
+        path={file.path}
         size={size}
         onShowAnyway={() => setShownKey(consentKey)}
       />
@@ -1183,7 +1222,7 @@ export function PreviewSlot({
       key={consentKey}
       fallback={() => (
         <ArtifactsEmpty
-          icon={<FileIcon size={32} />}
+          icon={<ArtifactsFileIcon path={file.path} className="size-8" />}
           title={labels.previewFailed}
           description={labels.somethingWentWrong}
           contents={

@@ -522,6 +522,7 @@ export function readRepositories(
 | Copy and translations | `artifacts-labels.tsx` |
 | Author lookup, avatars and agent labels | `artifacts-authors.tsx` and `artifacts-commits.tsx` |
 | File previews and syntax highlighting | `artifacts-previews.tsx` and `artifacts-code.tsx` |
+| File icons | `artifacts-file-icon.tsx` |
 | Diffs and the Compare tab | `artifacts-diff.tsx` and `artifacts-compare.tsx` |
 
 ### Your own layout
@@ -950,6 +951,57 @@ export function AnsiLogPreview({ text }: ArtifactsPreviewInput) {
     reuses the built-in with its own <code>id</code> and extension. Neither
     parser runs code from the file.
   </p>
+
+### Custom file icons
+
+  <p>
+    Every file icon in the tree, file finder, headers and diffs renders through
+    <code> ArtifactsFileIcon</code> in <code>artifacts-file-icon.tsx</code>.
+    Set <code>icon</code> on a custom preview entry to give matching files a
+    custom icon, or pass <code>renderFileIcon</code> on <code>Artifacts</code>
+    {" "}for file types without a preview. <code>renderFileIcon</code> takes
+    precedence over a preview’s <code>icon</code>; returning <code>null</code>
+    {" "}or <code>undefined</code> falls through to the next layer and then the
+    built-in icon.
+  </p>
+
+```tsx
+import { GameControllerIcon, MusicNoteIcon } from "@phosphor-icons/react";
+import {
+  Artifacts,
+  type ArtifactsPreview,
+  type ArtifactsProps,
+} from "./components/kumo/artifacts/artifacts";
+import {
+  FilePreviews,
+  previews,
+} from "./components/kumo/artifacts/artifacts-previews";
+
+const customPreviews: readonly ArtifactsPreview[] = [
+  ...previews,
+  {
+    id: "arcade",
+    match: { extensions: ["arcade"] },
+    icon: <GameControllerIcon />,
+    render: ({ text }) => (
+      <pre className="p-4 font-mono text-xs">{text}</pre>
+    ),
+  },
+];
+
+export function RepositoriesWithCustomIcons(props: ArtifactsProps) {
+  return (
+    <FilePreviews.Provider value={customPreviews}>
+      <Artifacts
+        {...props}
+        renderFileIcon={(path) =>
+          path.endsWith(".beat") ? <MusicNoteIcon /> : null
+        }
+      />
+    </FilePreviews.Provider>
+  );
+}
+```
 
 ### Authors and avatars
 

@@ -190,7 +190,7 @@ function ReadmeSection() {
     return (
       <ArtifactsSkeleton>
         <div className={titleClasses}>
-          <ArtifactsFileIcon path={readmeEntry.name} className="size-3.5" />
+          <ArtifactsFileIcon path={readmePath} className="size-3.5" />
           <ArtifactsFileLabel name={readmeEntry.name} />
         </div>
         <div className="grid gap-2 px-6 py-5 text-sm">
@@ -209,7 +209,7 @@ function ReadmeSection() {
   return (
     <section aria-label={readmeEntry.name}>
       <div className={titleClasses}>
-        <ArtifactsFileIcon path={readmeEntry.name} className="size-3.5" />
+        <ArtifactsFileIcon path={readmePath} className="size-3.5" />
         <ArtifactsFileLabel name={readmeEntry.name} />
       </div>
       {largeText && !preview ? (
