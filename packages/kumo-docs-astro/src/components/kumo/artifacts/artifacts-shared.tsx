@@ -733,7 +733,7 @@ export function DirectoryRows({
   const [focus, setFocus] = useState(-1);
   const jump = useRef(-1);
   const count = entries.length;
-  const windowed = count > 80;
+  const windowed = count > 25;
   useLayoutEffect(() => {
     if (!windowed) return undefined;
     const el = list.current!;

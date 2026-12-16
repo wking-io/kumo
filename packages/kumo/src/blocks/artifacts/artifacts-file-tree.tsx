@@ -4,6 +4,7 @@ import {
   FolderIcon,
 } from "@phosphor-icons/react";
 import {
+  startTransition,
   useEffect,
   useId,
   useMemo,
@@ -11,6 +12,7 @@ import {
   useState,
   useCallback,
   useLayoutEffect,
+  type RefObject,
 } from "react";
 import {
   FileTree,
@@ -95,24 +97,15 @@ function FileListError({
 }
 
 // Toasty's global viewport floats over the page. Compose Kumo's Toast parts
-// here so the actions stay below the scrollable rows, even inside the sheet.
-function FileTreeToasts({
-  sheet = false,
-  hidden = false,
-}: {
-  sheet?: boolean;
-  hidden?: boolean;
-}) {
+// here so the actions stay below the scrollable rows.
+function FileTreeToasts() {
   const { labels } = useArtifactsView();
   const { toasts } = useKumoToastManager();
   return (
     <Toast.Viewport
       aria-label={labels.fileNotifications}
-      hidden={hidden || !toasts.length}
-      className={cn(
-        "relative isolate shrink-0 outline-none",
-        sheet ? "-mx-1 -mb-1 pt-2" : "px-2.5 pt-2 pb-2.5",
-      )}
+      hidden={!toasts.length}
+      className="relative isolate shrink-0 px-2.5 pt-2 pb-2.5 outline-none"
     >
       {toasts.map((toast) => {
         const resource: ArtifactsResource<unknown> | undefined = toast.data;
@@ -129,41 +122,19 @@ function FileTreeToasts({
               "data-[ending-style]:data-[swipe-direction=left]:[transform:translateX(-105%)] data-[ending-style]:data-[swipe-direction=right]:[transform:translateX(105%)]",
               toast.limited && "hidden",
               toast.variant === "error" && "ring-kumo-danger",
-              sheet &&
-                "min-[375px]:py-[9px] min-[375px]:pr-2.5 min-[375px]:pl-[13px]",
             )}
           >
             <div className="absolute inset-0 rounded-xl bg-kumo-danger-tint/50" />
-            <Toast.Content
-              className={cn(
-                "isolate flex flex-col gap-2.5",
-                sheet &&
-                  "gap-2 min-[375px]:flex-row min-[375px]:items-center min-[375px]:justify-between min-[375px]:gap-1",
-              )}
-            >
-              <Toast.Title
-                className={cn(
-                  "min-w-0 text-base leading-[19px] font-[520] tracking-[-0.012em] wrap-anywhere text-kumo-danger",
-                  sheet &&
-                    "text-[15px] leading-[21px] min-[375px]:text-base min-[375px]:leading-[18px]",
-                )}
-              />
-              <div
-                className={cn(
-                  "flex shrink-0 items-center justify-end gap-1.5",
-                  sheet && "min-[375px]:gap-1",
-                )}
-              >
+            <Toast.Content className="isolate flex flex-col gap-2.5">
+              <Toast.Title className="min-w-0 text-base leading-[19px] font-[520] tracking-[-0.012em] wrap-anywhere text-kumo-danger" />
+              <div className="flex shrink-0 items-center justify-end gap-1.5">
                 <Toast.Close
                   aria-hidden={false}
                   render={
                     <Button
                       variant="ghost"
                       size="sm"
-                      className={cn(
-                        "pb-px text-kumo-subtle",
-                        sheet && "min-h-[34px] text-base leading-[1.33333]",
-                      )}
+                      className="pb-px text-kumo-subtle"
                     />
                   }
                 >
@@ -173,11 +144,7 @@ function FileTreeToasts({
                   <Button
                     size="sm"
                     variant="outline"
-                    className={cn(
-                      "min-w-[74px] justify-center fill-kumo-danger pb-px text-kumo-danger ring-kumo-danger/50 hover:bg-kumo-danger/10 hover:text-kumo-danger! hover:ring-kumo-danger/50! disabled:opacity-70",
-                      sheet &&
-                        "min-h-[34px] min-w-[84px] text-base leading-[1.33333]",
-                    )}
+                    className="min-w-[74px] justify-center fill-kumo-danger pb-px text-kumo-danger ring-kumo-danger/50 hover:bg-kumo-danger/10 hover:text-kumo-danger! hover:ring-kumo-danger/50! disabled:opacity-70"
                     onClick={() => void resource?.refetch?.()}
                     aria-busy={busy || undefined}
                     disabled={busy || !resource?.refetch}
@@ -397,6 +364,7 @@ function RepositoryTree({
 export function ArtifactsFileSheet({ className }: { className?: string }) {
   const { queries, location, labels, repoState } = useArtifactsView();
   const [open, setOpen] = useState(false);
+  const [rowsReady, setRowsReady] = useState(false);
   // Picking a file sends focus into it, so closing must not pull it back.
   const picked = useRef(false);
   const place = location
@@ -407,6 +375,7 @@ export function ArtifactsFileSheet({ className }: { className?: string }) {
   if (place !== shown) {
     setShown(place);
     setOpen(false);
+    setRowsReady(false);
   }
   if (!location) return null;
   // A folder shows its README as the open file, so the button names that.
@@ -435,6 +404,7 @@ export function ArtifactsFileSheet({ className }: { className?: string }) {
         onClick={() => {
           picked.current = false;
           setOpen(true);
+          startTransition(() => setRowsReady(true));
         }}
       >
         <ArtifactsFileLabel
@@ -444,7 +414,13 @@ export function ArtifactsFileSheet({ className }: { className?: string }) {
         />
         <CaretDownIcon className="size-4 shrink-0 text-kumo-subtle" />
       </Button>
-      <LayerDialog open={open} onOpenChange={setOpen}>
+      <LayerDialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setRowsReady(false);
+        }}
+      >
         <LayerDialog.Content finalFocus={() => !picked.current}>
           <LayerDialog.Title>{labels.files}</LayerDialog.Title>
           <LayerDialog.Description>
@@ -458,9 +434,11 @@ export function ArtifactsFileSheet({ className }: { className?: string }) {
             <FileSheetBody
               start={location.file ? parentPath(location.file) : location.path}
               current={file}
+              ready={rowsReady}
               onPick={() => {
                 picked.current = true;
                 setOpen(false);
+                setRowsReady(false);
               }}
             />
           </LayerDialog.Body>
@@ -512,31 +490,88 @@ function SheetPath({ base, go }: { base: string; go: (path: string) => void }) {
 function FileSheetBody({
   start,
   current,
+  ready,
   onPick,
 }: {
   /** The folder to list first: the open file's. */
   start: string;
   current: string | undefined;
+  ready: boolean;
+  onPick: () => void;
+}) {
+  const { location, labels } = useArtifactsView();
+  const [query, setQuery] = useState("");
+  const searching = query.trim() !== "";
+  const rows = useRef<HTMLDivElement>(null);
+  if (!location) return null;
+
+  return (
+    <div className="flex h-[calc(85dvh-8.5rem-env(safe-area-inset-bottom,0px))] min-h-0 flex-col text-pretty [&>*:first-child]:shrink-0">
+      <ArtifactsSheetSearch
+        value={query}
+        onValueChange={setQuery}
+        label={labels.findFileByName}
+        placeholder={labels.findFile}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && searching) {
+            rows.current
+              ?.querySelector<HTMLElement>("[data-artifacts-row]")
+              ?.click();
+          }
+        }}
+      />
+      <div
+        data-directory-scroll=""
+        className="relative -mx-4 min-h-0 flex-1 [scrollbar-width:none] overflow-auto overscroll-contain px-4 [overflow-anchor:none]"
+      >
+        {ready && (
+          <FileSheetRows
+            start={start}
+            current={current}
+            query={query}
+            searching={searching}
+            rows={rows}
+            onPick={onPick}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function FileSheetRows({
+  start,
+  current,
+  query,
+  searching,
+  rows,
+  onPick,
+}: {
+  start: string;
+  current: string | undefined;
+  query: string;
+  searching: boolean;
+  rows: RefObject<HTMLDivElement | null>;
   onPick: () => void;
 }) {
   const { location, labels, recentFiles } = useArtifactsView();
   useFileIndex();
   const [base, setDir] = useState(start);
-  const [query, setQuery] = useState("");
-  const searching = query.trim() !== "";
   const folder = useDirectory(base, !searching);
   const search = useFileSearch(query);
   const paths = search?.data;
-  const known = useMemo(() => new Set(paths), [paths]);
+  const known = useMemo(
+    () => (recentFiles.length > 0 && search?.complete ? new Set(paths) : null),
+    [paths, recentFiles.length, search?.complete],
+  );
   const entries = useMemo(() => folderEntries(folder?.data), [folder?.data]);
-  const rows = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
   useEffect(() => {
     // The folder row tapped is gone: focus the new folder's first row.
     if (!moved.current || !folder?.data) return;
     moved.current = false;
     rows.current?.querySelector<HTMLElement>("[data-artifacts-row]")?.focus();
-  }, [base, folder?.data]);
+  }, [base, folder?.data, rows]);
   if (!location) return null;
 
   const sheetSkeleton = (
@@ -596,102 +631,79 @@ function FileSheetBody({
   );
 
   const recent = recentFiles
-    .filter(
-      (path) => path !== current && (!search?.complete || known.has(path)),
-    )
+    .filter((path) => path !== current && (!known || known.has(path)))
     .slice(0, 3);
 
   return (
-    <div className="flex h-[calc(85dvh-8.5rem-env(safe-area-inset-bottom,0px))] min-h-0 flex-col text-pretty [&>*:first-child]:shrink-0">
-      <ArtifactsSheetSearch
-        value={query}
-        onValueChange={setQuery}
-        label={labels.findFileByName}
-        placeholder={labels.findFile}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && searching) {
-            rows.current
-              ?.querySelector<HTMLElement>("[data-artifacts-row]")
-              ?.click();
-          }
-        }}
-      />
-      <div
-        data-directory-scroll=""
-        className="relative -mx-4 min-h-0 flex-1 [scrollbar-width:none] overflow-auto overscroll-contain px-4 [overflow-anchor:none]"
-      >
-        {!searching && pending && <SheetPath base={base} go={go} />}
-        {pending ?? (
-          <div ref={rows} data-artifacts-rows="">
-            {searching ? (
-              <>
-                <ArtifactsMatches
-                  key={query}
-                  query={query}
-                  paths={paths}
-                  recent={recentFiles}
-                  complete={search?.complete}
-                  foldersRead={search?.foldersRead}
-                  walking={search?.walking}
-                  onKeepSearching={search?.keepSearching}
-                  row={(path) => fileRow(path, parentPath(path))}
+    <>
+      {!searching && pending && <SheetPath base={base} go={go} />}
+      {pending ?? (
+        <div ref={rows} data-artifacts-rows="">
+          {searching ? (
+            <>
+              <ArtifactsMatches
+                key={query}
+                query={query}
+                paths={paths}
+                recent={recentFiles}
+                complete={search?.complete}
+                foldersRead={search?.foldersRead}
+                walking={search?.walking}
+                onKeepSearching={search?.keepSearching}
+                row={(path) => fileRow(path, parentPath(path))}
+              />
+              {search?.inlineError && (
+                <ArtifactsFileListRetry
+                  onRetry={search.retryInline}
+                  retrying={search.retrying}
                 />
-                {search?.inlineError && (
-                  <ArtifactsFileListRetry
-                    onRetry={search.retryInline}
-                    retrying={search.retrying}
-                  />
-                )}
-              </>
-            ) : (
-              <>
-                <ArtifactsSheetGroup title={labels.recentFiles}>
-                  {recent.map((path) => fileRow(path, parentPath(path)))}
-                </ArtifactsSheetGroup>
-                <SheetPath base={base} go={go} />
-                {folder?.data?.length === 0 && (
-                  <p className="m-0 py-6 text-center text-sm text-kumo-subtle">
-                    {labels.emptyFolder}
-                  </p>
-                )}
-                <DirectoryRows
-                  key={base}
-                  className="m-0 list-none p-0"
-                  entries={entries}
-                  current={
-                    current && parentPath(current) === base
-                      ? baseName(current)
-                      : undefined
-                  }
-                  render={({ name: entry, type }) =>
-                    type === "tree" ? (
-                      <button
-                        type="button"
-                        data-artifacts-row=""
-                        onKeyDown={onRowKeyDown}
-                        className={SHEET_ROW_CLASSES}
-                        onClick={() => go(joinPath(base, entry))}
-                      >
-                        <FolderIcon
-                          weight="fill"
-                          className="size-5 shrink-0 text-kumo-brand"
-                        />
-                        <span className="min-w-0 flex-1 truncate">{entry}</span>
-                        <CaretRightIcon className="size-4 shrink-0 text-kumo-subtle" />
-                      </button>
-                    ) : (
-                      fileButton(joinPath(base, entry))
-                    )
-                  }
-                />
-              </>
-            )}
-          </div>
-        )}
-      </div>
-      <Toast.Provider timeout={0} limit={1}>
-        <FileTreeToasts sheet hidden={searching} />
-      </Toast.Provider>
-    </div>
+              )}
+            </>
+          ) : (
+            <>
+              <ArtifactsSheetGroup title={labels.recentFiles}>
+                {recent.map((path) => fileRow(path, parentPath(path)))}
+              </ArtifactsSheetGroup>
+              <SheetPath base={base} go={go} />
+              {folder?.data?.length === 0 && (
+                <p className="m-0 py-6 text-center text-sm text-kumo-subtle">
+                  {labels.emptyFolder}
+                </p>
+              )}
+              <DirectoryRows
+                key={base}
+                className="m-0 list-none p-0"
+                entries={entries}
+                current={
+                  current && parentPath(current) === base
+                    ? baseName(current)
+                    : undefined
+                }
+                render={({ name: entry, type }) =>
+                  type === "tree" ? (
+                    <button
+                      type="button"
+                      data-artifacts-row=""
+                      onKeyDown={onRowKeyDown}
+                      className={SHEET_ROW_CLASSES}
+                      onClick={() => go(joinPath(base, entry))}
+                    >
+                      <FolderIcon
+                        weight="fill"
+                        className="size-5 shrink-0 text-kumo-brand"
+                      />
+                      <span className="min-w-0 flex-1 truncate">{entry}</span>
+                      <CaretRightIcon className="size-4 shrink-0 text-kumo-subtle" />
+                    </button>
+                  ) : (
+                    fileButton(joinPath(base, entry))
+                  )
+                }
+              />
+            </>
+          )}
+        </div>
+      )}
+    </>
   );
 }
