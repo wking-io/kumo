@@ -3083,10 +3083,11 @@ describe("Artifacts", () => {
         .querySelector('[data-artifacts-part="diff-list"]')!
         .querySelector('[data-artifacts-part="diff-toolbar"]'),
     ).toBeNull();
-    // Split empty filler cell uses 45-degree diagonal hatching.
+    // Split empty filler cell uses a seamless 10×10px 45-degree hatch (divides 20px rows evenly).
     const filler = document.querySelector<HTMLElement>("[data-diff-empty]")!;
     expect(filler).toBeTruthy();
-    expect(filler.style.backgroundImage).toContain("repeating-linear-gradient");
+    expect(filler.style.backgroundImage).toContain("linear-gradient(-45deg");
+    expect(filler.style.backgroundSize).toBe("10px 10px");
     fireEvent.click(screen.getByRole("tab", { name: /Commits\s*1/ }));
     expect(screen.queryByRole("tab", { name: "Split" })).toBeNull();
     expect(

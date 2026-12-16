@@ -1705,8 +1705,11 @@ function UnifiedRow({ row, context }: { row: DiffRow; context: RowContext }) {
   );
 }
 
+// 10×10px tile divides the 20px row height evenly so consecutive empty rows
+// join with zero seams at 1× and 2× DPR.
 const SPLIT_EMPTY_HATCH =
-  "repeating-linear-gradient(-45deg, transparent 0 5px, var(--color-kumo-hairline) 5px 6px)";
+  "linear-gradient(-45deg, var(--color-kumo-hairline) 0, var(--color-kumo-hairline) 0.5px, transparent 0.5px, transparent calc(50% - 0.5px), var(--color-kumo-hairline) calc(50% - 0.5px), var(--color-kumo-hairline) calc(50% + 0.5px), transparent calc(50% + 0.5px), transparent calc(100% - 0.5px), var(--color-kumo-hairline) calc(100% - 0.5px), var(--color-kumo-hairline) 100%)";
+const SPLIT_EMPTY_HATCH_SIZE = "10px 10px";
 
 function SplitHalf({
   row,
@@ -1736,7 +1739,11 @@ function SplitHalf({
         aria-hidden
         data-diff-empty=""
         className="bg-kumo-base"
-        style={{ height: LINE_HEIGHT, backgroundImage: SPLIT_EMPTY_HATCH }}
+        style={{
+          height: LINE_HEIGHT,
+          backgroundImage: SPLIT_EMPTY_HATCH,
+          backgroundSize: SPLIT_EMPTY_HATCH_SIZE,
+        }}
       />
     );
   }
