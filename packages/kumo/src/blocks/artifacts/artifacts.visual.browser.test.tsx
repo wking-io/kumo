@@ -3024,3 +3024,72 @@ test("Compare FileTree sidebar stretches button rows and does not prematurely tr
     )
     .toBeTruthy();
 });
+
+for (const mode of ["unified", "split"] as const) {
+  for (const width of [1280, 390] as const) {
+    test(`pins hidden-lines expander on horizontal scroll (${mode}, ${width}px) and matches header surface`, async () => {
+      await page.viewport(width, 800);
+      const oldLines = Array.from(
+        { length: 40 },
+        (_, i) => `const line_${i + 1} = ${i + 1};`,
+      );
+      oldLines[0] = `const line_1 = "${"old_long_segment_".repeat(80)}";`;
+      const newLines = [...oldLines];
+      newLines[0] = `const line_1 = "${"new_long_segment_".repeat(80)}";`;
+      newLines[24] = "const line_25 = 2500;";
+      const screen = await render(
+        <div className="@container/artifacts p-2">
+          <ArtifactsDiff
+            path="src/wide.ts"
+            status="modified"
+            kind="text"
+            oldContents={oldLines.join("\n") + "\n"}
+            newContents={newLines.join("\n") + "\n"}
+            additions={2}
+            deletions={2}
+            mode={mode}
+          />
+        </div>,
+      );
+      await nextFrame();
+
+      const header = screen.container.querySelector<HTMLElement>(
+        '[data-artifacts-part="diff"] > div',
+      )!;
+      const gapRows =
+        screen.container.querySelectorAll<HTMLElement>("[data-diff-gap]");
+      const stickyContent = screen.container.querySelectorAll<HTMLElement>(
+        "[data-diff-gap-content]",
+      )[1]!;
+      expect(stickyContent.textContent).toContain("12 hidden lines");
+
+      // Surface color matches the file header row identically.
+      const headerBg = getComputedStyle(header).backgroundColor;
+      for (const gapRow of gapRows) {
+        expect(getComputedStyle(gapRow).backgroundColor).toBe(headerBg);
+      }
+      expect(getComputedStyle(stickyContent).backgroundColor).toBe(headerBg);
+
+      // Find the horizontal scrollport enclosing the sticky hidden-lines row.
+      const scroller = stickyContent.closest<HTMLElement>(".overflow-x-auto")!;
+      expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth + 200);
+
+      scroller.scrollLeft = 400;
+      await nextFrame();
+      expect(scroller.scrollLeft).toBeGreaterThanOrEqual(300);
+
+      const scrollerRect = scroller.getBoundingClientRect();
+      const stickyRect = stickyContent.getBoundingClientRect();
+      const button = stickyContent.querySelector("button")!;
+      const buttonRect = button.getBoundingClientRect();
+      const label = stickyContent.querySelector("span:last-child")!;
+      const labelRect = label.getBoundingClientRect();
+
+      expect(stickyRect.left).toBeGreaterThanOrEqual(scrollerRect.left - 1);
+      expect(stickyRect.right).toBeLessThanOrEqual(scrollerRect.right + 1);
+      expect(buttonRect.left).toBeGreaterThanOrEqual(scrollerRect.left - 1);
+      expect(labelRect.left).toBeGreaterThanOrEqual(scrollerRect.left - 1);
+      expect(labelRect.right).toBeLessThanOrEqual(scrollerRect.right + 1);
+    });
+  }
+}

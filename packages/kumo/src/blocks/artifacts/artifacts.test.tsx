@@ -55,6 +55,7 @@ import {
   ArtifactsProvider,
   useArtifacts,
 } from "./artifacts-context";
+import { ArtifactsDiff } from "./artifacts-diff";
 import { ArtifactsFileSheet } from "./artifacts-file-tree";
 import { ArtifactsFileView } from "./artifacts-files";
 import { LabelsContext } from "./artifacts-labels";
@@ -4941,6 +4942,54 @@ describe("Artifacts file icons", () => {
     await waitFor(() => {
       expect(within(tree).getByTestId("prop-beat-icon")).toBeTruthy();
     });
+  });
+});
+
+describe("ArtifactsDiff visual regressions", () => {
+  it("pins the hidden-lines expander and matches the file header surface in unified and split modes", () => {
+    const oldLines = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`);
+    const newLines = [...oldLines];
+    newLines[0] = "line 1 " + "x".repeat(200);
+    newLines[24] = "line 25 changed";
+    const props = {
+      path: "src/wide.ts",
+      status: "modified" as const,
+      oldContents: oldLines.join("\n") + "\n",
+      newContents: newLines.join("\n") + "\n",
+    };
+
+    for (const mode of ["unified", "split"] as const) {
+      cleanup();
+      const { container } = render(<ArtifactsDiff {...props} mode={mode} />);
+      const header = container.querySelector<HTMLElement>(
+        '[data-artifacts-part="diff"] > div',
+      )!;
+      expect(header.className).toContain("bg-kumo-elevated");
+
+      const gapRows =
+        container.querySelectorAll<HTMLElement>("[data-diff-gap]");
+      expect(gapRows.length).toBeGreaterThan(0);
+      for (const gapRow of gapRows) {
+        expect(gapRow.className).toContain("bg-kumo-elevated");
+        expect(gapRow.className).not.toContain("bg-kumo-recessed");
+      }
+
+      const stickyContents = container.querySelectorAll<HTMLElement>(
+        "[data-diff-gap-content]",
+      );
+      expect(stickyContents.length).toBe(2);
+      const trailingGap = stickyContents[1]!;
+      expect(trailingGap.className).toContain("sticky");
+      expect(trailingGap.className).toContain("left-0");
+      expect(trailingGap.className).toContain("bg-kumo-elevated");
+      expect(trailingGap.style.maxWidth).toBe("100cqi");
+      expect(
+        within(trailingGap).getByRole("button", {
+          name: "Show 20 lines below",
+        }),
+      ).toBeTruthy();
+      expect(trailingGap.textContent).toContain("12 hidden lines");
+    }
   });
 });
 

@@ -1624,49 +1624,56 @@ function GapRow({
   const expandable = controls && (row.up || row.down);
   return (
     <div
-      className="flex items-center border-y border-kumo-hairline bg-kumo-recessed text-kumo-subtle"
+      data-diff-gap=""
+      className="flex items-center border-y border-kumo-hairline bg-kumo-elevated text-kumo-subtle"
       style={{ height: GAP_HEIGHT }}
       aria-hidden={controls ? undefined : true}
     >
-      <span
-        className="sticky left-0 z-[1] flex h-full shrink-0 items-center gap-0.5 bg-kumo-recessed px-1"
-        style={{ width }}
-      >
-        {expandable && row.down && (
-          <Button
-            size="xs"
-            variant="ghost"
-            shape="square"
-            icon={ArrowLineDownIcon}
-            title={labels.expandDown}
-            onClick={() => expand(row.gap, "down")}
-          />
-        )}
-        {expandable && row.up && (
-          <Button
-            size="xs"
-            variant="ghost"
-            shape="square"
-            icon={ArrowLineUpIcon}
-            title={labels.expandUp}
-            onClick={() => expand(row.gap, "up")}
-          />
-        )}
-        {expandable && row.hidden > EXPAND_STEP && (
-          <Button
-            size="xs"
-            variant="ghost"
-            shape="square"
-            icon={ArrowsOutLineVerticalIcon}
-            title={labels.expandAll}
-            onClick={() => expand(row.gap, "all")}
-          />
-        )}
-      </span>
       {controls && (
-        <span className="px-2" style={{ whiteSpace: "pre" }}>
-          {row.header ?? labels.hiddenLines(row.hidden)}
-        </span>
+        <div
+          data-diff-gap-content=""
+          className="sticky left-0 z-[1] flex h-full items-center bg-kumo-elevated"
+          style={{ maxWidth: "100cqi" }}
+        >
+          <span
+            className="flex h-full shrink-0 items-center gap-0.5 px-1"
+            style={{ width }}
+          >
+            {expandable && row.down && (
+              <Button
+                size="xs"
+                variant="ghost"
+                shape="square"
+                icon={ArrowLineDownIcon}
+                title={labels.expandDown}
+                onClick={() => expand(row.gap, "down")}
+              />
+            )}
+            {expandable && row.up && (
+              <Button
+                size="xs"
+                variant="ghost"
+                shape="square"
+                icon={ArrowLineUpIcon}
+                title={labels.expandUp}
+                onClick={() => expand(row.gap, "up")}
+              />
+            )}
+            {expandable && row.hidden > EXPAND_STEP && (
+              <Button
+                size="xs"
+                variant="ghost"
+                shape="square"
+                icon={ArrowsOutLineVerticalIcon}
+                title={labels.expandAll}
+                onClick={() => expand(row.gap, "all")}
+              />
+            )}
+          </span>
+          <span className="truncate px-2" style={{ whiteSpace: "pre" }}>
+            {row.header ?? labels.hiddenLines(row.hidden)}
+          </span>
+        </div>
       )}
     </div>
   );
@@ -1985,7 +1992,7 @@ export function ArtifactsDiffLines(input: ArtifactsRenderDiffInput) {
                   side === "new" && "border-l border-kumo-hairline",
                   FOCUS_RING,
                 )}
-                style={{ contain: "content" }}
+                style={{ contain: "content", containerType: "inline-size" }}
               >
                 <div className="w-max min-w-full">
                   {spacer(top)}
@@ -2014,7 +2021,7 @@ export function ArtifactsDiffLines(input: ArtifactsRenderDiffInput) {
             "overflow-x-auto font-mono text-xs leading-5",
             FOCUS_RING,
           )}
-          style={{ contain: "content" }}
+          style={{ contain: "content", containerType: "inline-size" }}
         >
           <div className="w-max min-w-full">
             {spacer(top)}
