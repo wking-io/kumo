@@ -21,6 +21,28 @@ import {
   ArtifactsComposedDemo,
 } from "~/components/demos/ArtifactsDemo";
 
+{/* Hero Demo */}
+
+<ComponentSection>
+  <ComponentPreview
+    id="try-the-full-browser"
+    class="not-prose overflow-hidden rounded-lg"
+    data-vr-demo=""
+    data-vr-section="artifacts-hero"
+  >
+    <ArtifactsHeroDemo client:load />
+  </ComponentPreview>
+  <p>
+    This interactive demo uses the docs site’s mock API. In your app, connect
+    it with <code>@cloudflare/artifacts</code> as shown below. Switch the demo
+    API to <em>Slow</em> or <em>API is down</em> to see the loading and error
+    states, or open <code>locked-repo</code> and <code>empty-repo</code>. Two
+    repositories show the extremes: one with the longest name and description
+    the API takes (256 and 1,024 characters), and <code>x</code> with the
+    shortest name and none.
+  </p>
+</ComponentSection>
+
 {/* Installation */}
 
 <ComponentSection>
@@ -137,12 +159,7 @@ export function readRepositories(
   </p>
   <p>
     For a custom UI, <code>@cloudflare/artifacts/react</code> also exports
-    single-object hooks such as <code>useRepos()</code>,{" "}
-    <code>{'useRepo({ repo: "my-project" })'}</code>,{" "}
-    <code>{'useFile({ repo: "my-project", ref: "main", path: "README.md" })'}</code>{" "}
-    and <code>{'useCommits({ repo: "my-project" })'}</code>. Each inherits{" "}
-    <code>namespace</code> from <code>ArtifactsProvider</code> and accepts{" "}
-    <code>enabled: false</code> to wait until inputs are ready. See the{" "}
+    single-object hooks. See the{" "}
     <a href="https://github.com/cloudflare/artifacts-sdk">
       Artifacts SDK repository
     </a>{" "}
@@ -173,26 +190,6 @@ export function readRepositories(
   </ComponentExample>
 </ComponentSection>
 
-{/* Hero Demo */}
-
-<ComponentSection>
-
-## Try the full browser
-
-  <p>
-    This interactive demo uses the docs site’s mock API. In your app, connect
-    it with <code>@cloudflare/artifacts</code> as shown above. Switch the demo
-    API to <em>Slow</em> or <em>API is down</em> to see the loading and error
-    states, or open <code>locked-repo</code> and <code>empty-repo</code>. Two
-    repositories show the extremes: one with the longest name and description
-    the API takes (256 and 1,024 characters), and <code>x</code> with the
-    shortest name and none.
-  </p>
-  <ComponentPreview class="not-prose overflow-hidden rounded-lg" data-vr-demo="" data-vr-section="artifacts-hero">
-  <ArtifactsHeroDemo client:visible />
-</ComponentPreview>
-</ComponentSection>
-
 {/* Diffs */}
 
 <ComponentSection>
@@ -210,7 +207,7 @@ export function readRepositories(
     tag or commit to inspect changes since they diverged (
     <code>base...head</code>) along with the commits only on the compare side.
     Open Compare or Commits in{" "}
-    <a href="#try-the-full-browser">the full browser</a> to try both.
+    <a href="#try-the-full-browser">the interactive demo above</a> to try both.
   </p>
   <p>
     To draw diff lines with another library, pass a component as{" "}
