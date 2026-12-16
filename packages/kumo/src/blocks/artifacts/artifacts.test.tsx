@@ -3513,6 +3513,40 @@ describe("Artifacts", () => {
     });
   });
 
+  it("handles location transitioning between a repo and null without hooks-order errors", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const view = (location: ArtifactsLocation | null) => (
+        <Fixture
+          tree={async () => tree}
+          commits={async () => commits}
+          paths={async () => ["README.md", "src/index.ts"]}
+          file={async () => file}
+          location={location}
+        >
+          <ArtifactsFileSheet />
+        </Fixture>
+      );
+      const { rerender } = await mount(
+        view({ repo: "site", file: "README.md" }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: /README\.md/ }));
+      const dialog = await screen.findByRole("dialog");
+      await within(dialog).findByText("src");
+
+      // Transition to null location while open, then back to the repo location.
+      await rerender(view(null));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await rerender(view({ repo: "site", file: "README.md" }));
+      fireEvent.click(screen.getByRole("button", { name: /README\.md/ }));
+      const reopened = await screen.findByRole("dialog");
+      await within(reopened).findByText("src");
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
   describe("data", () => {
     /** Exposes the root's `refresh` to the test. */
     let refresh: () => void;

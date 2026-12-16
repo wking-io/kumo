@@ -528,6 +528,7 @@ function FileSheetBody({
   const search = useFileSearch(query);
   const paths = search?.data;
   const known = useMemo(() => new Set(paths), [paths]);
+  const entries = useMemo(() => folderEntries(folder?.data), [folder?.data]);
   const rows = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
   useEffect(() => {
@@ -599,7 +600,6 @@ function FileSheetBody({
       (path) => path !== current && (!search?.complete || known.has(path)),
     )
     .slice(0, 3);
-  const entries = useMemo(() => folderEntries(folder?.data), [folder?.data]);
 
   return (
     <div className="flex h-[calc(85dvh-8.5rem-env(safe-area-inset-bottom,0px))] min-h-0 flex-col text-pretty [&>*:first-child]:shrink-0">
