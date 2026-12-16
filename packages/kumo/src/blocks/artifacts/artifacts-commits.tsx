@@ -95,14 +95,16 @@ function usePhotoLoaded(src: string | undefined) {
     if (!src || shownPhotos.has(src)) return undefined;
     let live = true;
     const image = new Image();
-    image.referrerPolicy = "no-referrer";
-    image.addEventListener("load", () => {
+    const onLoad = () => {
       shownPhotos.add(src);
       if (live) setLoaded(src);
-    });
+    };
+    image.referrerPolicy = "no-referrer";
+    image.addEventListener("load", onLoad);
     image.src = src;
     return () => {
       live = false;
+      image.removeEventListener("load", onLoad);
     };
   }, [src]);
   return Boolean(src && (loaded === src || shownPhotos.has(src)));

@@ -460,7 +460,8 @@ function ArtifactsCreateRepo({
     } catch (cause) {
       if (submission.current !== request) return;
       setError(quotaErrorMessage(toError(cause)) ?? labels.somethingWentWrong);
-      setPending(false);
+    } finally {
+      if (submission.current === request) setPending(false);
     }
   };
 

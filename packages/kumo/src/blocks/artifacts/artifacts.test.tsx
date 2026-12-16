@@ -768,6 +768,13 @@ describe("Artifacts", () => {
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({ namespace: "alpha", mode: "empty" }),
     );
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Create repository" })
+          .hasAttribute("disabled"),
+      ).toBe(false),
+    );
   });
 
   it("keeps folder links in the sidebar and the README in place through index recovery", async () => {

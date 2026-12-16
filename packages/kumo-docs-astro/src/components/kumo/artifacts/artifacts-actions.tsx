@@ -18,7 +18,7 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type ReactNode,
+  type ReactElement,
   type RefObject,
 } from "react";
 import {
@@ -353,7 +353,7 @@ function RepoActionRows({
   const { data: file, alternate } = useFileView(path);
   const { copy, copied, fallback } = useCopyText(path ?? "");
   if (!location) return null;
-  const groups: ReactNode[] = [];
+  const groups: ReactElement[] = [];
   const canClone = !emptyRepo && cloneAllowed;
   if (canClone || props.onForkRepo || Boolean(props.tokens)) {
     groups.push(
@@ -446,7 +446,7 @@ function RepoActionRows({
     <>
       {fallback}
       {groups.map((group, index) => (
-        <div key={index}>
+        <div key={group.key}>
           {index > 0 && <LayerDialog.Separator />}
           {group}
         </div>
@@ -517,12 +517,13 @@ function ForkDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
     try {
       const fork = await props.onForkRepo(name.trim(), target);
       if (!active.current) return;
-      setPending(false);
       close();
       navigate({ repo: fork.name });
     } catch (cause) {
+      if (!active.current) return;
       setError(quotaErrorMessage(toError(cause)) ?? labels.somethingWentWrong);
-      setPending(false);
+    } finally {
+      if (active.current) setPending(false);
     }
   };
 
@@ -604,13 +605,14 @@ function DeleteDialog({ open, onOpenChange, finalFocus }: ActionDialogProps) {
     try {
       await props.onDeleteRepo(name, target);
       if (!active.current) return;
-      setPending(false);
       reset();
       onOpenChange(false);
       navigate(null);
     } catch (cause) {
+      if (!active.current) return;
       setError(quotaErrorMessage(toError(cause)) ?? labels.somethingWentWrong);
-      setPending(false);
+    } finally {
+      if (active.current) setPending(false);
     }
   };
 
