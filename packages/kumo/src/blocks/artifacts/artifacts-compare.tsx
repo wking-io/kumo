@@ -195,7 +195,7 @@ export function ArtifactsCompare({ className }: ArtifactsCompareProps) {
           {shown === "commits" && commits ? (
             <section
               aria-label={labels.commitsAhead(commits.length)}
-              className="flex min-h-0 flex-1 flex-col"
+              className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
             >
               <ul className={LIST_CLASSES} data-artifacts-rows="">
                 {commits.map((commit) => (

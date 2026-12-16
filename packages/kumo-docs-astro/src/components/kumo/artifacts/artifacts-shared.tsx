@@ -1235,3 +1235,78 @@ export function ArtifactsMatches({
     </>
   );
 }
+
+/**
+ * Nearest vertically scrollable ancestor strictly inside `[data-artifacts-root]`.
+ * Stops before `document.body` and `document.documentElement` so callers never
+ * scroll `window`.
+ */
+export function findArtifactsScrollContainer(
+  element: HTMLElement,
+): HTMLElement | null {
+  const root = element.closest<HTMLElement>("[data-artifacts-root]");
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    if (node === document.body || node === document.documentElement) {
+      return null;
+    }
+    const { overflowY } = getComputedStyle(node);
+    if (
+      (overflowY === "auto" ||
+        overflowY === "scroll" ||
+        overflowY === "overlay") &&
+      node.scrollHeight > node.clientHeight
+    ) {
+      return node;
+    }
+    if (node === root) return null;
+  }
+  return null;
+}
+
+/**
+ * Scrolls `target` into view inside its nearest internal artifacts scroll
+ * container. Does nothing when no internal scrollable container exists — never
+ * falls back to scrolling `window`.
+ */
+export function scrollElementIntoContainer(
+  target: HTMLElement,
+  options?: { block?: "start" | "nearest"; behavior?: ScrollBehavior },
+): boolean {
+  const container = findArtifactsScrollContainer(target);
+  if (!container) return false;
+
+  const targetRect = target.getBoundingClientRect();
+  const containerRect = container.getBoundingClientRect();
+  const block = options?.block ?? "start";
+
+  let nextTop: number;
+  if (block === "nearest") {
+    if (targetRect.top < containerRect.top) {
+      nextTop = targetRect.top - containerRect.top + container.scrollTop;
+    } else if (targetRect.bottom > containerRect.bottom) {
+      nextTop = targetRect.bottom - containerRect.bottom + container.scrollTop;
+    } else {
+      return false;
+    }
+  } else {
+    nextTop = targetRect.top - containerRect.top + container.scrollTop;
+  }
+
+  const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+  const top = Math.max(0, Math.min(maxTop, nextTop));
+  if (Math.abs(top - container.scrollTop) < 1) return false;
+
+  const prefersReducedMotion =
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const behavior: ScrollBehavior = prefersReducedMotion
+    ? "auto"
+    : (options?.behavior ?? "auto");
+
+  if (typeof container.scrollTo === "function") {
+    container.scrollTo({ top, behavior });
+  } else {
+    container.scrollTop = top;
+  }
+  return true;
+}

@@ -26,7 +26,10 @@ import {
 } from "./artifacts-data";
 import { useLabels } from "./artifacts-labels";
 import { LayerCard } from "../../components/layer-card";
-import { ArtifactsErrorState } from "./artifacts-shared";
+import {
+  ArtifactsErrorState,
+  scrollElementIntoContainer,
+} from "./artifacts-shared";
 import type {
   ArtifactsError,
   ArtifactsLocation,
@@ -532,7 +535,8 @@ export function useArrivalFocus(ready: boolean) {
       view.querySelector<HTMLElement>("[data-artifacts-focus]") ??
       view.querySelector<HTMLElement>("[data-artifacts-row]") ??
       view;
-    target.focus();
+    target.focus({ preventScroll: true });
+    scrollElementIntoContainer(target, { block: "nearest" });
   }, [ready, arrival, id, place]);
   return { "data-artifacts-view": id, tabIndex: -1 } as const;
 }

@@ -32,7 +32,10 @@ import { Badge, Button, DropdownMenu, FileTree, cn } from "@cloudflare/kumo";
 import { codeLanguage, MAX_LINES } from "./artifacts-code";
 import { ArtifactsFileIcon } from "./artifacts-file-icon";
 import { useLabels, type ArtifactsLabels } from "./artifacts-labels";
-import { ArtifactsFileLabel } from "./artifacts-shared";
+import {
+  ArtifactsFileLabel,
+  scrollElementIntoContainer,
+} from "./artifacts-shared";
 import type {
   ArtifactsDiffFile,
   ArtifactsDiffMode,
@@ -1410,14 +1413,19 @@ const OVERSCAN_ROWS_UNIFIED = 32;
 const OVERSCAN_ROWS_SPLIT = 20;
 const INITIAL_ROWS = 60;
 
+function isOverflowScrollableY(element: HTMLElement): boolean {
+  const { overflowY } = getComputedStyle(element);
+  return (
+    overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay"
+  );
+}
+
 function scrollParent(element: HTMLElement): HTMLElement | null {
   for (let node = element.parentElement; node; node = node.parentElement) {
-    const { overflowY } = getComputedStyle(node);
-    if (
-      overflowY === "auto" ||
-      overflowY === "scroll" ||
-      overflowY === "overlay"
-    ) {
+    if (node === document.body || node === document.documentElement) {
+      return null;
+    }
+    if (isOverflowScrollableY(node)) {
       return node;
     }
   }
@@ -2545,7 +2553,11 @@ export const ArtifactsDiffList = forwardRef<
   useEffect(() => {
     if (!virtual || typeof IntersectionObserver === "undefined")
       return undefined;
-    const root = list.current && scrollParent(list.current);
+    const root =
+      list.current &&
+      (isOverflowScrollableY(list.current)
+        ? list.current
+        : scrollParent(list.current));
     const intersection = new IntersectionObserver(
       (entries) =>
         setNear((previous) => {
@@ -2634,8 +2646,9 @@ export const ArtifactsDiffList = forwardRef<
     if (jumpToPath) scrollToPath(jumpToPath);
   }, [jumpToPath, scrollToPath]);
   useLayoutEffect(() => {
-    if (jump)
-      elements.current.get(jump.path)?.scrollIntoView?.({ block: "start" });
+    if (!jump) return;
+    const target = elements.current.get(jump.path);
+    if (target) scrollElementIntoContainer(target, { block: "start" });
   }, [jump]);
   useImperativeHandle(ref, () => ({ scrollToPath, expandAll, collapseAll }), [
     scrollToPath,
@@ -2669,6 +2682,7 @@ export const ArtifactsDiffList = forwardRef<
         key={file.path}
         ref={refFor(file.path)}
         data-diff-path={file.path}
+        className="shrink-0"
         style={
           mounted
             ? undefined
@@ -2770,16 +2784,16 @@ export const ArtifactsDiffBrowser = forwardRef<
       className={cn(
         "flex min-h-0 min-w-0 flex-1 flex-col",
         nav &&
-          "@min-[1024px]/artifacts:grid @min-[1024px]/artifacts:grid-cols-[18rem_minmax(0,1fr)] @min-[1024px]/artifacts:grid-rows-[1fr]",
+          "@min-[1024px]/artifacts:grid @min-[1024px]/artifacts:grid-cols-[18rem_minmax(0,1fr)] @min-[1024px]/artifacts:grid-rows-[minmax(0,1fr)]",
         className,
       )}
     >
       {nav && (
         <nav
           aria-label={labels.changedFiles}
-          className="hidden self-stretch border-r border-kumo-hairline bg-kumo-base @min-[1024px]/artifacts:block"
+          className="hidden min-h-0 self-stretch border-r border-kumo-hairline bg-kumo-base @min-[1024px]/artifacts:block"
         >
-          <div className="sticky top-0 flex max-h-[calc(100dvh-4rem)] min-h-0 flex-col">
+          <div className="sticky top-0 flex h-full max-h-[calc(100dvh-4rem)] min-h-0 flex-col">
             <FileTree
               key={filesKey}
               aria-label={labels.changedFiles}
@@ -2816,7 +2830,11 @@ export const ArtifactsDiffBrowser = forwardRef<
           </div>
         </nav>
       )}
-      <ArtifactsDiffList ref={diffs} {...list} className="min-h-0 flex-1" />
+      <ArtifactsDiffList
+        ref={diffs}
+        {...list}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      />
     </div>
   );
 });

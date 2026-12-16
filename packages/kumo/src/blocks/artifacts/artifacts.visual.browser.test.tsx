@@ -3385,3 +3385,188 @@ test("Compare, Commit diff, and Files split containers and sidebars stretch to f
   }
   await filesScreen.unmount();
 });
+
+test("clicking Compare/Commit diff files, FileTree items, and Tabs inside a bounded Artifacts never scrolls window", async () => {
+  await page.viewport(1280, 800);
+  const hash = "d".repeat(40);
+  const commit = {
+    hash,
+    message: "Refactor modules for bounded scroll",
+    author: { name: "Alex Rivera", email: "alex@example.com" },
+    committedAt: "2026-01-01T00:00:00Z",
+  };
+  const diffFiles = Array.from({ length: 20 }, (_, i) => {
+    const path = `src/mod-${i}.ts`;
+    const body = Array.from(
+      { length: 12 },
+      (_, line) => `+export const v${i}_${line} = ${line};`,
+    ).join("\n");
+    return {
+      path,
+      status: "modified" as const,
+      kind: "text" as const,
+      additions: 12,
+      deletions: 1,
+      patch: [
+        `diff --git a/${path} b/${path}`,
+        `--- a/${path}`,
+        `+++ b/${path}`,
+        "@@ -1,1 +1,12 @@",
+        `-export const old_${i} = 0;`,
+        body,
+        "",
+      ].join("\n"),
+    };
+  });
+  const repoPaths = [
+    "README.md",
+    ...Array.from({ length: 10 }, (_, i) => `src/file-${i}.ts`),
+  ];
+
+  const screen = await render(
+    <div style={{ minHeight: 2400 }}>
+      <div style={{ height: 320 }} aria-hidden="true" />
+      <Artifacts
+        className="h-[640px]"
+        defaultLocation={{
+          repo: "site",
+          tab: "compare",
+          base: "main",
+          head: "feature",
+        }}
+        refs={async () => ({
+          defaultBranch: "main",
+          branches: [
+            { name: "main", hash: "a".repeat(40) },
+            { name: "feature", hash },
+          ],
+          tags: [],
+        })}
+        paths={async () => repoPaths}
+        tree={async ({ path }) =>
+          path === "src"
+            ? Array.from({ length: 10 }, (_, i) => ({
+                name: `file-${i}.ts`,
+                type: "blob" as const,
+              }))
+            : [
+                { name: "src", type: "tree" as const },
+                { name: "README.md", type: "blob" as const },
+              ]
+        }
+        file={async ({ path }) => ({
+          path,
+          file: {
+            contents: `// contents of ${path}\nexport const ok = true;\n`,
+          },
+        })}
+        commits={async () => ({ items: [commit] })}
+        commit={async () => ({ commit })}
+        compare={async () => ({
+          base: { ...commit, hash: "a".repeat(40), message: "Base" },
+          head: commit,
+          commits: [commit],
+          files: diffFiles,
+        })}
+        commitDiff={async () => ({
+          commit,
+          parent: { ...commit, hash: "a".repeat(40), message: "Base" },
+          files: diffFiles,
+        })}
+      />
+      <div style={{ height: 1440 }} aria-hidden="true" />
+    </div>,
+  );
+
+  await expect.element(screen.getByText("20 files changed")).toBeVisible();
+  window.scrollTo(0, 200);
+  await nextFrame();
+  const initialWindowY = window.scrollY;
+  expect(initialWindowY).toBe(200);
+
+  // (a) Compare sidebar file click scrolls the internal diff pane, not window
+  {
+    const nav = screen.getByRole("navigation", { name: "Changed files" });
+    const diffList = screen.container.querySelector<HTMLElement>(
+      '[data-artifacts-part="diff-list"]',
+    )!;
+    expect(diffList.scrollTop).toBe(0);
+    await nav.getByRole("treeitem", { name: "mod-19.ts" }).click();
+    await expect.poll(() => diffList.scrollTop).toBeGreaterThan(0);
+    const targetCard = diffList.querySelector<HTMLElement>(
+      '[data-diff-path="src/mod-19.ts"]',
+    )!;
+    await expect
+      .poll(() => {
+        const listRect = diffList.getBoundingClientRect();
+        const cardRect = targetCard.getBoundingClientRect();
+        return (
+          cardRect.top >= listRect.top - 2 && cardRect.top < listRect.bottom
+        );
+      })
+      .toBe(true);
+    await nextFrame();
+    expect(window.scrollY).toBe(initialWindowY);
+  }
+
+  // (d) Tab click -> Commits
+  await screen.getByRole("tab", { name: "Commits", exact: true }).click();
+  await expect
+    .element(screen.getByText("Refactor modules for bounded scroll"))
+    .toBeVisible();
+  await nextFrame();
+  expect(window.scrollY).toBe(initialWindowY);
+
+  // (b) Open commit diff and click a file in the Commit-diff sidebar
+  await screen.getByText("Refactor modules for bounded scroll").click();
+  await expect.element(screen.getByText("20 files changed")).toBeVisible();
+  await nextFrame();
+  expect(window.scrollY).toBe(initialWindowY);
+  {
+    const nav = screen.getByRole("navigation", { name: "Changed files" });
+    const tree = nav
+      .getByRole("tree", { name: "Changed files" })
+      .element() as HTMLElement;
+    tree.scrollTop = tree.scrollHeight;
+    const diffList = screen.container.querySelector<HTMLElement>(
+      '[data-artifacts-part="diff-list"]',
+    )!;
+    await expect
+      .element(nav.getByRole("treeitem", { name: "mod-19.ts" }))
+      .toBeVisible();
+    await nav.getByRole("treeitem", { name: "mod-19.ts" }).click();
+    await expect.poll(() => diffList.scrollTop).toBeGreaterThan(0);
+    await nextFrame();
+    expect(window.scrollY).toBe(initialWindowY);
+  }
+
+  // (d) Tab click -> Files
+  await screen.getByRole("tab", { name: "Files", exact: true }).click();
+  const filesNav = screen.getByRole("navigation", { name: "Files" });
+  await expect.element(filesNav).toBeVisible();
+  await nextFrame();
+  expect(window.scrollY).toBe(initialWindowY);
+
+  // (c) File tree click
+  await filesNav.getByRole("treeitem", { name: "src" }).click();
+  await expect
+    .element(filesNav.getByRole("treeitem", { name: "file-5.ts" }))
+    .toBeVisible();
+  await filesNav.getByRole("treeitem", { name: "file-5.ts" }).click();
+  await expect
+    .element(screen.getByText(/contents of src\/file-5\.ts/))
+    .toBeVisible();
+  await nextFrame();
+  expect(window.scrollY).toBe(initialWindowY);
+
+  // (d) Tab click -> Compare
+  await screen.getByRole("tab", { name: "Compare", exact: true }).click();
+  await expect
+    .element(screen.getByRole("combobox", { name: "Base" }))
+    .toBeVisible();
+  await nextFrame();
+  expect(window.scrollY).toBe(initialWindowY);
+
+  await screen.unmount();
+  window.scrollTo(0, 0);
+});

@@ -64,6 +64,7 @@ import {
   ArtifactsSheetSearch,
   ArtifactsSkeletonText,
   onRowKeyDown,
+  scrollElementIntoContainer,
   SHEET_BODY_CLASSES,
   SHEET_ROW_CLASSES,
   TITLE_CLASSES,
@@ -199,16 +200,20 @@ export function ArtifactsRepoBrowser({
   if (!location) return null;
   const beforePush = repoState.isEmptyRepo && location.tab === "files";
   const { repo } = queries;
+  const hasSplitPane =
+    hasFileSidebar ||
+    location.tab === "compare" ||
+    (location.tab === "commits" && Boolean(location.commit));
   return (
     <LayerCard
       data-artifacts-part="repo-browser"
       data-tab={location.tab}
       className={cn(
-        "flex grow flex-col overflow-clip",
-        // Bound the Files tab even when its host has no explicit height.
-        hasFileSidebar &&
+        "flex min-h-0 grow flex-col overflow-clip",
+        // Bound split-pane views even when their host has no explicit height.
+        hasSplitPane &&
           !(repo?.error && !repo.data) &&
-          "h-[calc(100dvh-1.5rem)] max-h-full min-h-0 overflow-y-auto @min-[640px]/artifacts:h-[calc(100dvh-3rem)]",
+          "h-[calc(100dvh-1.5rem)] max-h-full overflow-y-auto @min-[640px]/artifacts:h-[calc(100dvh-3rem)]",
         className,
       )}
     >
@@ -459,9 +464,10 @@ export function ArtifactsRepoHeader({
     if (!title || arrival.current !== "repository") return;
     arrival.current = false;
     title.focus({ preventScroll: true });
-    title
-      .closest('[data-artifacts-part="repo-header"]')
-      ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    const header = title.closest<HTMLElement>(
+      '[data-artifacts-part="repo-header"]',
+    );
+    if (header) scrollElementIntoContainer(header, { block: "nearest" });
   }, [arrival, location?.repo, namespace]);
   if (!location) return null;
   const info = queries.repo?.data;
