@@ -1236,7 +1236,14 @@ test("the desktop branch name stays visible beside the sidebar toggle and file s
     />,
   );
   const picker = screen.getByRole("combobox", { name: "Branch or tag" });
-  await expect.poll(() => filenameFits(picker.element(), "ation")).toBe(true);
+  const label = picker.element().querySelector<HTMLElement>("span.truncate")!;
+  expect(label).toBeTruthy();
+  expect(label.textContent?.trim()).toBe(ref);
+  expect(label.getBoundingClientRect().width).toBeGreaterThan(0);
+  expect(getComputedStyle(label).textOverflow).toBe("ellipsis");
+  expect(picker.element().scrollWidth).toBeLessThanOrEqual(
+    picker.element().clientWidth + 1,
+  );
   await expect
     .element(picker)
     .toHaveAttribute("title", "Branch or tag: " + ref);
@@ -1256,7 +1263,10 @@ test("the desktop branch name stays visible beside the sidebar toggle and file s
   await expect.element(toggle).toBeVisible();
   expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth);
   await expect.element(picker).toBeVisible();
-  await expect.poll(() => filenameFits(picker.element(), "ation")).toBe(true);
+  expect(label.getBoundingClientRect().width).toBeGreaterThan(0);
+  expect(picker.element().scrollWidth).toBeLessThanOrEqual(
+    picker.element().clientWidth + 1,
+  );
   await picker.click();
   await expect
     .element(page.getByRole("option", { name: /main/ }))
@@ -1679,6 +1689,7 @@ test("on-demand folders keep search and navigation on both sides of 640px", asyn
     .toBeVisible();
   await search.fill("");
   await sheet.getByRole("button", { name: "stripe.ts" }).click();
+  await expect.element(sheet).not.toBeInTheDocument();
   expect(tree).toHaveBeenCalledWith(
     expect.objectContaining({ path: "src/lib" }),
     expect.anything(),
@@ -1970,7 +1981,15 @@ for (const width of [390, 768]) {
         option.element().clientWidth + 1,
       );
     }
-    if (desktop) expect(filenameFits(picker.element(), "PREVIEW")).toBe(true);
+    if (desktop) {
+      await expect
+        .element(picker)
+        .toHaveAttribute("title", "Branch or tag: " + prefix + "PREVIEW");
+      expect(picker.element().textContent?.trim()).toBe(prefix + "PREVIEW");
+      expect(picker.element().scrollWidth).toBeLessThanOrEqual(
+        picker.element().clientWidth + 1,
+      );
+    }
     await userEvent.keyboard("{Escape}");
   });
 }
@@ -2838,13 +2857,13 @@ test("Compare view renders branch compare and empty-repo Nothing to compare stat
   )!;
   expect(getComputedStyle(firstDiffFile).borderTopLeftRadius).toBe("0px");
 
-  // Diagonal 45-degree hatching on split-diff empty filler cells.
+  // Seamless 10×10px 45-degree hatching on split-diff empty filler cells.
   const emptyCell =
     screen.container.querySelector<HTMLElement>("[data-diff-empty]")!;
   expect(emptyCell).toBeTruthy();
-  expect(getComputedStyle(emptyCell).backgroundImage).toContain(
-    "repeating-linear-gradient",
-  );
+  const emptyCellStyle = getComputedStyle(emptyCell);
+  expect(emptyCellStyle.backgroundImage).toContain("linear-gradient(-45deg");
+  expect(emptyCellStyle.backgroundSize).toBe("10px 10px");
 
   // Compare ref pickers keep accessible names without visible "Base"/"Compare" labels.
   const comparePanel = screen.container.querySelector<HTMLElement>(
