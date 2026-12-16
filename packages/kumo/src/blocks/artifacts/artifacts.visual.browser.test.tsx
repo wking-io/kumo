@@ -2842,7 +2842,16 @@ test("Compare view renders branch compare and empty-repo Nothing to compare stat
     "repeating-linear-gradient",
   );
 
-  // Compare ref picker renders "feature/gift-cards" cleanly without premature middle truncation.
+  // Compare ref pickers keep accessible names without visible "Base"/"Compare" labels.
+  const comparePanel = screen.container.querySelector<HTMLElement>(
+    '[data-artifacts-part="compare"]',
+  )!;
+  const pickerBar = comparePanel.firstElementChild as HTMLElement;
+  expect(pickerBar.textContent).not.toContain("Base");
+  expect(pickerBar.textContent).not.toContain("Compare");
+  await expect
+    .element(screen.getByRole("combobox", { name: "Base" }))
+    .toBeVisible();
   const headPicker = screen
     .getByRole("combobox", { name: "Compare" })
     .element();

@@ -229,33 +229,23 @@ export function ArtifactsCompare({ className }: ArtifactsCompareProps) {
       data-status={repoState.isEmptyRepo || !compare ? "empty" : status}
       className={cn("text-pretty outline-none", className)}
     >
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-kumo-hairline px-4 py-2">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span aria-hidden className="text-xs text-kumo-subtle">
-            {labels.compareBase}
-          </span>
-          <ArtifactsRefPicker
-            label={labels.compareBase}
-            value={base}
-            onValueChange={(ref) => go({ base: ref })}
-            className="w-auto max-w-64 min-w-32"
-          />
-        </span>
+      <div className="flex flex-wrap items-center gap-2 border-b border-kumo-hairline px-4 py-2">
+        <ArtifactsRefPicker
+          label={labels.compareBase}
+          value={base}
+          onValueChange={(ref) => go({ base: ref })}
+          className="w-auto max-w-64 min-w-32"
+        />
         <ArrowLeftIcon
           aria-hidden
-          className="size-3.5 shrink-0 text-kumo-subtle @max-[640px]/artifacts:hidden"
+          className="size-3.5 shrink-0 text-kumo-subtle"
         />
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span aria-hidden className="text-xs text-kumo-subtle">
-            {labels.compareHead}
-          </span>
-          <ArtifactsRefPicker
-            label={labels.compareHead}
-            value={head}
-            onValueChange={(ref) => go({ head: ref })}
-            className="w-auto max-w-64 min-w-32"
-          />
-        </span>
+        <ArtifactsRefPicker
+          label={labels.compareHead}
+          value={head}
+          onValueChange={(ref) => go({ head: ref })}
+          className="w-auto max-w-64 min-w-32"
+        />
       </div>
       {body}
     </div>

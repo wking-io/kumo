@@ -3057,6 +3057,12 @@ describe("Artifacts", () => {
       .getAllByRole("tab")
       .map((el) => el.textContent?.trim());
     expect(repoTabs).toEqual(["Files", "Compare", "Commits"]);
+    const comparePanel = document.querySelector<HTMLElement>(
+      '[data-artifacts-part="compare"]',
+    )!;
+    expect(within(comparePanel).queryByText("Base")).toBeNull();
+    expect(within(comparePanel).queryByText("Compare")).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Base" })).toBeTruthy();
     const headPicker = screen.getByRole("combobox", { name: "Compare" });
     expect(headPicker.textContent).toBe("feature/gift-cards");
     expect(
